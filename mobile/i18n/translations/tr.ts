@@ -3,8 +3,8 @@
   offline_all_interventions: "Tümü",
   offline_incomplete_interventions: "Tamamlanmamış",
   offline_completed_interventions: "Tamamlanmış",
-  offline_to_prepare: "Hazırlanacak",
-  offline_copy_filter: "Kopya",
+  offline_to_prepare: "Yerel kopya yok",
+  offline_copy_filter: "Çevrimdışı",
   offline_select_all: "Tümünü seç",
   offline_deselect_all: "Tüm seçimleri kaldır",
   offline_preparation_waiting: "Hazırlık bekleniyor",
@@ -128,6 +128,7 @@
     'İlişkilendirme, aktarımı reddedilen bir dosyayı bekliyor. Seçiminiz korunuyor.',
   offline_retry_file_import: 'Dosyayı kaydetmeyi yeniden dene',
   offline_file_available: 'Dosya bu cihazda kullanılabilir',
+  offline_file_download_failed: "Bir ek indirilemedi.",
   offline_file_failed: 'Dosya bu cihazda kullanılamıyor',
   offline_open_file: 'Dosyayı aç',
   offline_download_file: 'Bu cihaza indir',
@@ -254,8 +255,6 @@
     'Sunucu yanıtı eksik veya geçersiz. Önceki tam kopya korunuyor.',
   offline_context_changed:
     'Hesap veya sunucu değişti. Devam etmek için asıl hesaba dönün.',
-  offline_https_required:
-    'Çalışmayı çevrimdışı hazırlamak için bir HTTPS sunucusu gerekiyor.',
   offline_native_required:
     'Çevrimdışı depolama, yerel modülleri içeren bir uygulama sürümü gerektirir.',
   offline_work_pending:

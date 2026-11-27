@@ -298,17 +298,16 @@ export class OfflineFileStore {
         const timeout = setTimeout(() => {
           void task.cancelAsync().catch(() => undefined);
         }, 120_000);
-        let response: FileSystem.FileSystemDownloadResult | undefined;
-        try {
-          response = await task.downloadAsync();
-        } finally {
-          clearTimeout(timeout);
-        }
+        const response = await task
+          .downloadAsync()
+          .catch(() => undefined)
+          .finally(() => clearTimeout(timeout));
         this.download = null;
         if (exceeded) throw new OfflineError('FILE_LIMIT');
-        if (!response || response.status < 200 || response.status >= 300)
-          throw new OfflineError('NETWORK_UNAVAILABLE');
         this.current();
+        if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
+        if (!response || response.status < 200 || response.status >= 300)
+          throw new OfflineError('FILE_DOWNLOAD_FAILED');
         await protectOfflineFile(file.temporaryUri!);
         const actual = await this.fingerprint(file.temporaryUri!);
         if (actual.size !== descriptor.size)
@@ -327,6 +326,10 @@ export class OfflineFileStore {
           temporaryUri: undefined
         });
       } catch (error) {
+        const failure =
+          error instanceof OfflineError
+            ? error
+            : new OfflineError('FILE_COPY_FAILED');
         this.download = null;
         await FileSystem.deleteAsync(file.temporaryUri!, {
           idempotent: true
@@ -334,9 +337,9 @@ export class OfflineFileStore {
         await this.repository.putFile({
           ...file,
           status: 'ERROR',
-          error: error instanceof OfflineError ? error.code : 'FILE_COPY_FAILED'
+          error: failure.code
         });
-        throw error;
+        throw failure;
       }
     });
   }

@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "Todas",
   offline_incomplete_interventions: "Sin terminar",
   offline_completed_interventions: "Terminadas",
-  offline_to_prepare: "Por preparar",
-  offline_copy_filter: "Copia",
+  offline_to_prepare: "Sin copia local",
+  offline_copy_filter: "Sin conexión",
   offline_select_all: "Seleccionar todo",
   offline_deselect_all: "Deseleccionar todo",
   offline_preparation_waiting: "Preparación pendiente",
@@ -128,6 +128,7 @@ const locale = {
     'La asociación espera un archivo cuya transferencia fue rechazada. Su selección se conserva.',
   offline_retry_file_import: 'Volver a intentar guardar el archivo',
   offline_file_available: 'Archivo disponible en este dispositivo',
+  offline_file_download_failed: "No se pudo descargar un archivo adjunto.",
   offline_file_failed: 'Archivo no disponible en este dispositivo',
   offline_open_file: 'Abrir archivo',
   offline_download_file: 'Descargar en este dispositivo',
@@ -261,8 +262,6 @@ const locale = {
     'La respuesta del servidor está incompleta o no es válida. Se conserva la copia completa anterior.',
   offline_context_changed:
     'La cuenta o el servidor ha cambiado. Vuelva a la cuenta original para continuar.',
-  offline_https_required:
-    'Se necesita un servidor HTTPS para preparar el trabajo sin conexión.',
   offline_native_required:
     'El almacenamiento sin conexión requiere una versión de la aplicación que incluya los módulos nativos.',
   offline_work_pending:

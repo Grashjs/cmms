@@ -43,6 +43,10 @@ export class OfflineApi {
     this.transport = options.fetch || fetch;
   }
 
+  get userId(): number {
+    return this.options.userId;
+  }
+
   private async request<T>(
     path: string,
     method: string,

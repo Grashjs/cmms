@@ -606,6 +606,7 @@ export default function Form(props: OwnProps) {
                     ) : field.type === 'date' ? (
                       <CustomDateTimePicker
                         label={field.label}
+                        showEmptyIcon={field.showEmptyDateIcon}
                         onChange={(date) =>
                           handleChange(formik, field.name, date)
                         }

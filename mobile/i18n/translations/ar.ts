@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "الكل",
   offline_incomplete_interventions: "غير مكتملة",
   offline_completed_interventions: "مكتملة",
-  offline_to_prepare: "بحاجة إلى التحضير",
-  offline_copy_filter: "النسخة",
+  offline_to_prepare: "بدون نسخة محلية",
+  offline_copy_filter: "دون اتصال",
   offline_select_all: "تحديد الكل",
   offline_deselect_all: "إلغاء تحديد الكل",
   offline_preparation_waiting: "التحضير قيد الانتظار",
@@ -127,6 +127,7 @@ const locale = {
     'ينتظر الإرفاق ملفًا رُفض نقله. تم الاحتفاظ بتحديدك.',
   offline_retry_file_import: 'إعادة محاولة حفظ الملف',
   offline_file_available: 'الملف متاح على هذا الجهاز',
+  offline_file_download_failed: "تعذّر تنزيل مرفق.",
   offline_file_failed: 'الملف غير متاح على هذا الجهاز',
   offline_open_file: 'فتح الملف',
   offline_download_file: 'تنزيل على هذا الجهاز',
@@ -241,7 +242,6 @@ const locale = {
     'استجابة الخادم غير مكتملة أو غير صالحة. تم الاحتفاظ بالنسخة الكاملة السابقة.',
   offline_context_changed:
     'تغيّر الحساب أو الخادم. عُد إلى الحساب الأصلي للمتابعة.',
-  offline_https_required: 'يلزم خادم يستخدم HTTPS لتحضير العمل دون اتصال.',
   offline_native_required:
     'يتطلب التخزين دون اتصال إصدارًا من التطبيق يتضمن الوحدات الأصلية.',
   offline_work_pending: 'عالج العمل المحلي المتبقي قبل إزالة هذا التحضير.',

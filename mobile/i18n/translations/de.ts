@@ -3,8 +3,8 @@ const deJSON = {
   offline_all_interventions: "Alle",
   offline_incomplete_interventions: "Nicht abgeschlossen",
   offline_completed_interventions: "Abgeschlossen",
-  offline_to_prepare: "Vorzubereiten",
-  offline_copy_filter: "Kopie",
+  offline_to_prepare: "Ohne lokale Kopie",
+  offline_copy_filter: "Offline",
   offline_select_all: "Alle auswählen",
   offline_deselect_all: "Alle abwählen",
   offline_preparation_waiting: "Vorbereitung ausstehend",
@@ -128,6 +128,7 @@ const deJSON = {
     'Die Zuordnung wartet auf eine Datei, deren Übertragung abgelehnt wurde. Ihre Auswahl bleibt erhalten.',
   offline_retry_file_import: 'Speichern der Datei erneut versuchen',
   offline_file_available: 'Datei auf diesem Gerät verfügbar',
+  offline_file_download_failed: "Ein Anhang konnte nicht heruntergeladen werden.",
   offline_file_failed: 'Datei auf diesem Gerät nicht verfügbar',
   offline_open_file: 'Datei öffnen',
   offline_download_file: 'Auf dieses Gerät herunterladen',
@@ -264,8 +265,6 @@ const deJSON = {
     'Die Serverantwort ist unvollständig oder ungültig. Die vorherige vollständige Kopie bleibt erhalten.',
   offline_context_changed:
     'Das Konto oder der Server wurde gewechselt. Kehren Sie zum ursprünglichen Konto zurück, um fortzufahren.',
-  offline_https_required:
-    'Ein HTTPS-Server ist erforderlich, um Arbeit offline vorzubereiten.',
   offline_native_required:
     'Der Offline-Speicher erfordert eine App-Version mit den nativen Modulen.',
   offline_work_pending:

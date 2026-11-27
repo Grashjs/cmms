@@ -1860,7 +1860,14 @@ export class OfflineRepository {
         workOrderId,
         type: 'CREATE_MANUAL_TIME',
         occurredAt: new Date(this.now()).toISOString(),
-        time: { periodId: draft.periodId, startedAt: draft.startedAt, endedAt }
+        time: {
+          periodId: draft.periodId,
+          startedAt: draft.startedAt,
+          endedAt,
+          ...(draft.includeToTotalTime === false
+            ? { includeToTotalTime: false }
+            : {})
+        }
       };
       const operation = this.createOperation(request, clock.revision);
       await this.commit([
@@ -2091,6 +2098,7 @@ export class OfflineRepository {
           startedAt: request.time.startedAt,
           hours: String(Math.floor(seconds / 3600)),
           minutes: String((seconds % 3600) / 60),
+          includeToTotalTime: request.time.includeToTotalTime ?? true,
           updatedAt: this.now()
         };
       } else {

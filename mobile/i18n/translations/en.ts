@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "All",
   offline_incomplete_interventions: "Not completed",
   offline_completed_interventions: "Completed",
-  offline_to_prepare: "To prepare",
-  offline_copy_filter: "Copy",
+  offline_to_prepare: "No local copy",
+  offline_copy_filter: "Offline",
   offline_select_all: "Select all",
   offline_deselect_all: "Deselect all",
   offline_preparation_waiting: "Preparation waiting",
@@ -127,6 +127,7 @@ const locale = {
     'The attachment is waiting for a file whose transfer was rejected. Your selection is preserved.',
   offline_retry_file_import: 'Retry saving the file',
   offline_file_available: 'File available on this device',
+  offline_file_download_failed: "An attachment could not be downloaded.",
   offline_file_failed: 'File unavailable on this device',
   offline_open_file: 'Open file',
   offline_download_file: 'Download to this device',
@@ -252,8 +253,6 @@ const locale = {
     'The server response is incomplete or invalid. The previous complete copy is preserved.',
   offline_context_changed:
     'The account or server changed. Return to the original account to continue.',
-  offline_https_required:
-    'An HTTPS server is required to prepare work offline.',
   offline_native_required:
     'Offline storage requires an app version that includes the native modules.',
   offline_work_pending:

@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "Összes",
   offline_incomplete_interventions: "Befejezetlen",
   offline_completed_interventions: "Befejezett",
-  offline_to_prepare: "Előkészítendő",
-  offline_copy_filter: "Másolat",
+  offline_to_prepare: "Nincs helyi másolat",
+  offline_copy_filter: "Offline",
   offline_select_all: "Összes kijelölése",
   offline_deselect_all: "Minden kijelölés törlése",
   offline_preparation_waiting: "Előkészítésre vár",
@@ -127,6 +127,7 @@ const locale = {
     'A csatolás egy olyan fájlra vár, amelynek átvitelét elutasították. A kijelölése megmarad.',
   offline_retry_file_import: 'Fájl mentésének újrapróbálása',
   offline_file_available: 'A fájl elérhető ezen az eszközön',
+  offline_file_download_failed: "Nem sikerült letölteni egy mellékletet.",
   offline_file_failed: 'A fájl nem érhető el ezen az eszközön',
   offline_open_file: 'Fájl megnyitása',
   offline_download_file: 'Letöltés erre az eszközre',
@@ -260,8 +261,6 @@ const locale = {
     'A szerver válasza hiányos vagy érvénytelen. Az előző teljes másolat megmarad.',
   offline_context_changed:
     'A fiók vagy a szerver megváltozott. A folytatáshoz térjen vissza az eredeti fiókhoz.',
-  offline_https_required:
-    'A munka offline előkészítéséhez HTTPS-szerver szükséges.',
   offline_native_required:
     'Az offline tároláshoz a natív modulokat tartalmazó alkalmazásverzió szükséges.',
   offline_work_pending:

@@ -81,6 +81,7 @@ public record MobileOfflineOperation(@NotNull UUID operationId, @NotNull @Positi
         if (isTimeOperation()) {
             if (taskId != null || baseVersion != null || value != null || notes != null || content != null
                     || !noAttachments || time == null || !time.hasValidIdentity()) return false;
+            if (type != Type.CREATE_MANUAL_TIME && time.includeToTotalTime() != null) return false;
             if (type == Type.START_TIMER) return time.endedAt() == null && time.timerStatusRevision() != null
                     && time.startOperation() == null && !Boolean.TRUE.equals(time.preserveStatus())
                     && time.timerRunId() == null && (time.laborId() == null) == (time.laborVersion() == null);

@@ -1,6 +1,7 @@
 import { OfflineApi, OfflineApiError } from './OfflineApi';
 import { OfflineRepository } from './OfflineRepository';
 import type { OfflineFileStore } from './OfflineFileStore';
+import WorkOrder, { isWorkOrderAssignedTo } from '../models/workOrder';
 import {
   OfflineEligibility,
   OfflineError,
@@ -94,6 +95,17 @@ export class SyncCoordinator {
     if (!this.current()) throw new OfflineError('CONTEXT_CHANGED');
     if (!this.policy.online()) throw new OfflineError('NETWORK_UNAVAILABLE');
   }
+  private canPrepareTarget(
+    workOrder: WorkOrder,
+    source: PreparationRequest['source']
+  ) {
+    return (
+      source === 'MANUAL' ||
+      (!workOrder.archived &&
+        workOrder.status !== 'COMPLETE' &&
+        (source !== 'OPEN' || isWorkOrderAssignedTo(workOrder, this.api.userId)))
+    );
+  }
   private emit(state: SyncState) {
     this.state = { ...this.state, ...state };
     this.policy.onStateChanged?.(this.state);
@@ -167,9 +179,7 @@ export class SyncCoordinator {
       snapshot = await this.api.prepare(workOrderId);
       if (
         request &&
-        request.source !== 'MANUAL' &&
-        (snapshot.workOrder.archived ||
-          snapshot.workOrder.status === 'COMPLETE')
+        !this.canPrepareTarget(snapshot.workOrder, request.source)
       )
         throw new OfflineError('PREPARATION_NOT_NEEDED');
       if (this.current() && !this.removing.has(workOrderId)) {
@@ -270,10 +280,7 @@ export class SyncCoordinator {
         // Verify that the target is still accessible before freeing a place.
         const target = await this.api.workOrderForPreparation(id);
         if (!this.canPrepareCopy()) return;
-        if (
-          request.source !== 'MANUAL' &&
-          (target.archived || target.status === 'COMPLETE')
-        ) {
+        if (!this.canPrepareTarget(target, request.source)) {
           await this.settlePreparation(request, null);
           continue;
         }

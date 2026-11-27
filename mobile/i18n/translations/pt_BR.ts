@@ -3,8 +3,8 @@ const ptBRJSON = {
   offline_all_interventions: "Todas",
   offline_incomplete_interventions: "Não concluídas",
   offline_completed_interventions: "Concluídas",
-  offline_to_prepare: "A preparar",
-  offline_copy_filter: "Cópia",
+  offline_to_prepare: "Sem cópia local",
+  offline_copy_filter: "Offline",
   offline_select_all: "Selecionar tudo",
   offline_deselect_all: "Desmarcar tudo",
   offline_preparation_waiting: "Preparação pendente",
@@ -128,6 +128,7 @@ const ptBRJSON = {
     'A vinculação aguarda um arquivo cuja transferência foi recusada. Sua seleção foi preservada.',
   offline_retry_file_import: 'Tentar salvar o arquivo novamente',
   offline_file_available: 'Arquivo disponível neste dispositivo',
+  offline_file_download_failed: "Não foi possível baixar um anexo.",
   offline_file_failed: 'Arquivo indisponível neste dispositivo',
   offline_open_file: 'Abrir arquivo',
   offline_download_file: 'Baixar neste dispositivo',
@@ -258,8 +259,6 @@ const ptBRJSON = {
     'A resposta do servidor está incompleta ou é inválida. A cópia completa anterior foi preservada.',
   offline_context_changed:
     'A conta ou o servidor mudou. Volte à conta original para continuar.',
-  offline_https_required:
-    'É necessário um servidor HTTPS para preparar o trabalho offline.',
   offline_native_required:
     'O armazenamento offline exige uma versão do aplicativo que inclua os módulos nativos.',
   offline_work_pending:

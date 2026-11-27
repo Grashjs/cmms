@@ -3,8 +3,8 @@ const ruJSON = {
   offline_all_interventions: "Все",
   offline_incomplete_interventions: "Незавершённые",
   offline_completed_interventions: "Завершённые",
-  offline_to_prepare: "К подготовке",
-  offline_copy_filter: "Копия",
+  offline_to_prepare: "Без локальной копии",
+  offline_copy_filter: "Офлайн",
   offline_select_all: "Выбрать всё",
   offline_deselect_all: "Снять выделение со всех",
   offline_preparation_waiting: "Ожидает подготовки",
@@ -128,6 +128,7 @@ const ruJSON = {
     'Прикрепление ожидает файл, передача которого была отклонена. Ваш выбор сохранён.',
   offline_retry_file_import: 'Повторить сохранение файла',
   offline_file_available: 'Файл доступен на этом устройстве',
+  offline_file_download_failed: "Не удалось скачать вложение.",
   offline_file_failed: 'Файл недоступен на этом устройстве',
   offline_open_file: 'Открыть файл',
   offline_download_file: 'Скачать на это устройство',
@@ -259,8 +260,6 @@ const ruJSON = {
     'Ответ сервера неполный или недопустимый. Предыдущая полная копия сохранена.',
   offline_context_changed:
     'Учётная запись или сервер изменились. Вернитесь к исходной учётной записи, чтобы продолжить.',
-  offline_https_required:
-    'Для подготовки работы без интернета требуется сервер HTTPS.',
   offline_native_required:
     'Для автономного хранилища требуется версия приложения с нативными модулями.',
   offline_work_pending:

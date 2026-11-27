@@ -36,6 +36,17 @@ export default interface WorkOrder extends WorkOrderBase {
   //parentPreventiveMaintenance:
 }
 
+export function isWorkOrderAssignedTo(
+  workOrder: WorkOrder,
+  userId: number
+): boolean {
+  return (
+    workOrder.primaryUser?.id === userId ||
+    !!workOrder.assignedTo?.some((user) => user.id === userId) ||
+    !!workOrder.team?.users?.some((user) => user.id === userId)
+  );
+}
+
 export interface WorkOrderMini {
   id: number;
   title: string;

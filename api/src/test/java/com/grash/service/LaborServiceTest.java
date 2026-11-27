@@ -142,7 +142,24 @@ class LaborServiceTest {
         var result = service.applyOfflineTime(request, user, null, null, false, now);
         assertNull(result.error()); assertEquals(1200, result.labor().getDuration());
         assertFalse(result.labor().isLogged()); assertSame(user, result.labor().getAssignedTo());
+        assertTrue(result.labor().isIncludeToTotalTime());
         assertEquals(Status.COMPLETE, wo.getStatus());
+    }
+
+    @Test void personalOfflineTimeCanBeSavedWithoutCountingTowardTheTotal() {
+        when(license.hasEntitlement(LicenseEntitlement.TIME_TRACKING)).thenReturn(true);
+        var request = new MobileOfflineOperation(UUID.randomUUID(), 52L, 34L, 10L, null,
+                MobileOfflineOperation.Type.CREATE_MANUAL_TIME, null, null, now, null, null, null, null, null, null,
+                new MobileOfflineTime(UUID.randomUUID(), start, start.plusSeconds(1200), null, null, null,
+                        null, null, null, null, false));
+
+        assertTrue(request.isShapeValid());
+        var result = service.applyOfflineTime(request, user, null, null, false, now);
+        assertNull(result.error());
+        assertFalse(result.labor().isIncludeToTotalTime());
+        assertEquals(1200, result.labor().getDuration());
+        assertSame(user, result.labor().getAssignedTo());
+        assertEquals(user.getRate(), result.labor().getHourlyRate());
     }
 
     @Test void closedLocalDeltaPreservesAnExplicitlyReviewedOtherRunningGeneration() {

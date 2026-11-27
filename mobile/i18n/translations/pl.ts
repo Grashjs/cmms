@@ -3,8 +3,8 @@ const plJSON = {
   offline_all_interventions: "Wszystkie",
   offline_incomplete_interventions: "Niezakończone",
   offline_completed_interventions: "Zakończone",
-  offline_to_prepare: "Do przygotowania",
-  offline_copy_filter: "Kopia",
+  offline_to_prepare: "Bez kopii lokalnej",
+  offline_copy_filter: "Offline",
   offline_select_all: "Zaznacz wszystko",
   offline_deselect_all: "Odznacz wszystko",
   offline_preparation_waiting: "Oczekuje na przygotowanie",
@@ -128,6 +128,7 @@ const plJSON = {
     'Dołączenie czeka na plik, którego transfer został odrzucony. Wybrane elementy zostają zachowane.',
   offline_retry_file_import: 'Ponów zapis pliku',
   offline_file_available: 'Plik dostępny na tym urządzeniu',
+  offline_file_download_failed: "Nie udało się pobrać załącznika.",
   offline_file_failed: 'Plik niedostępny na tym urządzeniu',
   offline_open_file: 'Otwórz plik',
   offline_download_file: 'Pobierz na to urządzenie',
@@ -263,8 +264,6 @@ const plJSON = {
     'Odpowiedź serwera jest niepełna lub nieprawidłowa. Poprzednia pełna kopia została zachowana.',
   offline_context_changed:
     'Konto lub serwer uległy zmianie. Wróć do pierwotnego konta, aby kontynuować.',
-  offline_https_required:
-    'Do przygotowania pracy offline wymagany jest serwer HTTPS.',
   offline_native_required:
     'Przechowywanie offline wymaga wersji aplikacji zawierającej moduły natywne.',
   offline_work_pending:

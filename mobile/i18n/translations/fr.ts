@@ -3,8 +3,8 @@ const frJSON = {
   offline_all_interventions: "Toutes",
   offline_incomplete_interventions: "Non terminées",
   offline_completed_interventions: "Terminées",
-  offline_to_prepare: "À préparer",
-  offline_copy_filter: "Copie",
+  offline_to_prepare: "Sans copie locale",
+  offline_copy_filter: "Hors ligne",
   offline_select_all: "Tout sélectionner",
   offline_deselect_all: "Tout désélectionner",
   offline_preparation_waiting: "Préparation en attente",
@@ -128,6 +128,7 @@ const frJSON = {
     'Le rattachement attend un fichier dont le transfert a été refusé. Votre sélection est conservée.',
   offline_retry_file_import: 'Réessayer l’enregistrement du fichier',
   offline_file_available: 'Fichier disponible sur cet appareil',
+  offline_file_download_failed: "Impossible de télécharger une pièce jointe.",
   offline_file_failed: 'Fichier indisponible sur cet appareil',
   offline_open_file: 'Ouvrir le fichier',
   offline_download_file: 'Télécharger sur cet appareil',
@@ -259,8 +260,6 @@ const frJSON = {
     'La réponse du serveur est incomplète ou invalide. L’ancienne copie complète est conservée.',
   offline_context_changed:
     'Le compte ou le serveur a changé. Revenez au compte initial pour continuer.',
-  offline_https_required:
-    'Un serveur HTTPS est nécessaire pour préparer le travail hors ligne.',
   offline_native_required:
     'Le stockage hors ligne nécessite une version de l’application incluant les modules natifs.',
   offline_work_pending:

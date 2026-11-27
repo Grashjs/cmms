@@ -166,6 +166,7 @@ export interface TimePayload {
   preserveStatus?: boolean;
   startOperation?: TimerStartOperation;
   statusPredecessorOperationId?: string;
+  includeToTotalTime?: boolean;
 }
 export type TimerStartOperation = OperationIdentity & {
   type: 'START_TIMER';
@@ -405,11 +406,12 @@ export interface ManualTimeDraft {
   startedAt: string;
   hours: string;
   minutes: string;
+  includeToTotalTime?: boolean;
   updatedAt: number;
 }
 export type ManualTimeInput = Pick<
   ManualTimeDraft,
-  'startedAt' | 'hours' | 'minutes'
+  'startedAt' | 'hours' | 'minutes' | 'includeToTotalTime'
 >;
 export interface OfflineTimeView {
   available: boolean;

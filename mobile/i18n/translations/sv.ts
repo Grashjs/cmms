@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "Alla",
   offline_incomplete_interventions: "Inte slutförda",
   offline_completed_interventions: "Slutförda",
-  offline_to_prepare: "Att förbereda",
-  offline_copy_filter: "Kopia",
+  offline_to_prepare: "Utan lokal kopia",
+  offline_copy_filter: "Offline",
   offline_select_all: "Markera alla",
   offline_deselect_all: "Avmarkera alla",
   offline_preparation_waiting: "Väntar på förberedelse",
@@ -128,6 +128,7 @@ const locale = {
     'Kopplingen väntar på en fil vars överföring nekades. Ditt urval finns kvar.',
   offline_retry_file_import: 'Försök spara filen igen',
   offline_file_available: 'Filen är tillgänglig på den här enheten',
+  offline_file_download_failed: "Det gick inte att ladda ner en bilaga.",
   offline_file_failed: 'Filen är inte tillgänglig på den här enheten',
   offline_open_file: 'Öppna fil',
   offline_download_file: 'Ladda ned till den här enheten',
@@ -260,8 +261,6 @@ const locale = {
     'Serverns svar är ofullständigt eller ogiltigt. Den föregående fullständiga kopian finns kvar.',
   offline_context_changed:
     'Kontot eller servern har ändrats. Gå tillbaka till det ursprungliga kontot för att fortsätta.',
-  offline_https_required:
-    'En HTTPS-server krävs för att förbereda arbete offline.',
   offline_native_required:
     'Offlinelagring kräver en appversion som innehåller de inbyggda modulerna.',
   offline_work_pending:

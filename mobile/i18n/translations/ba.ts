@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "Sve",
   offline_incomplete_interventions: "Nezavršene",
   offline_completed_interventions: "Završene",
-  offline_to_prepare: "Za pripremu",
-  offline_copy_filter: "Kopija",
+  offline_to_prepare: "Bez lokalne kopije",
+  offline_copy_filter: "Van mreže",
   offline_select_all: "Odaberi sve",
   offline_deselect_all: "Poništi sav odabir",
   offline_preparation_waiting: "Priprema na čekanju",
@@ -128,6 +128,7 @@ const locale = {
     'Prilaganje čeka datoteku čiji je prijenos odbijen. Vaš odabir je sačuvan.',
   offline_retry_file_import: 'Ponovo pokušaj sačuvati datoteku',
   offline_file_available: 'Datoteka je dostupna na ovom uređaju',
+  offline_file_download_failed: "Preuzimanje priloga nije uspjelo.",
   offline_file_failed: 'Datoteka nije dostupna na ovom uređaju',
   offline_open_file: 'Otvori datoteku',
   offline_download_file: 'Preuzmi na ovaj uređaj',
@@ -255,8 +256,6 @@ const locale = {
     'Odgovor servera je nepotpun ili nevažeći. Prethodna potpuna kopija je sačuvana.',
   offline_context_changed:
     'Račun ili server je promijenjen. Vratite se na izvorni račun da nastavite.',
-  offline_https_required:
-    'Za pripremu rada bez interneta potreban je HTTPS server.',
   offline_native_required:
     'Pohrana za rad bez interneta zahtijeva verziju aplikacije koja uključuje nativne module.',
   offline_work_pending:

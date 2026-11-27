@@ -1,8 +1,7 @@
-import { ScrollView } from 'react-native';
-
 import { View } from '../../components/Themed';
 import { useTranslation } from 'react-i18next';
-import { IField } from '../../models/form';
+import type { TFunction } from 'i18next';
+import type { IField, IHash } from '../../models/form';
 import * as Yup from 'yup';
 import Form from '../../components/form';
 import { formatSelect } from '../../utils/formatters';
@@ -12,11 +11,9 @@ import { createLabor } from '../../slices/labor';
 import { getErrorMessage } from '../../utils/api';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { CustomSnackBarContext } from '../../contexts/CustomSnackBarContext';
-import { Button, Text, TextInput } from 'react-native-paper';
-import CustomDateTimePicker from '../../components/CustomDateTimePicker';
 import { useOffline } from '../../offline/OfflineProvider';
 import { useOfflineTime } from '../../offline/useOfflineTime';
-import type { ManualTimeDraft, ManualTimeInput } from '../../offline/types';
+import type { ManualTimeDraft } from '../../offline/types';
 import {
   assertSessionGeneration,
   sessionGeneration
@@ -46,6 +43,39 @@ export default function CreateAdditionalTime({
   return <ConnectedTimeForm navigation={navigation} route={route} />;
 }
 
+function timeFields(t: TFunction, showEmptyDateIcon = false) {
+  const includeTime: IField = {
+    name: 'includeToTotalTime',
+    type: 'switch',
+    label: t('include_time'),
+    helperText: t('include_time_description')
+  };
+  const startedAt: IField = {
+    name: 'startedAt',
+    type: 'date',
+    label: t('work_started_at'),
+    showEmptyDateIcon
+  };
+  const duration: IField[] = [
+    { name: 'duration', type: 'titleGroupField', label: t('duration') },
+    {
+      name: 'hours',
+      type: 'number',
+      label: t('hours'),
+      midWidth: true,
+      required: true
+    },
+    {
+      name: 'minutes',
+      type: 'number',
+      label: t('minutes'),
+      midWidth: true,
+      required: true
+    }
+  ];
+  return { includeTime, startedAt, duration };
+}
+
 function ConnectedTimeForm({
   navigation,
   route
@@ -63,6 +93,7 @@ function ConnectedTimeForm({
     },
     []
   );
+  const { includeTime, startedAt, duration } = timeFields(t);
   const fields: Array<IField> = [
     {
       name: 'assignedTo',
@@ -77,17 +108,8 @@ function ConnectedTimeForm({
       label: t('hourly_rate'),
       midWidth: true
     },
-    {
-      name: 'includeToTotalTime',
-      type: 'switch',
-      label: t('include_time'),
-      helperText: t('include_time_description')
-    },
-    {
-      name: 'startedAt',
-      type: 'date',
-      label: t('work_started_at')
-    },
+    includeTime,
+    startedAt,
     {
       name: 'timeCategory',
       type: 'select',
@@ -95,25 +117,7 @@ function ConnectedTimeForm({
       type2: 'category',
       category: 'time-categories'
     },
-    {
-      name: 'duration',
-      type: 'titleGroupField',
-      label: t('duration')
-    },
-    {
-      name: 'hours',
-      type: 'number',
-      label: t('hours'),
-      midWidth: true,
-      required: true
-    },
-    {
-      name: 'minutes',
-      type: 'number',
-      label: t('minutes'),
-      midWidth: true,
-      required: true
-    }
+    ...duration
   ];
   const shape = {
     hours: Yup.number().required(t('required_hours')),
@@ -177,17 +181,9 @@ function PersonalTimeForm({
 }) {
   const offline = useOffline();
   const { t } = useTranslation();
-  const [values, setValues] = useState<ManualTimeInput>(
-    () =>
-      initialDraft || {
-        startedAt: '',
-        hours: '',
-        minutes: ''
-      }
-  );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const draft = useRef(initialDraft);
+  const draft = useRef(initialDraft).current;
   const generation = useRef(sessionGeneration());
   const mounted = useRef(true);
   useEffect(
@@ -197,9 +193,7 @@ function PersonalTimeForm({
     []
   );
   const editable = allowed && offline.writable && !busy;
-  const change = (patch: Partial<ManualTimeInput>) =>
-    setValues((current) => ({ ...current, ...patch }));
-  const submit = async () => {
+  const submit = async (values: IHash<any>) => {
     if (!editable || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -207,8 +201,13 @@ function PersonalTimeForm({
       assertSessionGeneration(generation.current);
       await offline.commitManualTime(
         workOrderId,
-        values,
-        draft.current?.revision ?? null
+        {
+          startedAt: new Date(values.startedAt).toISOString(),
+          hours: String(values.hours),
+          minutes: String(values.minutes),
+          includeToTotalTime: values.includeToTotalTime
+        },
+        draft?.revision ?? null
       );
       if (mounted.current && generation.current === sessionGeneration())
         navigation.goBack();
@@ -220,53 +219,43 @@ function PersonalTimeForm({
       if (mounted.current) setBusy(false);
     }
   };
-  const duration = Number(values.hours) * 3600 + Number(values.minutes) * 60;
-  const valid =
-    /^\d+$/.test(values.hours) &&
-    /^\d+$/.test(values.minutes) &&
-    Number.isSafeInteger(duration) &&
-    duration > 0 &&
-    Number.isFinite(Date.parse(values.startedAt));
+  const { includeTime, startedAt, duration } = timeFields(t, true);
+  const wholeNumber = Yup.string().matches(/^\d+$/, {
+    message: t('offline_time_invalid_range'),
+    excludeEmptyString: true
+  });
+  const validation = Yup.object({
+    hours: wholeNumber.required(t('required_hours')),
+    minutes: wholeNumber.required(t('required_minutes')).test(
+      'positive-duration',
+      t('offline_time_invalid_range'),
+      (minutes, { parent }) => {
+        if (!minutes || !parent.hours) return true;
+        const seconds = Number(parent.hours) * 3600 + Number(minutes) * 60;
+        return Number.isSafeInteger(seconds) && seconds > 0;
+      }
+    ),
+    startedAt: Yup.date()
+      .typeError(t('required_field'))
+      .required(t('required_field'))
+  });
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, gap: 16 }}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text variant="titleMedium">{t('add_time')}</Text>
-      <View pointerEvents={editable ? 'auto' : 'none'}>
-        <CustomDateTimePicker
-          label={t('work_started_at')}
-          value={values.startedAt ? new Date(values.startedAt) : null}
-          showEmptyIcon
-          onChange={(date) => change({ startedAt: date.toISOString() })}
-        />
-      </View>
-      <TextInput
-        label={t('hours')}
-        value={values.hours}
-        keyboardType="numeric"
-        editable={editable}
-        onChangeText={(hours) =>
-          change({ hours: hours.replace(/[^0-9]/g, '') })
-        }
+    <View style={{ flex: 1 }}>
+      <Form
+        readOnly={!editable}
+        submitDisabled={!editable}
+        fields={[includeTime, startedAt, ...duration]}
+        navigation={navigation}
+        validation={validation}
+        submitText={t('offline_time_save')}
+        values={{
+          startedAt: draft?.startedAt ?? '',
+          hours: draft?.hours ?? '',
+          minutes: draft?.minutes ?? '',
+          includeToTotalTime: draft?.includeToTotalTime ?? true
+        }}
+        onSubmit={submit}
       />
-      <TextInput
-        label={t('minutes')}
-        value={values.minutes}
-        keyboardType="numeric"
-        editable={editable}
-        onChangeText={(minutes) =>
-          change({ minutes: minutes.replace(/[^0-9]/g, '') })
-        }
-      />
-      <Button
-        mode="contained"
-        loading={busy}
-        disabled={!editable || !valid}
-        onPress={() => void submit()}
-      >
-        {t('offline_time_save')}
-      </Button>
-    </ScrollView>
+    </View>
   );
 }

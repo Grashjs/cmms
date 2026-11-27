@@ -9,12 +9,13 @@ import java.util.UUID;
 public record MobileOfflineTime(UUID periodId, Instant startedAt, Instant endedAt,
                                 Long laborId, Long laborVersion, UUID timerRunId,
                                 Long timerStatusRevision, Boolean preserveStatus,
-                                MobileOfflineOperation startOperation, UUID statusPredecessorOperationId) {
+                                MobileOfflineOperation startOperation, UUID statusPredecessorOperationId,
+                                Boolean includeToTotalTime) {
     public MobileOfflineTime(UUID periodId, Instant startedAt, Instant endedAt,
                              Long laborId, Long laborVersion, UUID timerRunId, Long timerStatusRevision,
                              Boolean preserveStatus, MobileOfflineOperation startOperation) {
         this(periodId, startedAt, endedAt, laborId, laborVersion, timerRunId, timerStatusRevision,
-                preserveStatus, startOperation, null);
+                preserveStatus, startOperation, null, null);
     }
 
     public boolean hasValidIdentity() {

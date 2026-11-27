@@ -145,9 +145,12 @@ export default function WorkOrdersScreen({
           .map(({ id }) => id)
       : []
   );
-  const allVisibleSelected = [...selectableIds].every((id) =>
-    selected.includes(id)
-  );
+  const visibleSelection = selected.filter((id) => selectableIds.has(id));
+  const allVisibleSelected = visibleSelection.length === selectableIds.size;
+  useEffect(() => {
+    if (visibleSelection.length !== selected.length)
+      setSelected((ids) => ids.filter((id) => selectableIds.has(id)));
+  }, [selectableIds, selected.length, visibleSelection.length]);
   const theme = useAppTheme();
   const dispatch = useDispatch();
   const fromHomeInit = useRef<boolean>(false);
@@ -246,10 +249,10 @@ export default function WorkOrdersScreen({
       );
   };
   const enqueueSelection = async () => {
-    if (adding || !selected.length) return;
+    if (adding || !visibleSelection.length) return;
     setAdding(true);
     try {
-      await offline.prepareMany(selected);
+      await offline.prepareMany(visibleSelection);
       if (generation === sessionGeneration()) setSelected([]);
     } catch (error) {
       if (generation === sessionGeneration()) offline.reportError(error);
@@ -381,11 +384,7 @@ export default function WorkOrdersScreen({
                     style={styles.manageInset}
                     disabled={adding}
                     onPress={() =>
-                      setSelected((ids) =>
-                        allVisibleSelected
-                          ? ids.filter((id) => !selectableIds.has(id))
-                          : [...new Set([...ids, ...selectableIds])]
-                      )
+                      setSelected(allVisibleSelected ? [] : [...selectableIds])
                     }
                   >
                     {t(
@@ -395,7 +394,7 @@ export default function WorkOrdersScreen({
                     )}
                   </Button>
                 )}
-                {!!selected.length && (
+                {!!visibleSelection.length && (
                   <Button
                     mode="contained"
                     style={styles.manageInset}
@@ -403,7 +402,7 @@ export default function WorkOrdersScreen({
                     disabled={adding}
                     onPress={() => void enqueueSelection()}
                   >
-                    {t('offline_prepare')} ({selected.length})
+                    {t('offline_prepare')} ({visibleSelection.length})
                   </Button>
                 )}
                 {offline.preparations.some(

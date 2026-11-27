@@ -58,9 +58,6 @@ export function canonicalizeServerUrl(raw: string): string {
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/`;
   return url.toString();
 }
-function offlineTransportAllowed(serverUrl: string): boolean {
-  return canonicalizeServerUrl(serverUrl).startsWith('https://') || __DEV__;
-}
 export function serverContextKey(context: OfflineContext): string {
   if (
     !Number.isSafeInteger(context.companyId) ||
@@ -184,9 +181,6 @@ export function authorizeLocalAccess(
     return revokeLocalAccess(context);
   return withGrantLock(context, async () => {
     assertSessionGeneration(generation);
-    if (!offlineTransportAllowed(context.serverUrl)) {
-      throw new OfflineError('OFFLINE_HTTPS_REQUIRED');
-    }
     if (
       serverContextKey(context) !== serverContextKey(snapshot.context) ||
       snapshot.user.id !== context.userId ||

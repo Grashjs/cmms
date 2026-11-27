@@ -243,7 +243,9 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
           );
         })}
         <Button
-          disabled={busy || offline.syncing || !offline.networkAvailable}
+          disabled={
+            !items.length || busy || offline.syncing || !offline.networkAvailable
+          }
           loading={offline.syncing}
           onPress={() => void run(offline.sync)}
         >

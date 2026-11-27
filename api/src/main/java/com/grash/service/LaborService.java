@@ -265,6 +265,7 @@ public class LaborService {
             if (!licenseService.hasEntitlement(LicenseEntitlement.TIME_TRACKING)) return TimeOutcome.rejected("TIME_TRACKING_REQUIRED");
             Labor labor = new Labor(user, user.getRate(), Date.from(startedAt), wo, false, TimeStatus.STOPPED);
             labor.setDuration(seconds);
+            labor.setIncludeToTotalTime(!Boolean.FALSE.equals(time.includeToTotalTime()));
             if (wo.getFirstTimeToReact() == null) wo.setFirstTimeToReact(Date.from(now));
             return new TimeOutcome(create(labor), null, false, seconds, true);
         }

@@ -45,6 +45,7 @@ export interface IField {
   category?: CategoryType;
   name: string;
   placeholder?: string;
+  showEmptyDateIcon?: boolean;
   fileType?: 'file' | 'image';
   helperText?: string;
   fullWidth?: boolean;

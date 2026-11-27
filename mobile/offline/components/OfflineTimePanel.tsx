@@ -112,6 +112,11 @@ export function OfflineTimePanel({
     .reduce((sum, labor) => sum + labor.duration, 0);
   const pendingSeconds = view.operations.reduce((sum, op) => {
     if (!isTimeOperation(op.request) || !op.request.time.endedAt) return sum;
+    if (
+      op.request.type === 'CREATE_MANUAL_TIME' &&
+      op.request.time.includeToTotalTime === false
+    )
+      return sum;
     // An attempted command with a lost receipt may already be in the snapshot.
     // Add only definitely unsent work, or a receipt newer than the snapshot.
     const receipt = op.receipt?.timeResult;

@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "すべて",
   offline_incomplete_interventions: "未完了",
   offline_completed_interventions: "完了",
-  offline_to_prepare: "準備が必要",
-  offline_copy_filter: "コピー",
+  offline_to_prepare: "ローカルコピーなし",
+  offline_copy_filter: "オフライン",
   offline_select_all: "すべて選択",
   offline_deselect_all: "すべての選択を解除",
   offline_preparation_waiting: "準備待ち",
@@ -126,6 +126,7 @@ const locale = {
     '転送が拒否されたファイルのため、添付は待機中です。選択内容は保持されています。',
   offline_retry_file_import: 'ファイルの保存を再試行',
   offline_file_available: 'この端末で利用できるファイル',
+  offline_file_download_failed: "添付ファイルをダウンロードできませんでした。",
   offline_file_failed: 'この端末では利用できないファイル',
   offline_open_file: 'ファイルを開く',
   offline_download_file: 'この端末にダウンロード',
@@ -252,8 +253,6 @@ const locale = {
     'サーバーの応答が不完全か無効です。前回の完全なコピーは保持されています。',
   offline_context_changed:
     'アカウントまたはサーバーが変更されました。続行するには元のアカウントに戻ってください。',
-  offline_https_required:
-    'オフライン作業を準備するにはHTTPSサーバーが必要です。',
   offline_native_required:
     'オフラインストレージには、ネイティブモジュールを含むバージョンのアプリが必要です。',
   offline_work_pending:

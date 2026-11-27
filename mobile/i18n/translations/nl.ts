@@ -3,8 +3,8 @@ const locale = {
   offline_all_interventions: "Alle",
   offline_incomplete_interventions: "Niet voltooid",
   offline_completed_interventions: "Voltooid",
-  offline_to_prepare: "Voor te bereiden",
-  offline_copy_filter: "Kopie",
+  offline_to_prepare: "Zonder lokale kopie",
+  offline_copy_filter: "Offline",
   offline_select_all: "Alles selecteren",
   offline_deselect_all: "Alles deselecteren",
   offline_preparation_waiting: "Voorbereiding in afwachting",
@@ -128,6 +128,7 @@ const locale = {
     'De koppeling wacht op een bestand waarvan de overdracht is geweigerd. Uw selectie blijft behouden.',
   offline_retry_file_import: 'Bestand opnieuw proberen op te slaan',
   offline_file_available: 'Bestand beschikbaar op dit apparaat',
+  offline_file_download_failed: "Een bijlage kon niet worden gedownload.",
   offline_file_failed: 'Bestand niet beschikbaar op dit apparaat',
   offline_open_file: 'Bestand openen',
   offline_download_file: 'Downloaden naar dit apparaat',
@@ -259,8 +260,6 @@ const locale = {
     'Het serverantwoord is onvolledig of ongeldig. De vorige volledige kopie blijft behouden.',
   offline_context_changed:
     'Het account of de server is gewijzigd. Keer terug naar het oorspronkelijke account om verder te gaan.',
-  offline_https_required:
-    'Een HTTPS-server is vereist om werk offline voor te bereiden.',
   offline_native_required:
     'Offlineopslag vereist een appversie met de native modules.',
   offline_work_pending:

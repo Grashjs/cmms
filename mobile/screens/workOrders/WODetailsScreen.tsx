@@ -72,6 +72,7 @@ import AdditionalTimesCard from './components/AdditionalTimesCard';
 import { SheetManager } from 'react-native-actions-sheet';
 import LoadingDialog from '../../components/LoadingDialog';
 import WorkOrder, {
+  isWorkOrderAssignedTo,
   WorkOrderStatus,
   WorkOrderStatusGuard
 } from '../../models/workOrder';
@@ -164,22 +165,33 @@ export default function WODetailsScreen({
   const workOrder = isPrepared
     ? prepared?.workOrder
     : workOrderInfos[id]?.workOrder ?? workOrderProp;
+  const {
+    hasEditPermission,
+    user,
+    companySettings,
+    hasFeature,
+    hasCreatePermission,
+    hasViewPermission
+  } = useAuth();
+  const preparationTarget = workOrderProp ?? workOrder;
   useEffect(() => {
     if (
       !focused ||
       !offline.initialized ||
       !offline.enabled ||
       openedFromPush ||
-      !workOrder ||
+      !preparationTarget ||
       preparationRequested.current === id ||
       generationAtOpen.current !== sessionGeneration()
     )
       return;
     if (
       isPrepared ||
-      workOrder.archived ||
-      workOrder.status === 'COMPLETE' ||
-      offline.prepareOnOpen(id)
+      preparationTarget.archived ||
+      preparationTarget.status === 'COMPLETE' ||
+      (user &&
+        isWorkOrderAssignedTo(preparationTarget, user.id) &&
+        offline.prepareOnOpen(id))
     )
       preparationRequested.current = id;
   }, [
@@ -189,18 +201,11 @@ export default function WODetailsScreen({
     offline.readable,
     openedFromPush,
     id,
-    workOrder,
-    isPrepared
+    preparationTarget,
+    isPrepared,
+    user?.id
   ]);
   const { t } = useTranslation();
-  const {
-    hasEditPermission,
-    user,
-    companySettings,
-    hasFeature,
-    hasCreatePermission,
-    hasViewPermission
-  } = useAuth();
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const [runningTimerDuration, setRunningTimerDuration] = useState<string>();
   const { workOrderConfiguration, generalPreferences } = companySettings;
