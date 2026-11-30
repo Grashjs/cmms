@@ -69,7 +69,7 @@ public class JwtTokenProvider {
                 .verifyWith(key)
                 .build()
                 .parseSignedClaims(token).getPayload();
-        CustomUserDetail userDetails = customUserDetailsService.loadUserByUsername(claims.getSubject());
+        CustomUserDetail userDetails = customUserDetailsService.loadUserForToken(claims.getSubject());
         if (!userDetails.isEnabled()) {
             throw new CustomException("User account is disabled", HttpStatus.UNAUTHORIZED);
         }

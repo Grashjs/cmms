@@ -42,7 +42,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -136,6 +135,7 @@ class UserServiceTest {
                 .build();
         company = new Company("TestCo", 10, subscription);
         company.setId(1L);
+        company.getCompanySettings().setId(1L);
         company.setDemo(false);
 
         role = Role.builder()
@@ -166,7 +166,7 @@ class UserServiceTest {
         lenient().doAnswer(i -> { User actor = i.getArgument(0); validFixtureRole(actor.getRole()); return actor; }).when(policy).actor(any());
         lenient().doReturn(user).when(policy).currentActor();
         lenient().doAnswer(i -> {
-            Role found = roleService.findById(((Role) i.getArgument(0)).getId())
+            Role found = roleService.findById(i.getArgument(0))
                     .orElseThrow(() -> new CustomException("Role not found", HttpStatus.NOT_FOUND));
             validFixtureRole(found); return found;
         }).when(policy).role(any());
@@ -394,8 +394,6 @@ class UserServiceTest {
             Role invitedRole = Role.builder()
                     .id(2L).name("Viewer").roleType(RoleType.ROLE_CLIENT)
                     .code(RoleCode.VIEW_ONLY).paid(false).build();
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -421,8 +419,6 @@ class UserServiceTest {
             Role invitedRole = Role.builder()
                     .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
                     .code(RoleCode.TECHNICIAN).paid(true).build();
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -445,26 +441,6 @@ class UserServiceTest {
 
             assertTrue(response.isSuccess());
             assertNotNull(response.getUser());
-        }
-
-        @Test
-        void invitedRoleNotFound_throws() {
-            signupRequest.setRole(role);
-            CustomException ex = assertThrows(CustomException.class,
-                    () -> userService.signup(signupRequest));
-            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
-            verify(userRepository, never()).save(any());
-            verify(userRepository, never()).saveAndFlush(any());
-            verifyNoInteractions(jwtTokenProvider, refreshTokenService);
-        }
-
-        @Test
-        void superAdminRole_withoutToken_isRejectedByPublicSignup() {
-            signupRequest.setRole(Role.builder().id(3L).roleType(RoleType.ROLE_SUPER_ADMIN).build());
-            assertThrows(CustomException.class, () -> userService.signup(signupRequest));
-            verify(userRepository, never()).save(any());
-            verify(userRepository, never()).saveAndFlush(any());
-            verifyNoInteractions(jwtTokenProvider, refreshTokenService);
         }
 
         @Test
@@ -627,17 +603,6 @@ class UserServiceTest {
         }
 
         @Test
-        void invitedRole_noInvitationsFound_throws() {
-            signupRequest.setRole(role);
-            CustomException ex = assertThrows(CustomException.class,
-                    () -> userService.signup(signupRequest));
-            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
-            verify(userRepository, never()).save(any());
-            verify(userRepository, never()).saveAndFlush(any());
-            verifyNoInteractions(jwtTokenProvider, refreshTokenService);
-        }
-
-        @Test
         void invitedRole_withCompanySettings_success() {
             Role invitedRole = Role.builder()
                     .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
@@ -645,8 +610,6 @@ class UserServiceTest {
             CompanySettings companySettings = new CompanySettings();
             companySettings.setCompany(company);
             invitedRole.setCompanySettings(companySettings);
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -676,8 +639,6 @@ class UserServiceTest {
             Role invitedRole = Role.builder()
                     .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
                     .code(RoleCode.TECHNICIAN).paid(true).build();
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -763,8 +724,6 @@ class UserServiceTest {
             Role invitedRole = Role.builder()
                     .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
                     .code(RoleCode.TECHNICIAN).paid(true).build();
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -793,8 +752,6 @@ class UserServiceTest {
             Role invitedRole = Role.builder()
                     .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
                     .code(RoleCode.TECHNICIAN).paid(true).build();
-            signupRequest.setRole(invitedRole);
-            mappedUser.setRole(invitedRole);
             signupRequest.setInvitationToken("invitation-token");
             UserInvitation invitation = new UserInvitation("new@test.com", invitedRole);
             invitation.setCompany(company);
@@ -887,16 +844,6 @@ class UserServiceTest {
             assertNotNull(response.getUser());
         }
 
-        @Test
-        void newCompanyNonLocalhost_roleSetOnRequest_rejectsRoleWithoutToken() {
-            signupRequest.setRole(role);
-            CustomException ex = assertThrows(CustomException.class,
-                    () -> userService.signup(signupRequest));
-            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
-            verify(userRepository, never()).save(any());
-            verify(userRepository, never()).saveAndFlush(any());
-            verifyNoInteractions(jwtTokenProvider, refreshTokenService);
-        }
     }
 
     @Nested
@@ -1189,8 +1136,6 @@ class UserServiceTest {
 
         @Test
         void invalidEmail_throws() {
-            when(userRepository.existsByEmailIgnoreCase("invalid")).thenReturn(false);
-
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.invite("invalid", role, user, false));
             assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
@@ -1306,85 +1251,57 @@ class UserServiceTest {
     @Nested
     class Whoami {
 
-        @Test
-        void withToken_returnsUserFromCache() {
-            HttpServletRequest request = mock(HttpServletRequest.class);
-            when(jwtTokenProvider.resolveToken(request)).thenReturn("valid-token");
-            when(jwtTokenProvider.getUsername("valid-token")).thenReturn("john@test.com");
-            when(cacheService.getUserFromCache("john@test.com")).thenReturn(Optional.of(user));
+        @org.junit.jupiter.api.AfterEach
+        void clearAuthentication() {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
 
-            User result = userService.whoami(request, true);
-
-            assertEquals("john@test.com", result.getEmail());
+        private void authenticate(User principal) {
+            CustomUserDetail detail = CustomUserDetail.builder().user(principal).build();
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(detail, "", detail.getAuthorities()));
         }
 
         @Test
-        void withoutToken_returnsUserFromSecurityContext() {
-            HttpServletRequest request = mock(HttpServletRequest.class);
-            when(jwtTokenProvider.resolveToken(request)).thenReturn(null);
-            CustomUserDetail principal = CustomUserDetail.builder().user(user).build();
-            Authentication auth = mock(Authentication.class);
-            when(auth.getPrincipal()).thenReturn(principal);
-            SecurityContext securityContext = mock(SecurityContext.class);
-            when(securityContext.getAuthentication()).thenReturn(auth);
-            try (MockedStatic<org.springframework.security.core.context.SecurityContextHolder> holder =
-                         mockStatic(org.springframework.security.core.context.SecurityContextHolder.class)) {
-                holder.when(org.springframework.security.core.context.SecurityContextHolder::getContext)
-                        .thenReturn(securityContext);
-
-                User result = userService.whoami(request, true);
-
-                assertEquals("john@test.com", result.getEmail());
-            }
+        void authenticatedRequest_reusesPrincipalWithoutRepositoryOrTokenParsing() {
+            authenticate(user);
+            assertSame(user, userService.whoami(mock(HttpServletRequest.class)));
+            assertSame(user, userService.whoami(mock(HttpServletRequest.class), true));
+            verifyNoInteractions(userRepository, cacheService, jwtTokenProvider);
         }
 
         @Test
-        void withoutTokenNoAuth_throws() {
-            HttpServletRequest request = mock(HttpServletRequest.class);
-            when(jwtTokenProvider.resolveToken(request)).thenReturn(null);
-            SecurityContext securityContext = mock(SecurityContext.class);
-            when(securityContext.getAuthentication()).thenReturn(null);
-            try (MockedStatic<org.springframework.security.core.context.SecurityContextHolder> holder =
-                         mockStatic(org.springframework.security.core.context.SecurityContextHolder.class)) {
-                holder.when(org.springframework.security.core.context.SecurityContextHolder::getContext)
-                        .thenReturn(securityContext);
-
-                CustomException ex = assertThrows(CustomException.class,
-                        () -> userService.whoami(request, true));
-                assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-            }
+        void withoutAuthentication_throws() {
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> userService.whoami(mock(HttpServletRequest.class), true));
+            assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
         }
 
         @Test
-        void withoutTokenAuthNotCustomUserDetail_throws() {
-            HttpServletRequest request = mock(HttpServletRequest.class);
-            when(jwtTokenProvider.resolveToken(request)).thenReturn(null);
-            Authentication auth = mock(Authentication.class);
-            when(auth.getPrincipal()).thenReturn("not a user detail");
-            SecurityContext securityContext = mock(SecurityContext.class);
-            when(securityContext.getAuthentication()).thenReturn(auth);
-            try (MockedStatic<org.springframework.security.core.context.SecurityContextHolder> holder =
-                         mockStatic(org.springframework.security.core.context.SecurityContextHolder.class)) {
-                holder.when(org.springframework.security.core.context.SecurityContextHolder::getContext)
-                        .thenReturn(securityContext);
-
-                CustomException ex = assertThrows(CustomException.class,
-                        () -> userService.whoami(request, true));
-                assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-            }
+        void invalidPrincipal_throws() {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken("not a user detail", "", List.of()));
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> userService.whoami(mock(HttpServletRequest.class), true));
+            assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
         }
 
         @Test
-        void withToken_uncached() {
-            HttpServletRequest request = mock(HttpServletRequest.class);
-            when(jwtTokenProvider.resolveToken(request)).thenReturn("valid-token");
-            when(jwtTokenProvider.getUsername("valid-token")).thenReturn("john@test.com");
-            when(userRepository.findForAuthentication("john@test.com")).thenReturn(Optional.of(user));
+        void explicitFreshRead_reusesExistingEmailRepositoryMethod() {
+            authenticate(user);
+            when(userRepository.findByEmailIgnoreCase("john@test.com")).thenReturn(Optional.of(user));
 
-            User result = userService.whoami(request, false);
+            assertSame(user, userService.whoami(mock(HttpServletRequest.class), false));
+            verify(userRepository).findByEmailIgnoreCase("john@test.com");
+            verify(cacheService).initializeUser(user);
+            verifyNoInteractions(jwtTokenProvider);
+        }
 
-            assertEquals("john@test.com", result.getEmail());
-            verify(userRepository).findForAuthentication("john@test.com");
+        @Test
+        void unauthenticatedPrincipal_throws() {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(CustomUserDetail.builder().user(user).build(), ""));
+            assertThrows(CustomException.class, () -> userService.whoami(mock(HttpServletRequest.class)));
         }
     }
 
@@ -1835,9 +1752,8 @@ class UserServiceTest {
         @Test
         void subscriptionLimitExceeded_throws406() {
             company.getSubscription().setUsersCount(1);
-            User paidUser = buildUser(3L, "paid@test.com");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user, paidUser));
+            when(userRepository.countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(2L);
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.inviteUsers(invitationDTO, user));
@@ -1853,14 +1769,14 @@ class UserServiceTest {
             SuccessResponse response = userService.inviteUsers(invitationDTO, user);
 
             assertTrue(response.isSuccess());
-            verify(userInvitationService).issue(anyString(), any(Role.class), eq(user));
+            verify(userInvitationService).issueAll(eq(List.of("invited@test.com")), any(Role.class), eq(user));
         }
 
         @Test
         void success_invitesUsersAndReturnsResponse() {
             company.getSubscription().setUsersCount(10);
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user));
+            when(userRepository.countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(1L);
             when(userRepository.existsByEmailIgnoreCase("invited@test.com")).thenReturn(false);
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -1870,7 +1786,7 @@ class UserServiceTest {
 
             assertTrue(response.isSuccess());
             assertEquals("Users have been invited", response.getMessage());
-            verify(userInvitationService).issue(anyString(), any(Role.class), eq(user));
+            verify(userInvitationService).issueAll(eq(List.of("invited@test.com")), any(Role.class), eq(user));
         }
 
         @org.junit.jupiter.params.ParameterizedTest
@@ -1884,19 +1800,19 @@ class UserServiceTest {
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
             when(licenseService.hasEntitlement(LicenseEntitlement.UNLIMITED_USERS)).thenReturn(true);
             IssuedInvitationDTO issued = new IssuedInvitationDTO("invited@test.com", "https://example.test/#invitationToken=test", new Date());
-            when(userInvitationService.issue("invited@test.com", invitedRole, user)).thenReturn(issued);
+            when(userInvitationService.issueAll(List.of("invited@test.com"), invitedRole, user)).thenReturn(List.of(issued));
 
             InvitationResponse response = userService.inviteUsers(invitationDTO, user);
 
             assertEquals(List.of(issued), response.getInvitations());
-            verify(userInvitationService, times(1)).issue(anyString(), any(), eq(user));
+            verify(userInvitationService).issueAll(eq(List.of("invited@test.com")), eq(invitedRole), eq(user));
         }
 
         @Test
         void success_firesIntercomEventOnFirstInvite() {
             company.getSubscription().setUsersCount(10);
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user));
+            when(userRepository.countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(1L);
             when(userRepository.existsByEmailIgnoreCase("invited@test.com")).thenReturn(false);
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -1915,7 +1831,7 @@ class UserServiceTest {
             company.setInvitedUsers(true);
             company.getSubscription().setUsersCount(10);
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user));
+            when(userRepository.countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(1L);
             when(userRepository.existsByEmailIgnoreCase("invited@test.com")).thenReturn(false);
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -1988,11 +1904,10 @@ class UserServiceTest {
         @Test
         void subscriptionLimitExceeded_throws406() {
             company.getSubscription().setUsersCount(1);
-            User anotherPaidUser = buildUser(3L, "extra@test.com");
 
             when(userRepository.findByIdAndCompany_Id(2L, 1L)).thenReturn(Optional.of(targetUser));
             when(roleService.findById(2L)).thenReturn(Optional.of(newRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user, targetUser, anotherPaidUser));
+            when(userRepository.countByCompany_IdAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(2L);
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.patchUserRole(2L, 2L, user));
@@ -2004,7 +1919,7 @@ class UserServiceTest {
             company.getSubscription().setUsersCount(10);
             when(userRepository.findByIdAndCompany_Id(2L, 1L)).thenReturn(Optional.of(targetUser));
             when(roleService.findById(2L)).thenReturn(Optional.of(newRole));
-            when(userRepository.findByCompany_Id(1L)).thenReturn(List.of(user));
+            when(userRepository.countByCompany_IdAndEnabledInSubscriptionTrueAndRole_PaidTrue(1L)).thenReturn(1L);
             when(userRepository.save(targetUser)).thenReturn(targetUser);
 
             User result = userService.patchUserRole(2L, 2L, user);

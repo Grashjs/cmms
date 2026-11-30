@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Set;
 
 /** Standalone maintenance command: no Spring context, jobs, mail or database writes. Dry-run by default. */
@@ -25,15 +26,21 @@ public final class StorageMetadataMigration {
             var headers = AttachmentPolicy.storageHeaders(item.objectName());
             boolean safe = AttachmentPolicy.safeStorageMetadata(stat.contentType(), stat.headers().get("Content-Disposition"),
                     stat.headers().get("Cache-Control"), stat.headers().get("Content-Encoding"));
-            if (safe) continue;
+            boolean identifiable = AttachmentObject.hasVersion(stat.versionId()) || AttachmentObject.hasRevision(
+                    stat.headers().get("x-amz-meta-" + AttachmentObject.REVISION_METADATA));
+            if (safe && identifiable) continue;
             changed++;
             if (apply) {
                 // Freeze uploads first: S3 CopyObject has no portable destination metageneration precondition.
                 // Source ETag matching rejects content that changed since inspection. Preserve custom metadata/tags.
+                // Assign a new revision so legacy objects can later be inspected without reusing an old verdict.
+                var metadata = new HashMap<>(stat.userMetadata());
+                metadata.keySet().removeIf(key -> key.equalsIgnoreCase(AttachmentObject.REVISION_METADATA));
+                metadata.put(AttachmentObject.REVISION_METADATA, AttachmentObject.newRevision());
                 client.copyObject(CopyObjectArgs.builder().bucket(bucket).object(item.objectName())
                         .source(CopySource.builder().bucket(bucket).object(item.objectName()).matchETag(stat.etag()).build())
                         .metadataDirective(Directive.REPLACE).taggingDirective(Directive.COPY)
-                        .headers(headers).userMetadata(stat.userMetadata()).build());
+                        .headers(headers).userMetadata(metadata).build());
             }
         }
         return new Result(scanned, changed, apply);

@@ -43,4 +43,14 @@ class CustomUserDetailsServiceTest {
 
         verify(userService).whoami("test@test.com", false);
     }
+
+    @Test
+    void tokenAuthenticationUsesValidatedCache() {
+        User user = new User();
+        user.setEmail("test@test.com");
+        when(userService.whoami("test@test.com", true)).thenReturn(user);
+
+        assertSame(user, customUserDetailsService.loadUserForToken("test@test.com").getUser());
+        verify(userService).whoami("test@test.com", true);
+    }
 }

@@ -2,33 +2,38 @@ package com.grash.storage;
 
 import org.springframework.stereotype.Component;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
-/** Reuse decoded verdicts for identical bytes, never for a mutable object path or declared MIME type. */
+/** Only candidate-image decodes are limited; no download or normal document waits for a slot. */
 @Component
 public class AttachmentImageVerifier {
-    private static final int MAX_ENTRIES = 256;
-    private final Map<String, Optional<String>> verifiedTypes = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Optional<String>> eldest) {
-            return size() > MAX_ENTRIES;
-        }
-    };
+    private final Semaphore decoders = new Semaphore(1, true);
 
-    // Serializing lookup/decoding also prevents concurrent requests from decoding the same image twice.
-    public synchronized String verifiedType(byte[] bytes) {
-        if (bytes.length == 0 || bytes.length > AttachmentPolicy.MAX_IMAGE_BYTES) return null;
+    /** Empty means deferred, not a verified download result. The caller owns the source stream. */
+    public Optional<String> inspect(InputStream source, long size) throws IOException {
+        if (size <= 0 || size > AttachmentPolicy.MAX_IMAGE_BYTES) return Optional.of(AttachmentPolicy.DOWNLOAD_TYPE);
+        var input = new BufferedInputStream(source);
+        input.mark(12);
+        byte[] header = input.readNBytes(12);
+        input.reset();
+        if (!AttachmentPolicy.rasterCandidate(header)) return Optional.of(AttachmentPolicy.DOWNLOAD_TYPE);
+
         try {
-            String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            return verifiedTypes.computeIfAbsent(digest,
-                    ignored -> Optional.ofNullable(AttachmentPolicy.verifiedImageType(bytes))).orElse(null);
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is required", impossible);
+            if (!decoders.tryAcquire(30, TimeUnit.SECONDS)) return Optional.empty();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+        try {
+            String type = AttachmentPolicy.verifiedImageType(input, size);
+            return Optional.of(type == null ? AttachmentPolicy.DOWNLOAD_TYPE : type);
+        } finally {
+            decoders.release();
         }
     }
 }

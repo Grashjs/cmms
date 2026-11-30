@@ -57,6 +57,7 @@ public class UserInvitation extends Audit {
     @Column(updatable = false)
     private Long invitedById;
 
+    // Retain the originally invited role ID even if deletion clears the role relationship.
     @Column(updatable = false)
     private Long invitedRoleId;
 

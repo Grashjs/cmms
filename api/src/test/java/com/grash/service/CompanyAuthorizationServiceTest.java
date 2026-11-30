@@ -144,10 +144,10 @@ class CompanyAuthorizationServiceTest {
     @Test void cannotEditOwnCustomRoleOrOwnersRole() {
         Role own = Helper.getDefaultRoles().get(0); own.setCode(RoleCode.USER_CREATED);
         own.setId(8L); own.setCompanySettings(company.getCompanySettings()); actor.setRole(own);
-        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, own, own, "edit"));
+        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, own, "edit"));
         target.setOwnsCompany(true);
-        when(users.findByRole_Id(target.getRole().getId())).thenReturn(List.of(target));
-        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, target.getRole(), target.getRole(), "edit"));
+        when(users.existsByRole_IdAndRole_CodeAndCompany_IdAndOwnsCompanyTrue(target.getRole().getId(), RoleCode.USER_CREATED, company.getId())).thenReturn(true);
+        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, target.getRole(), "edit"));
     }
 
     @Test void permissionRevocationInvalidatesSessionsAndPendingInvitations() {
@@ -160,8 +160,8 @@ class CompanyAuthorizationServiceTest {
 
     @Test void customRoleWithALegacyForeignHolderCannotBeMutated() {
         Company other = new Company(); other.setId(99L); target.setCompany(other);
-        when(users.findByRole_Id(target.getRole().getId())).thenReturn(List.of(target));
-        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, target.getRole(), target.getRole(), "edit"));
+        when(users.existsByRole_IdAndRole_CodeAndCompany_IdNot(target.getRole().getId(), RoleCode.USER_CREATED, company.getId())).thenReturn(true);
+        assertThrows(CustomException.class, () -> policy.assertCanEditRole(actor, target.getRole(), "edit"));
         verifyNoInteractions(invitations, refreshTokens);
     }
 }

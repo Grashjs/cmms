@@ -16,6 +16,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -205,7 +207,7 @@ class AuthControllerTest extends AbstractControllerTest {
         @Test
         void updatePassword_badCredentials_returns406() throws Exception {
             setCurrentUser(clientUser);
-            when(userService.whoami(any())).thenReturn(clientUser);
+            when(userService.whoami(any(HttpServletRequest.class), eq(false))).thenReturn(clientUser);
             when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
 
             mockMvc.perform(post("/auth/updatepwd")
@@ -273,11 +275,24 @@ class AuthControllerTest extends AbstractControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"email\":\"new@test.com\",\"password\":\"pass123pass12\"," +
                                     "\"firstName\":\"John\"," +
-                                    "\"lastName\":\"Doe\",\"phone\":\"12345678\"}"))
+                                    "\"lastName\":\"Doe\",\"phone\":\"12345678\",\"submit\":null}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.message").value("Success"))
                     .andExpect(jsonPath("$.user.email").value("john@test.com"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"\"role\":{}", "\"companyId\":1"})
+        void signup_rejectsRetiredMembershipFields(String field) throws Exception {
+            mockMvc.perform(post("/auth/signup")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"new@test.com\",\"password\":\"pass123pass12\","
+                                    + "\"firstName\":\"John\",\"lastName\":\"Doe\",\"phone\":\"12345678\","
+                                    + field + "}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Company and role must be determined by the invitation token. Request a new invitation."));
+            verifyNoInteractions(userService);
         }
 
         @Test
@@ -394,7 +409,7 @@ class AuthControllerTest extends AbstractControllerTest {
         @Test
         void updatePassword_success_returnsNewTokens() throws Exception {
             setCurrentUser(clientUser);
-            when(userService.whoami(any())).thenReturn(clientUser);
+            when(userService.whoami(any(HttpServletRequest.class), eq(false))).thenReturn(clientUser);
             when(passwordEncoder.matches("oldPass", "encoded-password")).thenReturn(true);
             when(passwordEncoder.encode("newPassPass12")).thenReturn("new-encoded");
             when(userService.invalidateSessions(any())).thenReturn(clientUser);
@@ -416,7 +431,7 @@ class AuthControllerTest extends AbstractControllerTest {
         @Test
         void logout_revokesSessionsAndReturnsSuccess() throws Exception {
             setCurrentUser(clientUser);
-            when(userService.whoami(any())).thenReturn(clientUser);
+            when(userService.whoami(any(HttpServletRequest.class), eq(false))).thenReturn(clientUser);
             when(userService.invalidateSessions(clientUser)).thenReturn(clientUser);
 
             mockMvc.perform(post("/auth/logout"))

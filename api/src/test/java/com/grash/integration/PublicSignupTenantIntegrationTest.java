@@ -149,7 +149,6 @@ class PublicSignupTenantIntegrationTest extends AbstractIntegrationTest {
         String token = issued.getInvitationLink().split("#invitationToken=", 2)[1];
         request.setInvitationToken(token);
         Long invitedCompany = invitations.preview(token).getCompanyId();
-        request.setCompanyId(invitedCompany);
         String bearer = jwt.createToken(member.getEmail(), java.util.List.of(member.getRole().getRoleType()));
         long sessionsBefore = sessions.count();
         http.perform(post("/auth/signup").header("Authorization", "Bearer " + bearer)
@@ -174,7 +173,7 @@ class PublicSignupTenantIntegrationTest extends AbstractIntegrationTest {
                 CustomUserDetail.builder().user(member).build(), null, java.util.List.of()));
         SecurityContextHolder.setContext(context);
         long accountsBefore = users.count(), sessionsBefore = sessions.count(), companiesBefore = companies.count();
-        request.setCompanyId(originalCompany);
+        request.setInvitationToken("invalid-fixture-token");
         assertThrows(CustomException.class, () -> service.signup(request));
         assertSame(context, SecurityContextHolder.getContext());
         assertEquals(accountsBefore, users.count()); assertEquals(sessionsBefore, sessions.count());

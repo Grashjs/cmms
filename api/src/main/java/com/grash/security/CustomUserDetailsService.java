@@ -1,6 +1,5 @@
 package com.grash.security;
 
-import com.grash.model.User;
 import com.grash.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,10 +20,12 @@ public class CustomUserDetailsService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public CustomUserDetail loadUserByUsername(String username) throws UsernameNotFoundException {
-        User user = userService.whoami(username, false);
-        return CustomUserDetail.builder()//
-                .user(user)//
-                .build();
+        // Password authentication always uses current credentials.
+        return CustomUserDetail.builder().user(userService.whoami(username, false)).build();
     }
 
+    @Transactional(readOnly = true)
+    public CustomUserDetail loadUserForToken(String username) {
+        return CustomUserDetail.builder().user(userService.whoami(username, true)).build();
+    }
 }

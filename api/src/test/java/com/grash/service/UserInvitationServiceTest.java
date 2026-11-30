@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.Set;
@@ -74,7 +75,7 @@ class UserInvitationServiceTest {
         CompanyAuthorizationService authorization = new CompanyAuthorizationService(users, roles, companies,
                 repository, refreshTokens, cache, em);
         ReflectionTestUtils.setField(service, "authorization", authorization);
-        lenient().when(users.findById(inviter.getId())).thenReturn(Optional.of(inviter));
+        lenient().when(users.findByIdAndCompany_Id(inviter.getId(), company.getId())).thenReturn(Optional.of(inviter));
         lenient().when(roles.findById(role.getId())).thenReturn(Optional.of(role));
         lenient().when(companies.lockAuthorization(company.getId())).thenReturn(Optional.of(company));
         invitation = UserInvitation.builder().id(40L).email("invited@example.com").role(role)
@@ -83,6 +84,7 @@ class UserInvitationServiceTest {
                 .invitedRoleId(role.getId()).roleAuthorizationHash(authorization.fingerprint(role))
                 .issuerAuthorizationHash(authorization.fingerprint(role)).build();
         lenient().when(repository.findByTokenHash(hash(token))).thenReturn(Optional.of(invitation));
+        lenient().when(repository.findCompanyIdByTokenHash(hash(token))).thenReturn(Optional.of(company.getId()));
     }
 
     @Test
@@ -109,6 +111,18 @@ class UserInvitationServiceTest {
         assertTrue(saved.getExpiresAt().getTime() <= System.currentTimeMillis() + Duration.ofDays(7).toMillis());
         assertNull(saved.getConsumedAt());
         verify(repository, times(2)).revokePending(eq(company.getId()), eq("invited@example.com"), any(Date.class));
+    }
+
+    @Test
+    void batchIssuanceLoadsIssuerAndRoleOnce() {
+        List<IssuedInvitationDTO> issued = service.issueAll(List.of("first@example.com", "second@example.com"), role, inviter);
+
+        assertEquals(2, issued.size());
+        assertEquals(List.of("first@example.com", "second@example.com"), issued.stream().map(IssuedInvitationDTO::getEmail).toList());
+        verify(companies).lockAuthorization(company.getId());
+        verify(users).findByIdAndCompany_Id(inviter.getId(), company.getId());
+        verify(roles).findById(role.getId());
+        verify(repository, times(2)).save(any());
     }
 
     @Test

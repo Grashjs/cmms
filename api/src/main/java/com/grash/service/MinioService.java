@@ -7,6 +7,9 @@ import io.minio.*;
 import io.minio.errors.*;
 import com.grash.storage.AttachmentLinks;
 import com.grash.storage.AttachmentPolicy;
+import com.grash.storage.AttachmentContent;
+import com.grash.storage.AttachmentObject;
+import com.grash.storage.AttachmentPresentationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +24,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +41,8 @@ public class MinioService implements StorageService {
     @Value("${storage.minio.secret-key}")
     private String minioSecretKey;
     private final AttachmentLinks attachmentLinks;
+    private final AttachmentPresentationService presentations;
+    private static final long UPLOAD_PART_BYTES = 5L * 1024 * 1024;
 
     private MinioClient minioClient;
     private boolean configured = false;
@@ -66,17 +74,9 @@ public class MinioService implements StorageService {
         }
 
         String filePath = Helper.generateUniqueFilePath(file.getOriginalFilename(), folder);
+        var type = presentations.inspect(file);
         try (InputStream input = file.getInputStream()) {
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(minioBucket)
-                            .object(filePath)
-                            .stream(input, file.getSize(), -1)
-                            .contentType(AttachmentPolicy.DOWNLOAD_TYPE)
-                            .headers(AttachmentPolicy.storageHeaders(file.getOriginalFilename()))
-                            .build()
-            );
-
+            put(input, file.getSize(), filePath, file.getOriginalFilename(), type);
             return filePath;
         } catch (MinioException | IOException | InvalidKeyException | NoSuchAlgorithmException e) {
             log.error("MinIO error during upload to {}", filePath, e);
@@ -93,16 +93,7 @@ public class MinioService implements StorageService {
 
         String filePath = Helper.generateUniqueFilePath(fileName, folder);
         try {
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(data);
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(minioBucket)
-                            .object(filePath)
-                            .stream(inputStream, data.length, -1)
-                            .contentType(AttachmentPolicy.DOWNLOAD_TYPE)
-                            .headers(AttachmentPolicy.storageHeaders(fileName))
-                            .build()
-            );
+            put(new ByteArrayInputStream(data), data.length, filePath, fileName, presentations.inspect(data));
             return filePath;
         } catch (MinioException | IOException | InvalidKeyException | NoSuchAlgorithmException e) {
             log.error("MinIO error during upload to {}", filePath, e);
@@ -118,19 +109,79 @@ public class MinioService implements StorageService {
         }
 
         try {
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(data);
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(minioBucket)
-                            .object(filePath)
-                            .stream(inputStream, data.length, -1)
-                            .contentType(AttachmentPolicy.DOWNLOAD_TYPE)
-                            .headers(AttachmentPolicy.storageHeaders(filePath))
-                            .build()
-            );
+            put(new ByteArrayInputStream(data), data.length, filePath, filePath, presentations.inspect(data));
         } catch (MinioException | IOException | InvalidKeyException | NoSuchAlgorithmException e) {
             log.error("MinIO error during upload to {}", filePath, e);
             throw new CustomException("Failed to save the file to storage.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    private void put(InputStream input, long size, String path, String filename, Optional<String> type)
+            throws MinioException, IOException, InvalidKeyException, NoSuchAlgorithmException {
+        // Every application write, including uploadAt replacement, starts a new revision.
+        String revision = AttachmentObject.newRevision();
+        ObjectWriteResponse written = minioClient.putObject(PutObjectArgs.builder()
+                .bucket(minioBucket).object(path).stream(input, size, UPLOAD_PART_BYTES).preloadData(false)
+                .contentType(AttachmentPolicy.DOWNLOAD_TYPE).headers(AttachmentPolicy.storageHeaders(filename))
+                .userMetadata(Map.of(AttachmentObject.REVISION_METADATA, revision)).build());
+        if (written != null && type.isPresent() && size <= AttachmentPolicy.MAX_IMAGE_BYTES) {
+            AttachmentObject stored = writtenObject(path, revision, written, size);
+            if (stored != null) presentations.remember(stored, type.get());
+        }
+    }
+
+    private AttachmentObject writtenObject(String path, String revision, ObjectWriteResponse written, long size) {
+        try {
+            StatObjectResponse stat = minioClient.statObject(StatObjectArgs.builder().bucket(minioBucket).object(path).build());
+            // Never associate the result of inspecting one upload with a concurrent replacement.
+            if (stat.size() != size || !revision.equals(stat.headers().get("x-amz-meta-" + AttachmentObject.REVISION_METADATA))
+                    || !Objects.equals(written.etag(), stat.etag())
+                    || !Objects.equals(written.versionId(), stat.versionId())) return null;
+            return objectInfo(path, stat.headers(), stat.size());
+        } catch (Exception ex) {
+            log.debug("Attachment verification result will be prepared later");
+            return null;
+        }
+    }
+
+    private AttachmentObject objectInfo(String path, okhttp3.Headers headers, long size) {
+        if (headers.get("Content-Encoding") != null) return new AttachmentObject(null, size);
+        return AttachmentObject.minio(minioBucket, path, headers.get("x-amz-version-id"),
+                headers.get("x-amz-meta-" + AttachmentObject.REVISION_METADATA), headers.get("ETag"),
+                headers.get("Last-Modified"), size);
+    }
+
+    @Override
+    public AttachmentObject describeAttachment(String path) {
+        checkIfConfigured();
+        try {
+            StatObjectResponse stat = minioClient.statObject(StatObjectArgs.builder().bucket(minioBucket).object(path).build());
+            return objectInfo(path, stat.headers(), stat.size());
+        } catch (ErrorResponseException ex) {
+            throw new CustomException("File not found", HttpStatus.NOT_FOUND);
+        } catch (Exception ex) {
+            throw new CustomException("Error retrieving file", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @Override
+    public AttachmentContent openAttachment(String path) {
+        checkIfConfigured();
+        try {
+            GetObjectResponse input = minioClient.getObject(GetObjectArgs.builder().bucket(minioBucket).object(path)
+                    .extraHeaders(Map.of("Accept-Encoding", "identity")).build());
+            try {
+                String length = input.headers().get("Content-Length");
+                long size = length == null ? -1 : Long.parseLong(length);
+                return new AttachmentContent(objectInfo(path, input.headers(), size), input);
+            } catch (RuntimeException ex) {
+                input.close();
+                throw ex;
+            }
+        } catch (ErrorResponseException ex) {
+            throw new CustomException("File not found", HttpStatus.NOT_FOUND);
+        } catch (Exception ex) {
+            throw new CustomException("Error retrieving file", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

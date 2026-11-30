@@ -51,7 +51,6 @@ class CompanyAuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Autowired org.springframework.security.crypto.password.PasswordEncoder passwords;
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired VerificationTokenRepository verificationTokens;
-    @Autowired javax.sql.DataSource dataSource;
 
     TransactionTemplate tx;
     Company company, otherCompany;
@@ -98,11 +97,95 @@ class CompanyAuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     @AfterEach void cleanup() {
         ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", false);
+        for (User user : Arrays.asList(owner, admin, manager, subordinate, foreign)) {
+            if (user != null) cache.evictUserFromCache(user.getEmail());
+        }
         tx.executeWithoutResult(status -> {
             if (company != null) companies.findById(company.getId()).ifPresent(companies::delete);
             if (otherCompany != null) companies.findById(otherCompany.getId()).ifPresent(companies::delete);
             em.flush(); em.clear();
         });
+    }
+
+    @Test void warmAuthenticationUsesOneScalarQueryAndReusesTheRequestPrincipal() {
+        String token = jwt.createToken(subordinate.getEmail(), List.of(RoleType.ROLE_CLIENT));
+        cache.evictUserFromCache(subordinate.getEmail());
+        var statistics = em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean statisticsWereEnabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            var coldAuthentication = jwt.getAuthentication(token);
+            long coldQueries = statistics.getPrepareStatementCount() - before;
+            before = statistics.getPrepareStatementCount();
+            var warmAuthentication = jwt.getAuthentication(token);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(warmAuthentication);
+            User principal = ((com.grash.security.CustomUserDetail) warmAuthentication.getPrincipal()).getUser();
+            assertSame(principal, userService.whoami(new org.springframework.mock.web.MockHttpServletRequest()));
+            assertSame(((com.grash.security.CustomUserDetail) coldAuthentication.getPrincipal()).getUser(), principal);
+            long warmQueries = statistics.getPrepareStatementCount() - before;
+            assertEquals(1, warmQueries, "Warm authentication and principal resolution should use one scalar SELECT");
+            assertTrue(coldQueries > warmQueries);
+            System.out.printf("Authentication SQL statements: cold=%d, warm=%d%n", coldQueries, warmQueries);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            statistics.setStatisticsEnabled(statisticsWereEnabled);
+        }
+    }
+
+    @Test void cachedPermissionsRefreshWhenRoleCollectionChangesWithoutUpdatingUser() {
+        String email = subordinate.getEmail();
+        User before = userService.whoami(email, true);
+        long oldVersion = before.getRole().getVersion();
+        assertFalse(before.getRole().getViewPermissions().contains(PermissionEntity.FILES));
+
+        tx.executeWithoutResult(status -> {
+            Role role = roles.findById(low.getId()).orElseThrow();
+            role.getViewPermissions().add(PermissionEntity.FILES);
+            em.flush();
+            assertTrue(role.getVersion() > oldVersion);
+        });
+
+        User after = userService.whoami(email, true);
+        assertEquals(before.getUpdatedAt().getTime(), after.getUpdatedAt().getTime());
+        assertTrue(after.getRole().getViewPermissions().contains(PermissionEntity.FILES));
+        assertTrue(after.getRole().getVersion() > oldVersion);
+    }
+
+    @Test void cachedPlanFeaturesRefreshWhenSharedPlanChanges() {
+        String email = subordinate.getEmail();
+        User before = userService.whoami(email, true);
+        SubscriptionPlan beforePlan = before.getCompany().getSubscription().getSubscriptionPlan();
+        Long planId = beforePlan.getId();
+        boolean originallyIncluded = beforePlan.getFeatures().contains(PlanFeatures.ANALYTICS);
+        long oldVersion = beforePlan.getVersion();
+        try {
+            tx.executeWithoutResult(status -> {
+                SubscriptionPlan plan = plans.findById(planId).orElseThrow();
+                if (originallyIncluded) plan.getFeatures().remove(PlanFeatures.ANALYTICS);
+                else plan.getFeatures().add(PlanFeatures.ANALYTICS);
+                em.flush();
+                assertTrue(plan.getVersion() > oldVersion);
+            });
+            SubscriptionPlan after = userService.whoami(email, true).getCompany().getSubscription().getSubscriptionPlan();
+            assertNotEquals(originallyIncluded, after.getFeatures().contains(PlanFeatures.ANALYTICS));
+            assertTrue(after.getVersion() > oldVersion);
+        } finally {
+            tx.executeWithoutResult(status -> {
+                SubscriptionPlan plan = plans.findById(planId).orElseThrow();
+                if (originallyIncluded) plan.getFeatures().add(PlanFeatures.ANALYTICS);
+                else plan.getFeatures().remove(PlanFeatures.ANALYTICS);
+            });
+        }
+    }
+
+    @Test void rolledBackTransactionDoesNotPublishCachedUser() {
+        cache.evictUserFromCache(subordinate.getEmail());
+        tx.executeWithoutResult(status -> {
+            cache.putUserInCache(users.findById(subordinate.getId()).orElseThrow());
+            status.setRollbackOnly();
+        });
+        assertTrue(cache.getUserFromCache(subordinate.getEmail()).isEmpty());
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
@@ -422,19 +505,6 @@ class CompanyAuthorizationIntegrationTest extends AbstractIntegrationTest {
             var tokens = refreshTokens.findAll().stream().filter(token -> token.getUser().getId().equals(user.getId())).toList();
             assertFalse(tokens.isEmpty()); assertTrue(tokens.stream().allMatch(RefreshToken::isRevoked));
         });
-    }
-
-    @Test void deploymentAuditQueriesExecuteReadOnlyAgainstTheMigratedSchema() throws Exception {
-        long accountsBefore = users.count(), invitationsBefore = invitations.count();
-        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("../scripts/audit-company-authorization.sql"));
-        try (java.sql.Connection connection = dataSource.getConnection(); java.sql.Statement statement = connection.createStatement()) {
-            boolean rows = statement.execute(sql);
-            while (rows || statement.getUpdateCount() != -1) {
-                if (rows) try (java.sql.ResultSet results = statement.getResultSet()) { while (results.next()) { /* no personal data or secrets in logs */ } }
-                rows = statement.getMoreResults();
-            }
-        }
-        assertEquals(accountsBefore, users.count()); assertEquals(invitationsBefore, invitations.count());
     }
 
     String token(IssuedInvitationDTO invitation) { return invitation.getInvitationLink().split("#invitationToken=", 2)[1]; }

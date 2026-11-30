@@ -4,9 +4,10 @@ import com.grash.exception.CustomException;
 import com.grash.factory.StorageServiceFactory;
 import com.grash.security.AttachmentResponseFilter;
 import com.grash.service.StorageService;
-import com.grash.storage.AttachmentImageVerifier;
-import com.grash.storage.AttachmentLinks;
-import com.grash.storage.AttachmentPolicy;
+import com.grash.storage.*;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -25,15 +27,19 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.FutureTask;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -43,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AttachmentControllerTest extends AbstractControllerTest {
     @MockitoBean AttachmentLinks links;
     @MockitoBean StorageServiceFactory factory;
-    @MockitoBean AttachmentImageVerifier imageVerifier;
+    @MockitoBean AttachmentPresentationService presentations;
     @Autowired WebApplicationContext context;
     private MockMvc mvc;
     private StorageService storage;
@@ -54,34 +60,48 @@ class AttachmentControllerTest extends AbstractControllerTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(new AttachmentResponseFilter()).build();
         storage = mock(StorageService.class);
         when(factory.getStorageService()).thenReturn(storage);
-        when(imageVerifier.verifiedType(any())).thenAnswer(invocation -> AttachmentPolicy.verifiedImageType(invocation.getArgument(0)));
         when(links.verify("test-capability")).thenReturn(new AttachmentLinks.Claim("object", "../fake.pdf", Long.MAX_VALUE, "scope"));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"<html><script>document.title='test'</script></html>",
-            "<svg onload='document.title=1'/>", "%PDF-1.7\n% harmless PDF fixture", "GIF89a fake raster", "unknown"})
-    void activeDocumentsAreDownloadsWithSandboxEvenWhenNamedPdf(String payload) throws Exception {
-        when(storage.openStream("object")).thenReturn(new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8)));
+    @ValueSource(strings = {"PDF test file", "Text document", "Audio fixture", "Unknown content"})
+    void unverifiedDocumentsAreDownloadsWithSandbox(String payload) throws Exception {
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+        var object = new AttachmentObject("document-version", bytes.length);
+        when(storage.openAttachment("object")).thenReturn(new AttachmentContent(object, new ByteArrayInputStream(bytes)));
+        when(presentations.knownType(object)).thenReturn(Optional.of(AttachmentPolicy.DOWNLOAD_TYPE));
+
         mvc.perform(get(path).servletPath(path))
                 .andExpect(status().isOk()).andExpect(content().string(payload))
-                .andExpect(content().contentType("application/octet-stream"))
+                .andExpect(content().contentType(AttachmentPolicy.DOWNLOAD_TYPE))
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"fake.pdf\""))
                 .andExpect(header().string("Content-Security-Policy", AttachmentPolicy.CSP))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(header().string("Cache-Control", "private, no-store"));
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(header().longValue("Content-Length", bytes.length));
+        verify(presentations, never()).prepareLegacy(any(), any(), any());
     }
 
     @Test
-    void realImageIsInlineDespiteMisleadingFilenameAndHeadHasNoBody() throws Exception {
+    void verifiedImageIsStreamedUnchangedAndHeadNeverOpensBody() throws Exception {
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", bytes);
-        when(storage.openStream("object")).thenAnswer(invocation -> new ByteArrayInputStream(bytes.toByteArray()));
+        var object = new AttachmentObject("image-version", bytes.size());
+        var stream = spy(new ByteArrayInputStream(bytes.toByteArray()));
+        when(storage.openAttachment("object")).thenReturn(new AttachmentContent(object, stream));
+        when(storage.describeAttachment("object")).thenReturn(object);
+        when(presentations.knownType(object)).thenReturn(Optional.of("image/png"));
+
         mvc.perform(get(path).servletPath(path)).andExpect(status().isOk()).andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(bytes.toByteArray()))
                 .andExpect(header().string("Content-Disposition", "inline; filename=\"fake.pdf\""))
                 .andExpect(header().string("Content-Security-Policy", AttachmentPolicy.CSP));
         mvc.perform(head(path).servletPath(path)).andExpect(status().isOk()).andExpect(content().bytes(new byte[0]))
-                .andExpect(header().longValue("Content-Length", bytes.size()));
+                .andExpect(header().longValue("Content-Length", bytes.size()))
+                .andExpect(content().contentType("image/png"));
+        verify(storage).openAttachment("object");
+        verify(storage).describeAttachment("object");
+        verify(stream).close();
     }
 
     @Test
@@ -90,92 +110,111 @@ class AttachmentControllerTest extends AbstractControllerTest {
         mvc.perform(get(path).servletPath(path)).andExpect(status().isForbidden())
                 .andExpect(header().string("Content-Security-Policy", AttachmentPolicy.CSP))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
-        verifyNoInteractions(storage);
+        verifyNoInteractions(storage, presentations);
     }
 
     @Test
-    void streamsLargeUnknownFilesWithoutTruncationAndClosesInput() throws Exception {
-        byte[] data = new byte[AttachmentPolicy.MAX_IMAGE_BYTES + 100];
-        data[data.length - 1] = 42;
-        var input = spy(new ByteArrayInputStream(data));
-        when(storage.openStream("object")).thenReturn(input);
-        mvc.perform(get(path).servletPath(path)).andExpect(status().isOk())
-                .andExpect(content().contentType(AttachmentPolicy.DOWNLOAD_TYPE)).andExpect(content().bytes(data));
-        verify(input).close();
-    }
+    void replacementNeverReusesPreviousPresentationAndUnknownVersionIsDeferred() throws Exception {
+        byte[] image = new byte[]{1, 2, 3};
+        byte[] replacement = new byte[]{3, 2, 1};
+        var oldVersion = new AttachmentObject("old-version", image.length);
+        var newVersion = new AttachmentObject("new-version", replacement.length);
+        when(storage.openAttachment("object")).thenReturn(new AttachmentContent(oldVersion, new ByteArrayInputStream(image)),
+                new AttachmentContent(newVersion, new ByteArrayInputStream(replacement)));
+        when(storage.describeAttachment("object")).thenReturn(newVersion);
+        when(presentations.knownType(oldVersion)).thenReturn(Optional.of("image/png"));
+        when(presentations.knownType(newVersion)).thenReturn(Optional.empty());
 
-    @Test
-    void replacingAnObjectNeverReusesItsPreviousInlineHeaders() throws Exception {
-        var bytes = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", bytes);
-        byte[] replacement = "<html>harmless replacement</html>".getBytes(StandardCharsets.UTF_8);
-        when(storage.openStream("object")).thenReturn(new ByteArrayInputStream(bytes.toByteArray()),
-                new ByteArrayInputStream(replacement));
         mvc.perform(get(path).servletPath(path)).andExpect(content().contentType("image/png"));
-        mvc.perform(head(path).servletPath(path)).andExpect(status().isOk())
-                .andExpect(content().contentType(AttachmentPolicy.DOWNLOAD_TYPE))
-                .andExpect(header().string("Content-Disposition", "attachment; filename=\"fake.pdf\""))
+        mvc.perform(get(path).servletPath(path)).andExpect(content().contentType(AttachmentPolicy.DOWNLOAD_TYPE))
+                .andExpect(content().bytes(replacement))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"fake.pdf\""));
+        mvc.perform(head(path).servletPath(path)).andExpect(content().contentType(AttachmentPolicy.DOWNLOAD_TYPE))
                 .andExpect(header().longValue("Content-Length", replacement.length))
                 .andExpect(content().bytes(new byte[0]));
-        verify(imageVerifier).verifiedType(replacement);
+        verify(presentations).prepareLegacy(storage, "object", newVersion);
     }
 
     @Test
-    void concurrentRequestsWaitBeforeAllocatingAnotherPrefixAndThenSucceed() throws Exception {
-        var entered = new CountDownLatch(2);
+    void sixConcurrentLargeDownloadsUseFixedBuffersWithoutWaitingForInspections() throws Exception {
+        int concurrency = 6;
+        long objectSize = 35L * 1024 * 1024;
+        var object = new AttachmentObject("large-version", objectSize);
+        var entered = new CountDownLatch(concurrency);
         var release = new CountDownLatch(1);
-        byte[] bytes = "harmless file".getBytes(StandardCharsets.UTF_8);
-        when(storage.openStream("object")).thenAnswer(invocation -> new ByteArrayInputStream(bytes) {
-            @Override
-            public byte[] readNBytes(int length) throws IOException {
-                entered.countDown();
-                try {
-                    if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("Test did not release storage");
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IOException(interrupted);
+        var maxRead = new AtomicInteger();
+        var closed = new AtomicInteger();
+        when(presentations.knownType(object)).thenReturn(Optional.of(AttachmentPolicy.DOWNLOAD_TYPE));
+        when(storage.openAttachment("object")).thenAnswer(invocation -> new AttachmentContent(object, new InputStream() {
+            private long remaining = objectSize;
+            private boolean first = true;
+
+            @Override public int read() { throw new AssertionError("Use buffered reads"); }
+            @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+                maxRead.accumulateAndGet(length, Math::max);
+                if (first) {
+                    first = false;
+                    entered.countDown();
+                    try {
+                        if (!release.await(10, TimeUnit.SECONDS)) throw new IOException("Test did not release stream");
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(ex);
+                    }
                 }
-                return super.readNBytes(length);
+                if (remaining == 0) return -1;
+                int count = (int) Math.min(remaining, length);
+                remaining -= count;
+                return count;
             }
-        });
-        var workers = Executors.newFixedThreadPool(2);
-        var third = new FutureTask<>(() -> mvc.perform(head(path).servletPath(path)).andReturn());
-        var thirdThread = new Thread(third, "third-attachment-request");
+            @Override public void close() { closed.incrementAndGet(); }
+        }));
+        var controller = new AttachmentController(links, factory, presentations);
+        var workers = Executors.newFixedThreadPool(concurrency);
+        var futures = new ArrayList<Future<Long>>();
         try {
-            var first = workers.submit(() -> mvc.perform(get(path).servletPath(path)).andReturn());
-            var second = workers.submit(() -> mvc.perform(get(path).servletPath(path)).andReturn());
-            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-            thirdThread.start();
-            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-                while (thirdThread.getState() != Thread.State.TIMED_WAITING) Thread.sleep(1);
-            });
-            verify(storage, times(2)).openStream("object");
-            assertThat(third.isDone()).isFalse();
+            for (int i = 0; i < concurrency; i++) {
+                futures.add(workers.submit(() -> {
+                    AtomicLong received = new AtomicLong();
+                    HttpServletResponse response = mock(HttpServletResponse.class);
+                    when(response.getOutputStream()).thenReturn(new ServletOutputStream() {
+                        @Override public boolean isReady() { return true; }
+                        @Override public void setWriteListener(WriteListener listener) {}
+                        @Override public void write(int value) { received.incrementAndGet(); }
+                        @Override public void write(byte[] buffer, int offset, int length) { received.addAndGet(length); }
+                    });
+                    var request = new MockHttpServletRequest("GET", path);
+                    var threadBean = ManagementFactory.getThreadMXBean();
+                    var allocationBean = threadBean instanceof com.sun.management.ThreadMXBean b && b.isThreadAllocatedMemoryEnabled() ? b : null;
+                    long thread = Thread.currentThread().getId();
+                    long before = allocationBean == null ? 0 : allocationBean.getThreadAllocatedBytes(thread);
+                    controller.content("test-capability", request, response);
+                    assertThat(received.get()).isEqualTo(objectSize);
+                    return allocationBean == null ? -1 : allocationBean.getThreadAllocatedBytes(thread) - before;
+                }));
+            }
+            assertThat(entered.await(5, TimeUnit.SECONDS)).as("all six streams must start before any finishes").isTrue();
             release.countDown();
-            assertThat(first.get(5, TimeUnit.SECONDS).getResponse().getContentAsByteArray()).isEqualTo(bytes);
-            assertThat(second.get(5, TimeUnit.SECONDS).getResponse().getContentAsByteArray()).isEqualTo(bytes);
-            var head = third.get(5, TimeUnit.SECONDS).getResponse();
-            assertThat(head.getStatus()).isEqualTo(200);
-            assertThat(head.getContentAsByteArray()).isEmpty();
-            assertThat(head.getContentLength()).isEqualTo(bytes.length);
+            long maxAllocated = -1;
+            for (var future : futures) maxAllocated = Math.max(maxAllocated, future.get(10, TimeUnit.SECONDS));
+            assertThat(maxRead.get()).isEqualTo(64 * 1024);
+            assertThat(closed.get()).isEqualTo(concurrency);
+            System.out.printf("Attachment streaming: %d concurrent x %d bytes, maximum read=%d bytes, max thread allocation=%d bytes%n",
+                    concurrency, objectSize, maxRead.get(), maxAllocated);
         } finally {
             release.countDown();
             workers.shutdownNow();
-            thirdThread.interrupt();
-            thirdThread.join(5000);
         }
     }
 
     @Test
-    void failedStorageReadsReleaseTheInspectionSlots() throws Exception {
-        when(storage.openStream("object")).thenThrow(new IllegalStateException("test storage failure"))
-                .thenThrow(new IllegalStateException("second test failure"))
-                .thenReturn(new ByteArrayInputStream(new byte[]{1}));
+    void failedStorageReadsDoNotAffectSubsequentDownloads() throws Exception {
+        var object = new AttachmentObject("document", 1);
+        when(storage.openAttachment("object")).thenThrow(new IllegalStateException("test storage failure"))
+                .thenReturn(new AttachmentContent(object, new ByteArrayInputStream(new byte[]{1})));
+        when(presentations.knownType(object)).thenReturn(Optional.of(AttachmentPolicy.DOWNLOAD_TYPE));
         mvc.perform(get(path).servletPath(path)).andExpect(status().isInternalServerError())
                 .andExpect(header().string("Content-Security-Policy", AttachmentPolicy.CSP));
-        mvc.perform(get(path).servletPath(path)).andExpect(status().isInternalServerError())
-                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
-                mvc.perform(get(path).servletPath(path)).andExpect(status().isOk()).andExpect(content().bytes(new byte[]{1})));
+        mvc.perform(get(path).servletPath(path)).andExpect(status().isOk()).andExpect(content().bytes(new byte[]{1}));
     }
 }

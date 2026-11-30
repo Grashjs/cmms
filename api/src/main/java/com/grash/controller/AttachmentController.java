@@ -1,9 +1,10 @@
 package com.grash.controller;
 
 import com.grash.factory.StorageServiceFactory;
-import com.grash.storage.AttachmentImageVerifier;
 import com.grash.storage.AttachmentLinks;
+import com.grash.storage.AttachmentObject;
 import com.grash.storage.AttachmentPolicy;
+import com.grash.storage.AttachmentPresentationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -12,59 +13,43 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequiredArgsConstructor
 public class AttachmentController {
+    private static final int STREAM_BUFFER_BYTES = 64 * 1024;
     private final AttachmentLinks links;
     private final StorageServiceFactory storageServiceFactory;
-    private final AttachmentImageVerifier imageVerifier;
-    // Bound buffered prefixes and decoding across all requests, including HEAD, before allocating them.
-    private final Semaphore inspections = new Semaphore(2, true);
+    private final AttachmentPresentationService presentations;
 
     @GetMapping("/files/content/{token}")
     public void content(@PathVariable String token, HttpServletRequest request, HttpServletResponse response) throws IOException {
         AttachmentLinks.Claim claim = links.verify(token);
-        try {
-            if (!inspections.tryAcquire(30, TimeUnit.SECONDS)) {
-                busy(response);
-                return;
-            }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            busy(response);
+        var storage = storageServiceFactory.getStorageService();
+        if ("HEAD".equals(request.getMethod())) {
+            var object = storage.describeAttachment(claim.path());
+            headers(response, claim.filename(), object, presentations.knownType(object).orElse(AttachmentPolicy.DOWNLOAD_TYPE));
             return;
         }
-        boolean inspecting = true;
-        try (var input = storageServiceFactory.getStorageService().openStream(claim.path())) {
-            writeVerifiedPrefix(input, claim.filename(), request, response);
-            // The prefix is now out of scope. Large downloads can stream without occupying a decoding slot.
-            inspecting = false;
-            inspections.release();
-            if (!"HEAD".equals(request.getMethod())) {
-                input.transferTo(response.getOutputStream());
+
+        try (var content = storage.openAttachment(claim.path())) {
+            var type = presentations.knownType(content.object());
+            headers(response, claim.filename(), content.object(), type.orElse(AttachmentPolicy.DOWNLOAD_TYPE));
+            if (type.isEmpty()) presentations.prepareLegacy(storage, claim.path(), content.object());
+            byte[] buffer = new byte[STREAM_BUFFER_BYTES];
+            var output = response.getOutputStream();
+            int read;
+            while ((read = content.stream().read(buffer)) != -1) {
+                if (read > 0) output.write(buffer, 0, read);
             }
-        } finally {
-            if (inspecting) inspections.release();
         }
     }
 
-    private void writeVerifiedPrefix(InputStream input, String filename, HttpServletRequest request,
-                                     HttpServletResponse response) throws IOException {
-        byte[] prefix = input.readNBytes(AttachmentPolicy.MAX_IMAGE_BYTES + 1);
-        String imageType = imageVerifier.verifiedType(prefix);
-        response.setContentType(imageType == null ? AttachmentPolicy.DOWNLOAD_TYPE : imageType);
-        response.setHeader("Content-Disposition", AttachmentPolicy.disposition(filename, imageType != null));
+    private void headers(HttpServletResponse response, String filename, AttachmentObject object, String type) {
+        boolean inline = AttachmentPolicy.inlineType(type);
+        response.setContentType(inline ? type : AttachmentPolicy.DOWNLOAD_TYPE);
+        response.setHeader("Content-Disposition", AttachmentPolicy.disposition(filename, inline));
         response.setHeader("Cache-Control", AttachmentPolicy.CACHE_CONTROL);
-        if (prefix.length <= AttachmentPolicy.MAX_IMAGE_BYTES) response.setContentLengthLong(prefix.length);
-        if (!"HEAD".equals(request.getMethod())) response.getOutputStream().write(prefix);
-    }
-
-    private void busy(HttpServletResponse response) {
-        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-        response.setHeader("Retry-After", "1");
+        if (object.size() >= 0) response.setContentLengthLong(object.size());
     }
 }

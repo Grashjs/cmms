@@ -1,11 +1,21 @@
 package com.grash.service;
 
 import com.google.cloud.storage.BlobInfo;
+import com.google.cloud.storage.Blob;
+import com.google.cloud.storage.BlobId;
+import com.google.cloud.ReadChannel;
 import com.google.cloud.storage.Storage;
 import com.grash.storage.AttachmentLinks;
+import com.grash.storage.AttachmentObject;
+import com.grash.storage.AttachmentPresentationService;
 import com.grash.model.File;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.GetObjectResponse;
+import io.minio.StatObjectResponse;
+import io.minio.GetObjectArgs;
+import io.minio.StatObjectArgs;
+import okhttp3.Headers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +27,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,6 +37,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class StorageUploadSecurityTest {
     @Mock AttachmentLinks attachmentLinks;
+    @Mock AttachmentPresentationService presentations;
     @Mock MinioClient minioClient;
     @Mock Storage storage;
     @InjectMocks MinioService minio;
@@ -87,10 +100,67 @@ class StorageUploadSecurityTest {
     void gcpDoesNotTrustTheClientMimeOrExtension() throws Exception {
         gcp.upload(disguisedHtml(), "company 1");
         ArgumentCaptor<BlobInfo> args = ArgumentCaptor.forClass(BlobInfo.class);
-        verify(storage).createFrom(args.capture(), any(InputStream.class), any(Storage.BlobWriteOption.class));
+        verify(storage).createFrom(args.capture(), any(InputStream.class), eq(2 * 1024 * 1024), any(Storage.BlobWriteOption.class));
         assertThat(args.getValue().getContentType()).isEqualTo("application/octet-stream");
         assertThat(args.getValue().getContentDisposition()).startsWith("attachment;");
         assertThat(args.getValue().getCacheControl()).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void minioHeadAndGetUseTheSameStoredObjectIdentity() throws Exception {
+        byte[] bytes = {1, 2, 3};
+        String revision = AttachmentObject.newRevision();
+        Headers headers = new Headers.Builder().add("Content-Length", "3")
+                .add("ETag", "\"fixture-etag\"").add("Last-Modified", "Wed, 18 Nov 2026 10:00:00 GMT")
+                .add("x-amz-meta-" + AttachmentObject.REVISION_METADATA, revision).build();
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenReturn(new StatObjectResponse(headers, "test-bucket", null, "object"));
+        var stream = spy(new ByteArrayInputStream(bytes));
+        when(minioClient.getObject(any(GetObjectArgs.class))).thenReturn(new GetObjectResponse(headers, "test-bucket", null, "object", stream));
+
+        var info = minio.describeAttachment("object");
+        verify(minioClient, never()).getObject(any());
+        try (var content = minio.openAttachment("object")) {
+            assertThat(content.object()).isEqualTo(info);
+            assertThat(info.versionKey()).isNotBlank();
+            assertThat(content.stream().readAllBytes()).isEqualTo(bytes);
+        }
+        verify(stream).close();
+    }
+
+    @Test
+    void gcpHeadDoesNotReadBodyAndGetPinsTheDescribedGeneration() throws Exception {
+        Blob blob = mock(Blob.class);
+        when(blob.getName()).thenReturn("object");
+        when(blob.getSize()).thenReturn(123L);
+        when(blob.getGeneration()).thenReturn(42L);
+        when(storage.get(BlobId.of("test-bucket", "object"))).thenReturn(blob);
+        ReadChannel channel = mock(ReadChannel.class);
+        when(blob.reader(Blob.BlobSourceOption.generationMatch(), Blob.BlobSourceOption.shouldReturnRawInputStream(true)))
+                .thenReturn(channel);
+
+        var info = gcp.describeAttachment("object");
+        assertThat(info).isEqualTo(AttachmentObject.gcp("test-bucket", "object", 42L, 123L));
+        verify(blob, never()).reader(any(Blob.BlobSourceOption[].class));
+        try (var content = gcp.openAttachment("object")) {
+            assertThat(content.object()).isEqualTo(info);
+            verify(channel).setChunkSize(2 * 1024 * 1024);
+        }
+        verify(channel).close();
+    }
+
+    @Test
+    void gcpRecordsVerifiedTypeAgainstTheGenerationReturnedByUpload() {
+        byte[] bytes = {1, 2, 3};
+        when(presentations.inspect(bytes)).thenReturn(Optional.of("image/png"));
+        Blob blob = mock(Blob.class);
+        when(blob.getName()).thenReturn("object");
+        when(blob.getSize()).thenReturn(3L);
+        when(blob.getGeneration()).thenReturn(42L);
+        when(storage.create(any(BlobInfo.class), eq(bytes), any(Storage.BlobTargetOption.class))).thenReturn(blob);
+
+        gcp.uploadAt(bytes, "object", "image/png");
+
+        verify(presentations).remember(AttachmentObject.gcp("test-bucket", "object", 42L, 3L), "image/png");
     }
 
     private MockMultipartFile disguisedHtml() {

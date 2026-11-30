@@ -245,4 +245,8 @@
              relativeToChangelogFile="true"/>
     <include file="changelog/2026_10_20_00000000001_invitation_authorization.xml"
              relativeToChangelogFile="true"/>
+    <include file="changelog/2026_11_18_00000000001_authorization_cache_versions.xml"
+             relativeToChangelogFile="true"/>
+    <include file="changelog/2026_11_18_00000000002_attachment_presentations.xml"
+             relativeToChangelogFile="true"/>
 </databaseChangeLog>

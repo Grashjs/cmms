@@ -8,6 +8,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,10 +39,9 @@ class AttachmentPolicyTest {
     }
 
     @Test
-    void decodesWebp() throws Exception {
-        try (var input = getClass().getResourceAsStream("/attachments/raster.webp")) {
-            assertThat(AttachmentPolicy.verifiedImageType(input.readAllBytes())).isEqualTo("image/webp");
-        }
+    void decodesWebp() {
+        byte[] image = Base64.getDecoder().decode("UklGRjgAAABXRUJQVlA4ICwAAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+5fo/+ema8wf5Of/OwbEu14AAAA==");
+        assertThat(AttachmentPolicy.verifiedImageType(image)).isEqualTo("image/webp");
     }
 
     @Test

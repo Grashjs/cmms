@@ -34,7 +34,7 @@ public class UserInvitationService {
     private static final long VALIDITY_MILLIS = Duration.ofDays(7).toMillis();
     private final UserInvitationRepository userInvitationRepository;
     private final CompanyAuthorizationService authorization;
-    private final UserRepository users;
+    private final UserRepository userRepository;
     private final EntityManager em;
 
     @Value("${frontend.url}")
@@ -42,9 +42,25 @@ public class UserInvitationService {
 
     @Transactional
     public IssuedInvitationDTO issue(String email, Role role, User inviter) {
+        return issueAll(Collections.singletonList(email), role, inviter).get(0);
+    }
+
+    @Transactional
+    public List<IssuedInvitationDTO> issueAll(Collection<String> emails, Role role, User inviter) {
         inviter = authorization.actor(inviter);
-        role = authorization.role(role);
+        role = authorization.role(role == null ? null : role.getId());
         authorization.assertCanInvite(inviter, role);
+        String roleAuthorization = authorization.fingerprint(role);
+        String issuerAuthorization = authorization.fingerprint(inviter.getRole());
+        List<IssuedInvitationDTO> issued = new ArrayList<>(emails.size());
+        for (String email : emails) {
+            issued.add(issueInvitation(email, role, inviter, roleAuthorization, issuerAuthorization));
+        }
+        return issued;
+    }
+
+    private IssuedInvitationDTO issueInvitation(String email, Role role, User inviter,
+                                                String roleAuthorization, String issuerAuthorization) {
         String normalizedEmail = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
         if (!Helper.isValidEmailAddress(normalizedEmail)) {
             throw new CustomException("Invalid invitation email", HttpStatus.NOT_ACCEPTABLE);
@@ -58,8 +74,8 @@ public class UserInvitationService {
         UserInvitation invitation = UserInvitation.builder().email(normalizedEmail).role(role)
                 .company(inviter.getCompany()).tokenHash(hash(token)).expiresAt(expiresAt)
                 .invitedById(inviter.getId()).invitedRoleId(role.getId())
-                .roleAuthorizationHash(authorization.fingerprint(role))
-                .issuerAuthorizationHash(authorization.fingerprint(inviter.getRole())).build();
+                .roleAuthorizationHash(roleAuthorization)
+                .issuerAuthorizationHash(issuerAuthorization).build();
         invitation.setCreatedBy(inviter.getId());
         userInvitationRepository.save(invitation);
         return new IssuedInvitationDTO(normalizedEmail,
@@ -70,13 +86,12 @@ public class UserInvitationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public UserInvitation lockValidInvitation(String token) {
         String tokenHash = hash(token);
-        UserInvitation scope = userInvitationRepository.findByTokenHash(tokenHash).orElseThrow(this::invalidInvitation);
-        if (scope.getCompany() == null) throw invalidInvitation();
-        authorization.lockCompany(scope.getCompany().getId());
+        Long companyId = userInvitationRepository.findCompanyIdByTokenHash(tokenHash).orElseThrow(this::invalidInvitation);
+        authorization.lockCompany(companyId);
         UserInvitation invitation = userInvitationRepository.findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(this::invalidInvitation);
         if (em.contains(invitation)) em.refresh(invitation);
-        validate(invitation);
+        validate(invitation, true);
         return invitation;
     }
 
@@ -84,7 +99,7 @@ public class UserInvitationService {
     public InvitationPreviewDTO preview(String token) {
         UserInvitation invitation = userInvitationRepository.findByTokenHash(hash(token))
                 .orElseThrow(this::invalidInvitation);
-        validate(invitation);
+        validate(invitation, false);
         return new InvitationPreviewDTO(invitation.getEmail(), invitation.getRole().getId(),
                 invitation.getRole().getName(), invitation.getCompany().getId(),
                 invitation.getCompany().getName(), invitation.getExpiresAt());
@@ -92,8 +107,8 @@ public class UserInvitationService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void consume(UserInvitation invitation, User user) {
-        validate(invitation);
-        if (user == null || user.getId() == null || user.getRole() == null || user.getCompany() == null
+        validate(invitation, true);
+        if (user == null || user.getId() == null || user.getRole() == null
                 || !invitation.getEmail().equalsIgnoreCase(user.getEmail())
                 || !Objects.equals(invitation.getRole().getId(), user.getRole().getId())
                 || !Objects.equals(invitation.getCompany().getId(), user.getCompany().getId())) {
@@ -116,24 +131,28 @@ public class UserInvitationService {
                 .collect(Collectors.toList());
     }
 
-    private void validate(UserInvitation invitation) {
+    private void validate(UserInvitation invitation, boolean refresh) {
         if (invitation == null || invitation.getTokenHash() == null || invitation.getCompany() == null
                 || invitation.getCompany().getId() == null || invitation.getEmail() == null
                 || invitation.getExpiresAt() == null || !invitation.getExpiresAt().after(new Date())
-                || invitation.getConsumedAt() != null || invitation.getRevokedAt() != null
-                || !authorization.roleInCompany(invitation.getRole(), invitation.getCompany())) {
+                || invitation.getConsumedAt() != null || invitation.getRevokedAt() != null || invitation.getRole() == null) {
             throw invalidInvitation();
         }
         try {
             if (invitation.getInvitedById() == null || invitation.getRoleAuthorizationHash() == null
                     || invitation.getIssuerAuthorizationHash() == null) throw invalidInvitation();
-            User issuer = users.findById(invitation.getInvitedById()).orElseThrow(this::invalidInvitation);
-            if (em.contains(issuer)) em.refresh(issuer);
-            Role currentRole = authorization.role(invitation.getRole());
-            Role issuerRole = authorization.role(issuer.getRole());
-            issuer.setRole(issuerRole);
-            if (issuer.getCompany() == null || !Objects.equals(issuer.getCompany().getId(), invitation.getCompany().getId())
-                    || !Objects.equals(invitation.getInvitedRoleId(), currentRole.getId())
+            User issuer = userRepository.findByIdAndCompany_Id(invitation.getInvitedById(), invitation.getCompany().getId())
+                    .orElseThrow(this::invalidInvitation);
+            if (refresh && em.contains(issuer)) em.refresh(issuer);
+            Role currentRole = invitation.getRole();
+            Role issuerRole = issuer.getRole();
+            // For acceptance, the company lock may have been acquired after a role
+            // was loaded into this persistence context. Refresh each distinct role once.
+            if (refresh && em.contains(currentRole)) em.refresh(currentRole);
+            if (refresh && issuerRole != null && !Objects.equals(issuerRole.getId(), currentRole.getId())
+                    && em.contains(issuerRole)) em.refresh(issuerRole);
+            if (!authorization.roleInCompany(currentRole, invitation.getCompany())
+                    || issuerRole == null || !Objects.equals(invitation.getInvitedRoleId(), currentRole.getId())
                     || !invitation.getRoleAuthorizationHash().equals(authorization.fingerprint(currentRole))
                     || !invitation.getIssuerAuthorizationHash().equals(authorization.fingerprint(issuerRole)))
                 throw invalidInvitation();

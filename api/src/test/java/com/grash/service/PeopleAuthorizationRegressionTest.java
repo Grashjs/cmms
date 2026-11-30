@@ -73,7 +73,7 @@ class PeopleAuthorizationRegressionTest {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 CustomUserDetail.builder().user(limited).build(), "", List.of()));
         when(users.findByIdAndCompany_Id(target.getId(), company.getId())).thenReturn(Optional.of(target));
-        when(users.findById(anyLong())).thenAnswer(i -> Optional.of(i.getArgument(0).equals(1L) ? limited : target));
+        when(users.findByIdAndCompany_Id(limited.getId(), company.getId())).thenReturn(Optional.of(limited));
         when(users.existsById(target.getId())).thenReturn(true);
         when(users.save(any())).thenAnswer(i -> i.getArgument(0));
         when(users.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));

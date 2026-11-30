@@ -5,7 +5,6 @@ import com.grash.dto.SignupSuccessResponse;
 import com.grash.exception.CustomException;
 import com.grash.mapper.UserMapper;
 import com.grash.model.Company;
-import com.grash.model.CompanySettings;
 import com.grash.model.Role;
 import com.grash.model.User;
 import com.grash.model.UserInvitation;
@@ -28,7 +27,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,8 +44,6 @@ class UserSignupInvitationSecurityTest {
     @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
-    private RoleService roleService;
-    @Mock
     private UserInvitationService userInvitationService;
     @Mock
     private JwtTokenProvider jwtTokenProvider;
@@ -64,37 +60,6 @@ class UserSignupInvitationSecurityTest {
     void setUp() {
         ReflectionTestUtils.setField(userService, "recipients", new String[]{});
         ReflectionTestUtils.setField(userService, "allowedOrganizationAdmins", new String[]{});
-    }
-
-    @ParameterizedTest(name = "custom role without invitation is rejected when INVITATION_VIA_EMAIL={0}")
-    @ValueSource(booleans = {false, true})
-    void customCompanyRoleWithoutInvitation_cannotCreateAccountOrSession(boolean invitationViaEmail) {
-        ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", invitationViaEmail);
-        Company existingCompany = new Company();
-        existingCompany.setId(42L);
-        CompanySettings settings = new CompanySettings();
-        settings.setCompany(existingCompany);
-        Role customRole = Role.builder().id(81L).name("Company observer")
-                .roleType(RoleType.ROLE_CLIENT).paid(false).companySettings(settings).build();
-        UserSignupRequest request = UserSignupRequest.builder()
-                .email("uninvited@example.com").password("UninvitedPassword123!")
-                .firstName("Uninvited").lastName("User").phone("12345678")
-                .role(customRole).build();
-        User mappedUser = new User();
-        mappedUser.setEmail(request.getEmail());
-        mappedUser.setPassword(request.getPassword());
-        mappedUser.setRole(customRole);
-        lenient().when(userMapper.toModel(request)).thenReturn(mappedUser);
-        lenient().when(roleService.findById(customRole.getId())).thenReturn(Optional.of(customRole));
-        lenient().when(passwordEncoder.encode(request.getPassword())).thenReturn("encoded-password");
-
-        assertAll(
-                () -> assertThrows(CustomException.class, () -> userService.signup(request)),
-                () -> verify(userRepository, never()).save(any(User.class)),
-                () -> verify(userRepository, never()).saveAndFlush(any(User.class)),
-                () -> verify(jwtTokenProvider, never()).createToken(anyString(), anyList()),
-                () -> verifyNoInteractions(refreshTokenService)
-        );
     }
 
     private UserSignupRequest requestWithToken(String token) {
@@ -129,18 +94,6 @@ class UserSignupInvitationSecurityTest {
         verify(userInvitationService, never()).consume(any(), any());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void companyIdWithoutInvitation_isRejected(boolean invitationViaEmail) {
-        ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", invitationViaEmail);
-        UserSignupRequest request = requestWithToken(null);
-        request.setCompanyId(42L);
-
-        assertThrows(CustomException.class, () -> userService.signup(request));
-
-        assertNoAccountOrSessionCreated();
-    }
-
     static Stream<Arguments> rejectedTokens() {
         return Stream.of(false, true).flatMap(email ->
                 Stream.of("invalid", "expired", "consumed", "", " ")
@@ -162,23 +115,12 @@ class UserSignupInvitationSecurityTest {
         verifyNoInteractions(userMapper);
     }
 
-    static Stream<Arguments> mismatchedClaims() {
-        return Stream.of(false, true).flatMap(email ->
-                Stream.of("email", "role", "company", "roleWithoutId")
-                        .map(claim -> Arguments.of(email, claim)));
-    }
-
-    @ParameterizedTest(name = "INVITATION_VIA_EMAIL={0}, mismatched {1}")
-    @MethodSource("mismatchedClaims")
-    void invitationClaimsCannotBeReplaced(boolean invitationViaEmail, String claim) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invitationEmailMustMatch(boolean invitationViaEmail) {
         ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", invitationViaEmail);
         UserSignupRequest request = requestWithToken("valid-token");
-        switch (claim) {
-            case "email" -> request.setEmail("attacker@example.com");
-            case "role" -> request.setRole(Role.builder().id(99L).build());
-            case "company" -> request.setCompanyId(99L);
-            case "roleWithoutId" -> request.setRole(new Role());
-        }
+        request.setEmail("other@example.com");
         when(userInvitationService.lockValidInvitation("valid-token")).thenReturn(validInvitation());
 
         CustomException failure = assertThrows(CustomException.class, () -> userService.signup(request));
@@ -242,23 +184,6 @@ class UserSignupInvitationSecurityTest {
         order.verify(jwtTokenProvider).createToken(eq(invitation.getEmail()), anyList());
         order.verify(refreshTokenService).createRefreshToken(mappedUser);
         verifyNoInteractions(companyService, subscriptionService);
-    }
-
-    @Test
-    void matchingLegacyAssertionsDoNotSupplyTheRoleOrCompanyObjects() {
-        UserSignupRequest request = requestWithToken("valid-token");
-        Role clientRole = Role.builder().id(81L).roleType(RoleType.ROLE_SUPER_ADMIN).build();
-        request.setRole(clientRole);
-        request.setCompanyId(42L);
-        UserInvitation invitation = validInvitation();
-        User user = prepareMappedUser(request);
-        when(userInvitationService.lockValidInvitation("valid-token")).thenReturn(invitation);
-
-        userService.signup(request);
-
-        assertSame(invitation.getRole(), user.getRole());
-        assertSame(invitation.getCompany(), user.getCompany());
-        assertNotSame(clientRole, user.getRole());
     }
 
     @Test

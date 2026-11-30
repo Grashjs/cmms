@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface UserInvitationRepository extends JpaRepository<UserInvitation, Long> {
     Optional<UserInvitation> findByTokenHash(String tokenHash);
 
+    @Query("SELECT i.company.id FROM UserInvitation i WHERE i.tokenHash = :tokenHash")
+    Optional<Long> findCompanyIdByTokenHash(@Param("tokenHash") String tokenHash);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM UserInvitation i WHERE i.tokenHash = :tokenHash")
     Optional<UserInvitation> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);

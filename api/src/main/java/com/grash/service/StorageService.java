@@ -1,11 +1,19 @@
 package com.grash.service;
 
 import com.grash.model.File;
+import com.grash.storage.AttachmentContent;
+import com.grash.storage.AttachmentObject;
 import org.springframework.web.multipart.MultipartFile;
 
 public interface StorageService {
-    /** Caller owns and must close this stream. Metadata is deliberately not used for delivery. */
+    /** Caller owns and must close this stream. */
     java.io.InputStream openStream(String filePath);
+
+    /** Describe the current version without reading the object body. */
+    AttachmentObject describeAttachment(String filePath);
+
+    /** Open the actual object; the version identity and length must match these bytes. */
+    AttachmentContent openAttachment(String filePath);
 
     /**
      * Uploads the original bytes with safe download metadata and returns the private object key.

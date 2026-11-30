@@ -91,7 +91,7 @@ class JwtTokenProviderTest {
             String token = jwtTokenProvider.createToken(username, List.of(RoleType.ROLE_CLIENT));
             User user = createUserWithRole(username, true);
             CustomUserDetail userDetail = CustomUserDetail.builder().user(user).build();
-            when(customUserDetailsService.loadUserByUsername(username)).thenReturn(userDetail);
+            when(customUserDetailsService.loadUserForToken(username)).thenReturn(userDetail);
 
             Authentication auth = jwtTokenProvider.getAuthentication(token);
 
@@ -106,7 +106,7 @@ class JwtTokenProviderTest {
             String token = jwtTokenProvider.createToken(username, List.of(RoleType.ROLE_CLIENT));
             User user = createUserWithRole(username, false);
             CustomUserDetail userDetail = CustomUserDetail.builder().user(user).build();
-            when(customUserDetailsService.loadUserByUsername(username)).thenReturn(userDetail);
+            when(customUserDetailsService.loadUserForToken(username)).thenReturn(userDetail);
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> jwtTokenProvider.getAuthentication(token));
@@ -121,7 +121,7 @@ class JwtTokenProviderTest {
             User user = createUserWithRole(username, true);
             user.setSessionInvalidatedAt(new Date(System.currentTimeMillis() + 1000));
             CustomUserDetail userDetail = CustomUserDetail.builder().user(user).build();
-            when(customUserDetailsService.loadUserByUsername(username)).thenReturn(userDetail);
+            when(customUserDetailsService.loadUserForToken(username)).thenReturn(userDetail);
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> jwtTokenProvider.getAuthentication(token));
@@ -135,7 +135,7 @@ class JwtTokenProviderTest {
             User user = createUserWithRole(username, true);
             user.setSessionInvalidatedAt(new Date());
             String token = jwtTokenProvider.createToken(username, List.of(RoleType.ROLE_CLIENT));
-            when(customUserDetailsService.loadUserByUsername(username))
+            when(customUserDetailsService.loadUserForToken(username))
                     .thenReturn(CustomUserDetail.builder().user(user).build());
             assertTrue(jwtTokenProvider.getAuthentication(token).isAuthenticated());
         }
@@ -147,7 +147,7 @@ class JwtTokenProviderTest {
             user.setSessionInvalidatedAt(new Date(System.currentTimeMillis() - 5000));
             String token = jwtTokenProvider.createToken(username, List.of(RoleType.ROLE_CLIENT));
             CustomUserDetail userDetail = CustomUserDetail.builder().user(user).build();
-            when(customUserDetailsService.loadUserByUsername(username)).thenReturn(userDetail);
+            when(customUserDetailsService.loadUserForToken(username)).thenReturn(userDetail);
 
             Authentication auth = jwtTokenProvider.getAuthentication(token);
 
@@ -329,7 +329,7 @@ class JwtTokenProviderTest {
             user.setEnabled(true);
             user.setRole(role);
             CustomUserDetail userDetail = CustomUserDetail.builder().user(user).build();
-            when(customUserDetailsService.loadUserByUsername(username)).thenReturn(userDetail);
+            when(customUserDetailsService.loadUserForToken(username)).thenReturn(userDetail);
 
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
 

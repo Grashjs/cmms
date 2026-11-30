@@ -1,5 +1,6 @@
 package com.grash.repository;
 
+import com.grash.dto.UserCacheState;
 import com.grash.model.User;
 import com.grash.model.enums.RoleCode;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,10 +15,20 @@ import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
-    List<User> findByRole_Id(Long roleId);
+    List<User> findByRole_IdAndRole_CodeAndCompany_Id(Long roleId, RoleCode code, Long companyId);
 
-    @Query("SELECT u FROM User u WHERE lower(u.email) = lower(:email)")
-    Optional<User> findForAuthentication(@Param("email") String email);
+    boolean existsByRole_IdAndRole_CodeAndCompany_IdNot(Long roleId, RoleCode code, Long companyId);
+
+    boolean existsByRole_IdAndRole_CodeAndCompany_IdAndOwnsCompanyTrue(Long roleId, RoleCode code, Long companyId);
+
+    @Query("""
+            SELECT new com.grash.dto.UserCacheState(u.email, u.updatedAt, u.sessionInvalidatedAt,
+                u.enabled, u.enabledInSubscription, u.ownsCompany, r.id, r.version, c.id, c.updatedAt,
+                s.id, s.updatedAt, p.id, p.version)
+            FROM User u JOIN u.role r JOIN u.company c LEFT JOIN c.subscription s LEFT JOIN s.subscriptionPlan p
+            WHERE u.id = :id
+            """)
+    Optional<UserCacheState> findCacheState(@Param("id") Long id);
 
     boolean existsByUsername(String username);
 
@@ -30,6 +41,10 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     boolean existsByEmailIgnoreCase(String email);
 
     Collection<User> findByCompany_Id(Long id);
+
+    long countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(Long companyId);
+
+    long countByCompany_IdAndEnabledInSubscriptionTrueAndRole_PaidTrue(Long companyId);
 
     @Query("select u from User u where u.company.id=:id and u.ownsCompany=true")
     Optional<User> findCompanyOwner(@Param("id") Long id);

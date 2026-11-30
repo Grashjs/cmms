@@ -38,9 +38,9 @@ public class SubscriptionService {
     private final ScheduleRepository scheduleRepository;
     private final CompanyAuthorizationService authorization;
 
-    public void upgrade(Collection<Long> usersIds, User user) {
+    public void upgrade(Collection<Long> usersIds, User currentUser) {
         if (usersIds.isEmpty()) return;
-        User current = lockMembership(user);
+        User current = lockMembership(currentUser);
         if (current.isOwnsCompany()) {
             int enabledUsersCount =
                     (int) userRepository.findByCompany_Id(current.getCompany().getId()).stream().filter(User::isEnabledInSubscriptionAndPaid).count();
@@ -66,9 +66,9 @@ public class SubscriptionService {
         } else throw new CustomException("Access Denied", HttpStatus.FORBIDDEN);
     }
 
-    public void downgrade(Collection<Long> usersIds, User user) {
+    public void downgrade(Collection<Long> usersIds, User currentUser) {
         if (usersIds.isEmpty()) return;
-        User current = lockMembership(user);
+        User current = lockMembership(currentUser);
         if (current.isOwnsCompany()) {
             int enabledUsersCount =
                     (int) userRepository.findByCompany_Id(current.getCompany().getId()).stream().filter(User::isEnabledInSubscriptionAndPaid).count();

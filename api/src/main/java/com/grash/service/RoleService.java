@@ -54,21 +54,13 @@ public class RoleService {
     @Transactional
     public Role patch(Long id, RolePatchDTO patch, User user) {
         user = authorization.actor(user);
-        Role current = authorization.role(Role.builder().id(id).build());
-        // Validate a detached candidate before touching a managed entity or its collections.
-        Role candidate = Role.builder().id(current.getId()).name(current.getName()).description(current.getDescription())
-                .externalId(current.getExternalId()).roleType(current.getRoleType()).code(current.getCode())
-                .paid(current.isPaid()).companySettings(current.getCompanySettings())
-                .createPermissions(new HashSet<>(current.getCreatePermissions()))
-                .viewPermissions(new HashSet<>(current.getViewPermissions()))
-                .viewOtherPermissions(new HashSet<>(current.getViewOtherPermissions()))
-                .editOtherPermissions(new HashSet<>(current.getEditOtherPermissions()))
-                .deleteOtherPermissions(new HashSet<>(current.getDeleteOtherPermissions())).build();
-        roleMapper.updateRole(candidate, patch);
-        authorization.assertCanEditRole(user, current, candidate, "edit");
-        boolean permissionsChanged = !authorization.fingerprint(current).equals(authorization.fingerprint(candidate));
+        Role current = authorization.role(id);
+        authorization.assertCanEditRole(user, current, "edit");
+        authorization.assertCanGrantPermissions(user.getRole(), patch);
+        String previousAuthorization = authorization.fingerprint(current);
         roleMapper.updateRole(current, patch);
         Sanitizer.sanitizeRole(current);
+        boolean permissionsChanged = !previousAuthorization.equals(authorization.fingerprint(current));
         Role saved = roleRepository.save(current);
         if (permissionsChanged) authorization.roleChanged(saved);
         return saved;
@@ -116,8 +108,8 @@ public class RoleService {
     @Transactional
     public void deleteByIdAndUser(Long id, User user) {
         user = authorization.actor(user);
-        Role current = authorization.role(Role.builder().id(id).build());
-        authorization.assertCanEditRole(user, current, current, "delete");
+        Role current = authorization.role(id);
+        authorization.assertCanEditRole(user, current, "delete");
         // The database prevents deleting assigned roles; pending links are invalidated too.
         authorization.roleChanged(current);
         roleRepository.delete(current);

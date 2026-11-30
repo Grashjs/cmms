@@ -158,8 +158,8 @@ class RoleServiceTest {
         restrictedRole.setCode(RoleCode.USER_CREATED); restrictedRole.setCompanySettings(company.getCompanySettings());
         CompanyAuthorizationService policy = new CompanyAuthorizationService(users, roleRepository, companies, invitations, tokens, cache, em);
         org.springframework.test.util.ReflectionTestUtils.setField(roleService, "authorization", policy);
-        lenient().when(users.findById(10L)).thenReturn(Optional.of(clientUser));
-        lenient().when(users.findById(11L)).thenReturn(Optional.of(restrictedUser));
+        lenient().when(users.findByIdAndCompany_Id(10L, 1L)).thenReturn(Optional.of(clientUser));
+        lenient().when(users.findByIdAndCompany_Id(11L, 1L)).thenReturn(Optional.of(restrictedUser));
         lenient().when(companies.lockAuthorization(1L)).thenReturn(Optional.of(company));
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                 new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
@@ -516,6 +516,17 @@ class RoleServiceTest {
             assertEquals("Updated", updated.getName());
             assertEquals(Set.of(PermissionEntity.WORK_ORDERS), updated.getCreatePermissions());
             verifyNoInteractions(invitations, tokens);
+        }
+        @Test void permissionPatchInvalidatesPendingInvitations() {
+            when(roleRepository.findById(4L)).thenReturn(Optional.of(companyRole));
+            when(roleRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+            RolePatchDTO patch = new RolePatchDTO();
+            patch.setCreatePermissions(List.of(PermissionEntity.WORK_ORDERS));
+
+            Role updated = roleService.patch(4L, patch, clientUser);
+
+            assertEquals(Set.of(PermissionEntity.WORK_ORDERS), updated.getCreatePermissions());
+            verify(invitations).revokeByRole(eq(4L), any(Date.class));
         }
         @Test void rejectedPatchDoesNotMutateManagedEntity() {
             when(roleRepository.findById(4L)).thenReturn(Optional.of(companyRole));

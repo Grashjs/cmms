@@ -198,8 +198,8 @@ public class AuthController {
 
     @PostMapping("/logout")
     @PreAuthorize("permitAll()")
-    public SuccessResponse logout(@Parameter(hidden = true) @CurrentUser User user) {
-        userService.invalidateSessions(user);
+    public SuccessResponse logout(HttpServletRequest req) {
+        userService.invalidateSessions(userService.whoami(req, false));
         return new SuccessResponse(true, "Logged out successfully");
     }
 
@@ -218,7 +218,7 @@ public class AuthController {
     @PreAuthorize("permitAll()")
     @PostMapping(value = "/updatepwd", produces = "application/json")
     public AuthResponse updatePassword(@Parameter(description = "Password update request") @Valid @RequestBody UpdatePasswordRequest updatePasswordRequest, HttpServletRequest req) {
-        User user = userService.whoami(req);
+        User user = userService.whoami(req, false);
         String password = user.getPassword();
         String oldPassword = updatePasswordRequest.getOldPassword();
         if (passwordEncoder.matches(oldPassword, password)) {
