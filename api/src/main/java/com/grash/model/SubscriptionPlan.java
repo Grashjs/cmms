@@ -1,10 +1,12 @@
 package com.grash.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.grash.model.enums.PlanFeatures;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 import jakarta.persistence.*;
@@ -23,6 +25,11 @@ public class SubscriptionPlan {
     @GeneratedValue(strategy = GenerationType.AUTO)
     @Schema(description = "Unique identifier", accessMode = Schema.AccessMode.READ_ONLY)
     private Long id;
+
+    @Version
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    private long version;
 
     @NotNull
     @Schema(description = "Plan name", requiredMode = Schema.RequiredMode.REQUIRED)

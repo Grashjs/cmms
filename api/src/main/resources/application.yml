@@ -33,6 +33,7 @@ spring:
     multipart:
       max-request-size: 100MB
       max-file-size: 35MB
+      file-size-threshold: 0B
   profiles:
     active: dev
   mvc:

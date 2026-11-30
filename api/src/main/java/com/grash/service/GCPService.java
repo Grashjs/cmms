@@ -1,6 +1,11 @@
 package com.grash.service;
 
 import com.google.auth.Credentials;
+import com.grash.storage.AttachmentLinks;
+import com.grash.storage.AttachmentPolicy;
+import com.grash.storage.AttachmentContent;
+import com.grash.storage.AttachmentObject;
+import com.grash.storage.AttachmentPresentationService;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.storage.*;
 import com.grash.exception.CustomException;
@@ -18,8 +23,7 @@ import jakarta.annotation.PostConstruct;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -37,8 +41,10 @@ public class GCPService implements StorageService {
     @Value("${storage.gcp.bucket-name}")
     private String gcpBucketName;
     private Storage storage;
-    private static boolean configured = false;
-    private final CacheService cacheService;
+    private boolean configured = false;
+    private final AttachmentLinks attachmentLinks;
+    private final AttachmentPresentationService presentations;
+    private static final int TRANSFER_CHUNK_BYTES = 2 * 1024 * 1024;
 
     @PostConstruct
     private void init() {
@@ -70,16 +76,20 @@ public class GCPService implements StorageService {
         }
 
         String filePath = Helper.generateUniqueFilePath(file.getOriginalFilename(), folder);
+        var type = presentations.inspect(file);
 
         // Upload via InputStream (avoids loading the whole file into memory)
         try (InputStream inputStream = file.getInputStream()) {
             BlobId blobId = BlobId.of(gcpBucketName, filePath);
             BlobInfo blobInfo = BlobInfo.newBuilder(blobId)
-                    .setContentType(file.getContentType())
+                    .setContentType(AttachmentPolicy.DOWNLOAD_TYPE)
+                    .setContentDisposition(AttachmentPolicy.disposition(file.getOriginalFilename(), false))
+                    .setCacheControl(AttachmentPolicy.CACHE_CONTROL)
                     .build();
 
-            storage.createFrom(blobInfo, inputStream,
+            Blob stored = storage.createFrom(blobInfo, inputStream, TRANSFER_CHUNK_BYTES,
                     Storage.BlobWriteOption.predefinedAcl(Storage.PredefinedAcl.PRIVATE));
+            if (stored != null) type.ifPresent(value -> presentations.remember(objectInfo(stored), value));
 
             return filePath;
         } catch (IOException e) {
@@ -101,11 +111,16 @@ public class GCPService implements StorageService {
         String filePath = Helper.generateUniqueFilePath(fileName, folder);
 
         try {
-            storage.create(
-                    BlobInfo.newBuilder(BlobId.of(gcpBucketName, filePath)).build(),
+            var type = presentations.inspect(data);
+            Blob stored = storage.create(
+                    BlobInfo.newBuilder(BlobId.of(gcpBucketName, filePath))
+                            .setContentType(AttachmentPolicy.DOWNLOAD_TYPE)
+                            .setContentDisposition(AttachmentPolicy.disposition(fileName, false))
+                            .setCacheControl(AttachmentPolicy.CACHE_CONTROL).build(),
                     data,
                     Storage.BlobTargetOption.predefinedAcl(Storage.PredefinedAcl.PRIVATE)
             );
+            if (stored != null) type.ifPresent(value -> presentations.remember(objectInfo(stored), value));
             return filePath;
         } catch (StorageException e) {
             log.error("GCS error during upload to {}", filePath, e);
@@ -121,13 +136,17 @@ public class GCPService implements StorageService {
         }
 
         try {
-            storage.create(
+            var type = presentations.inspect(data);
+            Blob stored = storage.create(
                     BlobInfo.newBuilder(BlobId.of(gcpBucketName, filePath))
-                            .setContentType(contentType)
+                            .setContentType(AttachmentPolicy.DOWNLOAD_TYPE)
+                            .setContentDisposition(AttachmentPolicy.disposition(filePath, false))
+                            .setCacheControl(AttachmentPolicy.CACHE_CONTROL)
                             .build(),
                     data,
                     Storage.BlobTargetOption.predefinedAcl(Storage.PredefinedAcl.PRIVATE)
             );
+            if (stored != null) type.ifPresent(value -> presentations.remember(objectInfo(stored), value));
         } catch (StorageException e) {
             log.error("GCS error during upload to {}", filePath, e);
             throw new CustomException("Failed to save the file to storage.", HttpStatus.INTERNAL_SERVER_ERROR);
@@ -160,25 +179,48 @@ public class GCPService implements StorageService {
     }
 
     public String generateSignedUrl(File file, long expirationMinutes) {
-        return cacheService.getCachedOrGenerateSignedUrl(file, expirationMinutes,
-                () -> generateSignedUrl(file.getPath(), expirationMinutes));
+        return attachmentLinks.sign(file.getPath(), file.getName(), expirationMinutes);
     }
 
     public String generateSignedUrl(String filePath, long expirationMinutes) {
-        checkIfConfigured();
-        BlobInfo blobInfo = BlobInfo.newBuilder(BlobId.of(gcpBucketName, filePath)).build();
-        return generateSignedUrl(blobInfo, expirationMinutes);
+        return attachmentLinks.sign(filePath, filePath, expirationMinutes);
     }
 
-    public String generateSignedUrl(BlobInfo blobInfo, long expirationMinutes) {
+    public InputStream openStream(String filePath) {
+        checkIfConfigured();
+        Blob blob = storage.get(BlobId.of(gcpBucketName, filePath));
+        if (blob == null) throw new CustomException("File not found", HttpStatus.NOT_FOUND);
+        // Pin the generation: metadata/content must not change between lookup and reading.
+        return Channels.newInputStream(blob.reader(Blob.BlobSourceOption.generationMatch()));
+    }
+
+    private Blob requireBlob(String path) {
+        checkIfConfigured();
         try {
-            return storage.signUrl(blobInfo, expirationMinutes, java.util.concurrent.TimeUnit.MINUTES,
-                            Storage.SignUrlOption.withV4Signature())
-                    .toString();
-        } catch (StorageException e) {
-            throw new CustomException("Error generating signed URL: " + e.getMessage(),
-                    HttpStatus.INTERNAL_SERVER_ERROR);
+            Blob blob = storage.get(BlobId.of(gcpBucketName, path));
+            if (blob == null) throw new CustomException("File not found", HttpStatus.NOT_FOUND);
+            return blob;
+        } catch (StorageException ex) {
+            throw new CustomException("Error retrieving file", ex.getCode() == 404 ? HttpStatus.NOT_FOUND : HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    private AttachmentObject objectInfo(Blob blob) {
+        long size = blob.getSize() == null ? -1 : blob.getSize();
+        if (blob.getContentEncoding() != null) return new AttachmentObject(null, size);
+        return AttachmentObject.gcp(gcpBucketName, blob.getName(), blob.getGeneration(), size);
+    }
+
+    @Override
+    public AttachmentObject describeAttachment(String path) { return objectInfo(requireBlob(path)); }
+
+    @Override
+    public AttachmentContent openAttachment(String path) {
+        Blob blob = requireBlob(path);
+        // Read raw bytes of the same generation used to compute the verification key.
+        var channel = blob.reader(Blob.BlobSourceOption.generationMatch(), Blob.BlobSourceOption.shouldReturnRawInputStream(true));
+        channel.setChunkSize(TRANSFER_CHUNK_BYTES);
+        return new AttachmentContent(objectInfo(blob), Channels.newInputStream(channel));
     }
 
     private void checkIfConfigured() {

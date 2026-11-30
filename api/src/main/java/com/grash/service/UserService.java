@@ -3,6 +3,8 @@ package com.grash.service;
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.advancedsearch.SpecificationBuilder;
 import com.grash.dto.AuthTokens;
+import com.grash.dto.InvitationResponse;
+import com.grash.dto.IssuedInvitationDTO;
 import com.grash.dto.SignupSuccessResponse;
 import com.grash.dto.SuccessResponse;
 import com.grash.dto.UserInvitationDTO;
@@ -78,6 +80,7 @@ public class UserService {
     private final IntercomService intercomService;
     private final RefreshTokenService refreshTokenService;
     private final ApiKeyService apiKeyService;
+    private final CompanyAuthorizationService authorization;
 
     @Value("${api.host}")
     private String PUBLIC_API_URL;
@@ -123,6 +126,11 @@ public class UserService {
                                                              UserSignupRequest userSignupRequest) {
         user.setEnabled(true);
         userRepository.save(user);
+        return completeSignup(user, sendEmailToSuperAdmins, userSignupRequest);
+    }
+
+    private SignupSuccessResponse<User> completeSignup(User user, boolean sendEmailToSuperAdmins,
+                                                       UserSignupRequest userSignupRequest) {
         if (sendEmailToSuperAdmins)
             sendRegistrationMailToSuperAdmins(user, userSignupRequest);
         onCompanyAndUserCreation(user);
@@ -147,52 +155,67 @@ public class UserService {
     }
 
     public SignupSuccessResponse<User> signup(UserSignupRequest userReq) {
+        // Public registration selects its tenant from a validated invitation or a new company.
+        // CompanyAudit must not replace that selection with an incidental JWT/API-key tenant.
+        var callerContext = SecurityContextHolder.getContext();
+        SecurityContextHolder.setContext(SecurityContextHolder.createEmptyContext());
+        try {
+            SignupSuccessResponse<User> result = signupPublic(userReq);
+            em.flush();
+            return result;
+        } finally {
+            SecurityContextHolder.setContext(callerContext);
+        }
+    }
+
+    private SignupSuccessResponse<User> signupPublic(UserSignupRequest userReq) {
         userReq.setCompanyName(Sanitizer.cleanText(userReq.getCompanyName()));
-        userReq.setEmail(userReq.getEmail().toLowerCase());
+        userReq.setEmail(userReq.getEmail().trim().toLowerCase(Locale.ROOT));
+
+        // Take the row lock before checking the email or writing an account: concurrent
+        // acceptances must observe the committed consumption of this same invitation.
+        UserInvitation invitation = null;
+        if (userReq.getInvitationToken() != null) {
+            invitation = userInvitationService.lockValidInvitation(userReq.getInvitationToken());
+            if (!invitation.getEmail().equalsIgnoreCase(userReq.getEmail())) {
+                throw new CustomException("Invitation does not match the signup details", HttpStatus.NOT_ACCEPTABLE);
+            }
+            if (invitation.getRole().getRoleType() != RoleType.ROLE_CLIENT) {
+                throw new CustomException("This role cannot be registered publicly", HttpStatus.FORBIDDEN);
+            }
+        }
+
         User user = userMapper.toModel(userReq);
         Sanitizer.sanitizeUser(user);
-
         if (userRepository.existsByEmailIgnoreCase(user.getEmail())) {
             throw new CustomException("Email is already in use", HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        if (allowedOrganizationAdmins != null && userReq.getRole() == null && allowedOrganizationAdmins.length != 0 && Arrays.stream(allowedOrganizationAdmins).noneMatch(allowedOrganizationAdmin -> allowedOrganizationAdmin.equalsIgnoreCase(userReq.getEmail()))) {
+        if (invitation == null && allowedOrganizationAdmins != null && allowedOrganizationAdmins.length != 0
+                && Arrays.stream(allowedOrganizationAdmins).noneMatch(admin -> admin.equalsIgnoreCase(userReq.getEmail()))) {
             throw new CustomException("You are not allowed to create an account without being invited",
                     HttpStatus.NOT_ACCEPTABLE);
         }
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setUsername(Helper.generateStringId());
-        if (user.getRole() != null) {
-            Role role = roleService.findById(user.getRole().getId()).orElseThrow(() -> new CustomException("Role not " +
-                    "found", HttpStatus.NOT_ACCEPTABLE));
+        if (invitation != null) {
+            Role role = invitation.getRole();
+            user.setEmail(invitation.getEmail());
+            user.setRole(role);
+            user.setCompany(invitation.getCompany());
+            user.setOwnsCompany(false);
             if (role.isPaid()) {
                 checkUsageBasedLimit(1);
-            }
-            List<UserInvitation> userInvitations =
-                    userInvitationService.findByRoleAndEmail(role.getId(), user.getEmail());
-            if (enableInvitationViaEmail && userInvitations.isEmpty()) {
-                throw new CustomException("You are not invited to this organization for this role",
-                        HttpStatus.NOT_ACCEPTABLE);
-            }
-            if (!enableInvitationViaEmail && role.getRoleType().equals(RoleType.ROLE_SUPER_ADMIN)
-                    && userInvitations.isEmpty())
-                throw new CustomException("You should enable invitation via email to signup as superadmin",
-                        HttpStatus.FORBIDDEN);
-            userInvitations.sort(Comparator.comparing(UserInvitation::getCreatedAt).reversed());
-            user.setRole(role);
-            if (role.getCompanySettings() == null) {
-                Optional<User> optionalInviter = findById(userInvitations.get(0).getCreatedBy());
-                if (optionalInviter.isEmpty())
-                    throw new CustomException("Inviter not found", HttpStatus.NOT_ACCEPTABLE);
-                user.setCompany(optionalInviter.get().getCompany());
-            } else user.setCompany(role.getCompanySettings().getCompany());
-            if (role.isPaid()) {
                 int companyUsersCount =
                         (int) findByCompany(user.getCompany().getId()).stream().filter(user1 -> user1.isEnabled() && user1.isEnabledInSubscriptionAndPaid()).count();
                 if (companyUsersCount + 1 > user.getCompany().getSubscription().getUsersCount())
                     throw new CustomException("You have reached the maximum number of users for your subscription",
                             HttpStatus.NOT_ACCEPTABLE);
             }
-            return enableAndReturnToken(user, true, userReq);
+            user.setEnabled(true);
+            userRepository.saveAndFlush(user);
+            userInvitationService.consume(invitation, user);
+            em.flush();
+            return completeSignup(user, enableMails, userReq);
         }
         //create company with default roles
         if (!licenseService.hasEntitlement(LicenseEntitlement.MULTI_INSTANCE) && companyService.existsAtLeastOneWithMinWorkOrders())
@@ -218,24 +241,22 @@ public class UserService {
         if (Helper.isLocalhost(PUBLIC_API_URL)) {
             return enableAndReturnToken(user, false, userReq);
         }
-        if (userReq.getRole() == null) { //send mail
-            if (!enableInvitationViaEmail)
-                return enableAndReturnToken(user, true, userReq);
+        if (!enableInvitationViaEmail)
+            return enableAndReturnToken(user, true, userReq);
 
-            throwIfEmailNotificationsNotEnabled();
-            String token = UUID.randomUUID().toString();
-            String link = PUBLIC_API_URL + "/auth/activate-account?token=" + token;
-            Map<String, Object> variables = new HashMap<String, Object>() {{
-                put("verifyTokenLink", link);
-            }};
-            user = userRepository.save(user);
-            VerificationToken newUserToken = new VerificationToken(token, user, null);
-            verificationTokenRepository.save(newUserToken);
-            if (!Boolean.TRUE.equals(userReq.getSkipMailSending()))
-                mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{user.getEmail()},
-                        messageSource.getMessage("confirmation_email", null, Helper.getLocale(user)), variables,
-                        "signup.html", Helper.getLocale(user), null);
-        }
+        throwIfEmailNotificationsNotEnabled();
+        String token = UUID.randomUUID().toString();
+        String link = PUBLIC_API_URL + "/auth/activate-account?token=" + token;
+        Map<String, Object> variables = new HashMap<String, Object>() {{
+            put("verifyTokenLink", link);
+        }};
+        user = userRepository.save(user);
+        VerificationToken newUserToken = new VerificationToken(token, user, null);
+        verificationTokenRepository.save(newUserToken);
+        if (!Boolean.TRUE.equals(userReq.getSkipMailSending()))
+            mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{user.getEmail()},
+                    messageSource.getMessage("confirmation_email", null, Helper.getLocale(user)), variables,
+                    "signup.html", Helper.getLocale(user), null);
         if (Boolean.TRUE.equals(userReq.getDemo()))
             return enableAndReturnToken(user, false, userReq);
         userRepository.save(user);
@@ -267,32 +288,34 @@ public class UserService {
     }
 
     public User whoami(HttpServletRequest req, boolean cached) {
-        String token = jwtTokenProvider.resolveToken(req);
-        if (token == null || token.isEmpty()) {
-            // API key authentication - get user from SecurityContext
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof CustomUserDetail) {
-                return ((CustomUserDetail) auth.getPrincipal()).getUser();
-            }
-            throw new CustomException("Authentication required", HttpStatus.UNAUTHORIZED);
+        // JWT and API-key filters have already authenticated the request. Reuse that
+        // principal instead of parsing the token and loading the user a second time.
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof CustomUserDetail detail) {
+            User user = detail.getUser();
+            return cached ? user : whoami(user.getEmail(), false);
         }
-        String username = jwtTokenProvider.getUsername(token);
-        return whoami(username, cached);
+        throw new CustomException("Authentication required", HttpStatus.UNAUTHORIZED);
     }
 
     public User whoami(String username, boolean cached) {
-        return cached ? findByEmailWithRolesCached(username).get() :
-                findByEmail(username).get();
+        if (cached) return findByEmailWithRolesCached(username)
+                .orElseThrow(() -> new CustomException("Account unavailable", HttpStatus.UNAUTHORIZED));
+        User user = findByEmail(username)
+                .orElseThrow(() -> new CustomException("Account unavailable", HttpStatus.UNAUTHORIZED));
+        cacheService.initializeUser(user);
+        return user;
     }
 
     public Optional<User> findByEmailWithRolesCached(String email) {
         if (email == null || email.trim().isEmpty()) {
             return Optional.empty();
         }
-        Optional<User> cachedUser = cacheService.getUserFromCache(email);
+        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
+        Optional<User> cachedUser = cacheService.getUserFromCache(normalizedEmail);
         if (cachedUser.isPresent()) return cachedUser;
 
-        Optional<User> userOptional = userRepository.findByEmailIgnoreCase(email.toLowerCase().trim());
+        Optional<User> userOptional = findByEmail(normalizedEmail);
         userOptional.ifPresent(cacheService::putUserInCache);
 
         return userOptional;
@@ -410,44 +433,58 @@ public class UserService {
                     HttpStatus.NOT_ACCEPTABLE);
     }
 
-    public void invite(String email, Role role, User inviter, Boolean disableSendingMails) {
-        if (!userRepository.existsByEmailIgnoreCase(email) && Helper.isValidEmailAddress(email)) {
-            if (role.isPaid()) checkUsageBasedLimit(1);
-            userInvitationService.create(new UserInvitation(email, role));
-            if (!enableInvitationViaEmail || !enableMails) return;
-            Map<String, Object> variables = new HashMap<String, Object>() {{
-                put("joinLink", frontendUrl + "/account/register?" + "email=" + email + "&role=" + role.getId());
-                put("inviter", inviter.getFirstName() + " " + inviter.getLastName());
-                put("company", inviter.getCompany().getName());
-            }};
-            if (!Boolean.TRUE.equals(disableSendingMails))
-                mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{email},
-                        messageSource.getMessage(
-                                "invitation_to_use", new String[]{brandingService.getBrandConfig().getName()},
-                                Helper.getLocale(inviter)), variables, "invite.html",
-                        Helper.getLocale(inviter), null);
-        } else throw new CustomException("Email already in use", HttpStatus.NOT_ACCEPTABLE);
+    public IssuedInvitationDTO invite(String email, Role role, User inviter, Boolean disableSendingMails) {
+        email = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        validateInvitationEmail(email);
+        if (role.isPaid()) checkUsageBasedLimit(1);
+        IssuedInvitationDTO issued = userInvitationService.issue(email, role, inviter);
+        sendInvitationEmail(issued, inviter, disableSendingMails);
+        return issued;
     }
 
-    @org.springframework.transaction.annotation.Transactional
-    public User update(Long id, UserPatchDTO userReq) {
-        if (userRepository.existsById(id)) {
-            User savedUser = userRepository.findById(id).get();
-            if (userReq.getNewPassword() != null) {
-                if (enableInvitationViaEmail)
-                    throw new CustomException("Please tell the user to reset his password", HttpStatus.NOT_FOUND);
+    private void validateInvitationEmail(String email) {
+        if (!Helper.isValidEmailAddress(email) || userRepository.existsByEmailIgnoreCase(email))
+            throw new CustomException("Email already in use or invalid", HttpStatus.NOT_ACCEPTABLE);
+    }
 
-                savedUser.setPassword(passwordEncoder.encode(userReq.getNewPassword()));
-                savedUser.setSessionInvalidatedAt(new Date());
-                refreshTokenService.revokeAllForUser(savedUser);
-            }
-            User updatedUser = userMapper.updateUser(savedUser, userReq);
-            Sanitizer.sanitizeUser(updatedUser);
-            updatedUser = userRepository.saveAndFlush(updatedUser);
-            em.refresh(updatedUser);
-            cacheService.putUserInCache(updatedUser);
-            return updatedUser;
-        } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+    private void sendInvitationEmail(IssuedInvitationDTO issued, User inviter, Boolean disableSendingMails) {
+        if (enableInvitationViaEmail && enableMails && !Boolean.TRUE.equals(disableSendingMails)) {
+            Map<String, Object> variables = new HashMap<>();
+            variables.put("joinLink", issued.getInvitationLink());
+            variables.put("inviter", inviter.getFirstName() + " " + inviter.getLastName());
+            variables.put("company", inviter.getCompany().getName());
+            mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{issued.getEmail()},
+                    messageSource.getMessage(
+                            "invitation_to_use", new String[]{brandingService.getBrandConfig().getName()},
+                            Helper.getLocale(inviter)), variables, "invite.html", Helper.getLocale(inviter), null);
+        }
+    }
+
+    public User update(Long id, UserPatchDTO userReq) {
+        return update(id, userReq, authorization.currentActor());
+    }
+
+    public User update(Long id, UserPatchDTO userReq, User requester) {
+        // Preserve the historical profile API restriction. Dedicated password change
+        // and recovery flows perform their own verification and do not use this path.
+        if (userReq.getNewPassword() != null && enableInvitationViaEmail)
+            throw new CustomException("Password changes through profile editing are disabled. Use password change or account recovery.",
+                    HttpStatus.FORBIDDEN);
+        User actor = authorization.actor(requester);
+        User savedUser = authorization.target(id, actor);
+        authorization.assertCanEditProfile(actor, savedUser);
+        if (userReq.getNewPassword() != null) {
+            authorization.assertCanChangePassword(actor, savedUser);
+            savedUser.setPassword(passwordEncoder.encode(userReq.getNewPassword()));
+            savedUser.setSessionInvalidatedAt(new Date());
+            refreshTokenService.revokeAllForUser(savedUser);
+        }
+        User updatedUser = userMapper.updateUser(savedUser, userReq);
+        Sanitizer.sanitizeUser(updatedUser);
+        updatedUser = userRepository.saveAndFlush(updatedUser);
+        em.refresh(updatedUser);
+        authorization.evictAfterCommit(updatedUser.getEmail());
+        return updatedUser;
     }
 
     public User save(User user) {
@@ -529,32 +566,34 @@ public class UserService {
         return body.toString();
     }
 
-    public SuccessResponse inviteUsers(UserInvitationDTO invitation, User user) {
-        if (!user.getRole().getCreatePermissions().contains(PermissionEntity.PEOPLE_AND_TEAMS))
-            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        int companyUsersCount =
-                (int) findByCompany(user.getCompany().getId()).stream().filter(user1 -> user1.isEnabled() && user1.isEnabledInSubscriptionAndPaid()).count();
-        Optional<Role> optionalRole = roleService.findById(invitation.getRole().getId());
-        if (optionalRole.isEmpty() || !optionalRole.get().belongsToCompany(user.getCompany()))
+    public InvitationResponse inviteUsers(UserInvitationDTO invitation, User user) {
+        user = authorization.actor(user);
+        authorization.assertInviteOperation(user);
+        List<String> emails = invitation.getEmails().stream()
+                .map(email -> email == null ? "" : email.trim().toLowerCase(Locale.ROOT)).distinct().toList();
+        Role role = authorization.role(invitation.getRole().getId());
+        if (!role.belongsToCompany(user.getCompany()))
             throw new CustomException("Not found", HttpStatus.NOT_FOUND);
-        Role role = optionalRole.get();
-        if (role.isPaid() && companyUsersCount + invitation.getEmails().size() > user.getCompany().getSubscription().getUsersCount())
+        authorization.assertCanInvite(user, role);
+        if (role.isPaid() && userRepository.countByCompany_IdAndEnabledTrueAndEnabledInSubscriptionTrueAndRole_PaidTrue(
+                user.getCompany().getId()) + emails.size() > user.getCompany().getSubscription().getUsersCount())
             throw new CustomException("Your current subscription doesn't allow you to invite that many users"
                     , HttpStatus.NOT_ACCEPTABLE);
-        invitation.getEmails().forEach(email ->
-                invite(email, role, user, invitation.getDisableSendingEmail())
-        );
-        fireFirstUsersInvitedEventIfFirst(invitation, user);
-        return new SuccessResponse(true, "Users have been invited");
+        emails.forEach(this::validateInvitationEmail);
+        if (role.isPaid() && !emails.isEmpty()) checkUsageBasedLimit(1);
+        List<IssuedInvitationDTO> issued = userInvitationService.issueAll(emails, role, user);
+        for (IssuedInvitationDTO link : issued) sendInvitationEmail(link, user, invitation.getDisableSendingEmail());
+        fireFirstUsersInvitedEventIfFirst(emails.size(), user);
+        return new InvitationResponse(true, "Users have been invited", issued);
     }
 
-    private void fireFirstUsersInvitedEventIfFirst(UserInvitationDTO invitation, User user) {
+    private void fireFirstUsersInvitedEventIfFirst(int invitedCount, User user) {
         // Fire Intercom event for first user invitation
-        if (user.getCompany().isInvitedUsers() || invitation.getEmails().isEmpty()) return;
+        if (user.getCompany().isInvitedUsers() || invitedCount == 0) return;
         user.getCompany().setInvitedUsers(true);
         companyService.update(user.getCompany());
         Map<String, Object> metadata = new HashMap<>();
-        metadata.put("invited_count", invitation.getEmails().size());
+        metadata.put("invited_count", invitedCount);
         intercomService.createCompanyActivationEvent(
                 "first-users-invited",
                 user.getCompany().getId(),
@@ -564,60 +603,49 @@ public class UserService {
     }
 
     public User patchUserRole(Long userId, Long roleId, User requester) {
-        Optional<User> optionalUserToPatch = findByIdAndCompany(userId, requester.getCompany().getId());
-        Optional<Role> optionalRole = roleService.findById(roleId);
-        if (requester.getId().equals(userId)) {
-            throw new CustomException("You can't change your own role", HttpStatus.NOT_ACCEPTABLE);
-        }
-        if (optionalUserToPatch.isEmpty() || optionalRole.isEmpty() || !optionalRole.get().belongsToCompany(requester.getCompany()))
-            throw new CustomException("User or role not found", HttpStatus.NOT_FOUND);
-        if (!requester.getRole().getEditOtherPermissions().contains(PermissionEntity.PEOPLE_AND_TEAMS))
-            throw new CustomException("You don't have permission", HttpStatus.NOT_ACCEPTABLE);
-        int usersCount =
-                (int) findByCompany(requester.getCompany().getId()).stream().filter(User::isEnabledInSubscriptionAndPaid).count();
+        requester = authorization.actor(requester);
+        User userToPatch = authorization.target(userId, requester);
+        Role requestedRole = authorization.role(roleId);
+        authorization.assertCanChangeRole(requester, userToPatch, requestedRole);
+        long usersCount = userRepository.countByCompany_IdAndEnabledInSubscriptionTrueAndRole_PaidTrue(requester.getCompany().getId());
         if (usersCount > requester.getCompany().getSubscription().getUsersCount())
             throw new CustomException("Company subscription users count doesn't allow this operation",
                     HttpStatus.NOT_ACCEPTABLE);
-        User userToPatch = optionalUserToPatch.get();
-        userToPatch.setRole(optionalRole.get());
-        return invalidateSessions(userToPatch);
+        userToPatch.setRole(requestedRole);
+        return authorization.authorizationChanged(userToPatch);
     }
 
     public User disableUser(Long id, User requester) {
-        Optional<User> optionalUserToDisable = findByIdAndCompany(id, requester.getCompany().getId());
+        requester = authorization.actor(requester);
+        User target = authorization.target(id, requester);
+        authorization.assertCanManage(requester, target);
+        if (target.isOwnsCompany()) throw new CustomException("The company owner cannot be disabled", HttpStatus.FORBIDDEN);
+        target.setEnabled(false);
+        target.setEnabledInSubscription(false);
+        apiKeyService.revokeAllByUser(target);
+        return authorization.authorizationChanged(target);
+    }
 
-        if (optionalUserToDisable.isPresent()) {
-            User userToDisable = optionalUserToDisable.get();
-            if (requester.getRole().getEditOtherPermissions().contains(PermissionEntity.PEOPLE_AND_TEAMS)) {
-                userToDisable.setEnabled(false);
-                userToDisable.setEnabledInSubscription(false);
-                apiKeyService.revokeAllByUser(userToDisable);
-                return invalidateSessions(userToDisable);
-            } else {
-                throw new CustomException("You don't have permission", HttpStatus.NOT_ACCEPTABLE);
-            }
-        } else {
-            throw new CustomException("User or role not found", HttpStatus.NOT_FOUND);
-        }
+    public User enableUser(Long id, User requester) {
+        requester = authorization.actor(requester);
+        User target = authorization.target(id, requester);
+        authorization.assertCanManage(requester, target);
+        User enabled = enableUser(target);
+        return authorization.authorizationChanged(enabled);
     }
 
     public User softDeleteUser(Long id, User requester) {
-        Optional<User> optionalUserToSoftDelete = findByIdAndCompany(id, requester.getCompany().getId());
-
-        if (optionalUserToSoftDelete.isPresent()) {
-            User userToSoftDelete = optionalUserToSoftDelete.get();
-            if (requester.getId().equals(id) || requester.getRole().getEditOtherPermissions().contains(PermissionEntity.PEOPLE_AND_TEAMS)) {
-                userToSoftDelete.setEnabled(false);
-                userToSoftDelete.setEnabledInSubscription(false);
-                userToSoftDelete.setEmail(userToSoftDelete.getEmail().concat("_".concat(id.toString())));
-                apiKeyService.revokeAllByUser(userToSoftDelete);
-                return invalidateSessions(userToSoftDelete);
-            } else {
-                throw new CustomException("You don't have permission", HttpStatus.NOT_ACCEPTABLE);
-            }
-        } else {
-            throw new CustomException("User not found", HttpStatus.NOT_FOUND);
-        }
+        requester = authorization.actor(requester);
+        User target = authorization.target(id, requester);
+        authorization.assertCanDelete(requester, target);
+        if (target.isOwnsCompany()) throw new CustomException("Use the owner's account deletion process", HttpStatus.FORBIDDEN);
+        String previousEmail = target.getEmail();
+        target.setEnabled(false);
+        target.setEnabledInSubscription(false);
+        target.setEmail(previousEmail + "_" + id);
+        apiKeyService.revokeAllByUser(target);
+        authorization.evictAfterCommit(previousEmail);
+        return authorization.authorizationChanged(target);
     }
 
     private void appendUtmParameters(StringBuilder body, UserSignupRequest request) {
