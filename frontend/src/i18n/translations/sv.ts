@@ -680,6 +680,8 @@ const locale = {
   'noRows.meter.action': "Tryck på '+'-knappen för att skapa en mätare",
   meter: 'Meter',
   drag_one_file: 'Dra en unik fil hit',
+  choose_image: 'Välj en bild',
+  take_photo: 'Ta ett foto',
   drag_many_files: 'Dra och släpp filer här',
   drop_to_start: 'Släpp filerna för att börja uppladdningen',
   invalid_files_type: 'Du kan inte ladda upp dessa filtyper',

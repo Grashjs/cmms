@@ -14,9 +14,11 @@ import {
   Zoom,
   IconButton
 } from '@mui/material';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import WarningTwoToneIcon from '@mui/icons-material/WarningTwoTone';
 import { useDropzone } from 'react-dropzone';
+import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
 import CloudUploadTwoToneIcon from '@mui/icons-material/CloudUploadTwoTone';
 import CloseTwoToneIcon from '@mui/icons-material/CloseTwoTone';
 import CheckTwoToneIcon from '@mui/icons-material/CheckTwoTone';
@@ -120,6 +122,7 @@ interface FileUploadProps {
   files?: any[];
   disabled?: boolean;
   error?: string;
+  capturePhoto?: boolean;
 }
 function FileUpload(props: FileUploadProps) {
   const { t }: { t: any } = useTranslation();
@@ -133,10 +136,12 @@ function FileUpload(props: FileUploadProps) {
     multiple,
     files: defaultFiles,
     error,
-    disabled
+    disabled,
+    capturePhoto = false
   } = props;
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const chooseImageLabel = capturePhoto ? t('choose_image') : undefined;
   const {
-    acceptedFiles,
     isDragActive,
     isDragAccept,
     isDragReject,
@@ -144,7 +149,8 @@ function FileUpload(props: FileUploadProps) {
     getInputProps,
     inputRef
   } = useDropzone({
-    disabled: props.disabled,
+    disabled,
+    ...(capturePhoto && { useFsAccessApi: false, multiple }),
     accept:
       type === 'image'
         ? {
@@ -157,6 +163,10 @@ function FileUpload(props: FileUploadProps) {
         : {},
     maxFiles: multiple ? 10 : 1,
     onDrop: (newFiles) => {
+      if (capturePhoto && newFiles.length === 0) {
+        return;
+      }
+
       if (multiple) {
         setFieldValue([...(defaultFiles || []), ...newFiles]);
       } else {
@@ -187,6 +197,15 @@ function FileUpload(props: FileUploadProps) {
     }
   };
 
+  const openCamera = () => {
+    const input = cameraInputRef.current;
+    if (input) {
+      input.value = '';
+      input.click();
+    }
+  };
+
+  const inputProps = getInputProps();
   const filesToDisplay = defaultFiles || [];
 
   const files = filesToDisplay.map((file, index) => (
@@ -217,12 +236,27 @@ function FileUpload(props: FileUploadProps) {
       <TypographyPrimary variant="h4" gutterBottom>
         {title || t('file')}
       </TypographyPrimary>
-      <TypographySecondary variant="body1">
-        {description || t('drag_one_file')}
-      </TypographySecondary>
+      {(description || !capturePhoto) && (
+        <TypographySecondary variant="body1">
+          {description || t('drag_one_file')}
+        </TypographySecondary>
+      )}
 
-      <BoxUploadWrapper {...getRootProps()} sx={{ borderColor: error ? theme.colors.error.main : undefined }}>
-        <input {...getInputProps()} />
+      <BoxUploadWrapper
+        {...getRootProps(
+          capturePhoto
+            ? { role: 'button', 'aria-label': chooseImageLabel }
+            : undefined
+        )}
+        sx={{
+          borderColor: error ? theme.colors.error.main : undefined,
+          cursor: capturePhoto && !disabled ? 'pointer' : undefined,
+          '&:focus-visible': capturePhoto
+            ? { outline: `2px solid ${theme.colors.alpha.trueWhite[70]}` }
+            : undefined
+        }}
+      >
+        <input {...inputProps} />
         {isDragAccept && (
           <>
             <AvatarSuccess variant="rounded">
@@ -261,11 +295,38 @@ function FileUpload(props: FileUploadProps) {
                 mt: 2
               }}
             >
-              {multiple ? t('drag_many_files') : t('drag_one_file')}
+              {chooseImageLabel ||
+                t(multiple ? 'drag_many_files' : 'drag_one_file')}
             </TypographyPrimary>
           </>
         )}
       </BoxUploadWrapper>
+      {capturePhoto && (
+        <>
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept={inputProps.accept}
+            capture="environment"
+            onChange={inputProps.onChange}
+            disabled={disabled}
+            hidden
+          />
+          <ButtonContrast
+            type="button"
+            startIcon={<PhotoCameraOutlinedIcon />}
+            disabled={disabled}
+            onClick={openCamera}
+            sx={{
+              mt: 2,
+              display: 'none',
+              '@media (pointer: coarse)': { display: 'inline-flex' }
+            }}
+          >
+            {t('take_photo')}
+          </ButtonContrast>
+        </>
+      )}
       {error && (
         <FormHelperText error sx={{ mx: 2, mt: 1 }}>
           {error}

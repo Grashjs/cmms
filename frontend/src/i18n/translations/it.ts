@@ -702,6 +702,8 @@ const locale = {
   'noRows.meter.action': "Premi il pulsante '+' per creare un contatore",
   meter: 'metro',
   drag_one_file: 'Trascina qui un file univoco',
+  choose_image: 'Scegli un’immagine',
+  take_photo: 'Scatta una foto',
   drag_many_files: 'Trascina e rilascia i file qui',
   drop_to_start: 'Rilascia i file per iniziare il caricamento',
   invalid_files_type: 'Non puoi caricare questi tipi di file',

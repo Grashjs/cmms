@@ -813,6 +813,8 @@ const frJSON = {
   'noRows.meter.action': "Appuyez sur le bouton '+' pour créer un Compteur",
   meter: 'Compteur',
   drag_one_file: 'Faites glisser un seul fichier ici',
+  choose_image: 'Choisir une image',
+  take_photo: 'Prendre une photo',
   drag_many_files: 'Faites glisser plusieurs fichier ici',
   drop_to_start: 'Déposez les fichiers pour commencer le téléchargement',
   invalid_files_type: 'Vous ne pouvez pas télécharger ces types de fichiers',

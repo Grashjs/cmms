@@ -673,6 +673,8 @@ const locale = {
   'noRows.meter.action': '「+」ボタンを押してメーターを作成してください',
   meter: 'メーター',
   drag_one_file: 'ここにファイルをドラッグしてください',
+  choose_image: '画像を選択',
+  take_photo: '写真を撮る',
   drag_many_files: 'ここにファイルをドラッグ＆ドロップしてください',
   drop_to_start: 'ファイルをドロップしてアップロードを開始',
   invalid_files_type: 'これらのファイルタイプはアップロードできません',

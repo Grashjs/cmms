@@ -690,6 +690,8 @@ const plJSON = {
 
   //upload
   drag_one_file: 'Przeciągnij pojedynczy plik tutaj',
+  choose_image: 'Wybierz obraz',
+  take_photo: 'Zrób zdjęcie',
   drag_many_files: 'Przeciągnij i upuść pliki tutaj',
   drop_to_start: 'Upuść pliki, aby rozpocząć przesyłanie',
   invalid_files_type: 'Nie możesz przesłać tych typów plików',
