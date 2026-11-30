@@ -433,6 +433,7 @@ const locale = {
   added_by: 'Tillagd av',
   enter_meter_value: 'Ange mätarvärde',
   add_reading: 'Lägg till läsning',
+  save_reading: 'Spara avläsning',
   select_meter: 'Välj mätare',
   confirm_delete_part_asset:
     'Är du säker på att du vill ta bort den här delen från den här tillgången?',

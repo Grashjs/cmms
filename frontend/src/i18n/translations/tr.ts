@@ -423,6 +423,7 @@ const trJSON = {
   added_by: 'Tarafından eklendi',
   enter_meter_value: 'Ölçer değerini girin',
   add_reading: 'Okuma Ekle',
+  save_reading: 'Okumayı kaydet',
   select_meter: 'Ölçer Seçin',
   confirm_delete_part_asset:
     'Bu Parçayı bu varlıktan kaldırmak istediğinizden emin misiniz?',

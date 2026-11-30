@@ -403,6 +403,7 @@ const locale = {
   added_by: '新增者',
   enter_meter_value: '輸入計量器數值',
   add_reading: '新增讀數',
+  save_reading: '儲存讀數',
   select_meter: '選擇計量器',
   confirm_delete_part_asset: '您確定要從此資產中移除此零件嗎？',
   no_due_date: '無到期日',

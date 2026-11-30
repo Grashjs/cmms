@@ -398,6 +398,7 @@ const locale = {
   added_by: '添加者',
   enter_meter_value: '输入计量值',
   add_reading: '添加读数',
+  save_reading: '保存读数',
   select_meter: '选择计量器',
   confirm_delete_part_asset: '您确定要从此资产中移除此零件吗？',
   no_due_date: '无截止日期',

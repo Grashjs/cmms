@@ -447,6 +447,7 @@ const locale = {
   added_by: 'Aggiunto da',
   enter_meter_value: 'Inserisci il valore del contatore',
   add_reading: 'Aggiungi lettura',
+  save_reading: 'Salva lettura',
   select_meter: 'Seleziona contatore',
   confirm_delete_part_asset:
     'Sei sicuro di voler rimuovere questa parte da questa risorsa?',

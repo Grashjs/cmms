@@ -1,5 +1,6 @@
 package com.grash.controller;
 
+import com.grash.dto.ReadingPatchDTO;
 import com.grash.dto.SuccessResponse;
 import com.grash.dto.TaskBaseDTO;
 import com.grash.dto.TaskPatchDTO;
@@ -213,17 +214,33 @@ public class TaskController {
                                      "id") Long id,
                              HttpServletRequest req) {
         User user = userService.whoami(req);
-        Optional<Task> optionalTask = taskService.findById(id);
+        Task savedTask = getEditableTask(id, user);
+        Task patchedTask = taskService.update(savedTask, task);
+        runTaskUpdatedWorkflows(patchedTask, user);
+        return taskMapper.toShowDto(patchedTask);
+    }
 
-        if (optionalTask.isPresent()) {
-            checkAccessToTask(optionalTask.get(), user, false);
-            Task patchedTask = taskService.update(id, task);
-            Collection<Workflow> workflows =
-                    workflowService.findByMainConditionAndCompany(WFMainCondition.TASK_UPDATED,
-                            user.getCompany().getId());
-            workflows.forEach(workflow -> workflowService.runTask(workflow, patchedTask));
-            return taskMapper.toShowDto(patchedTask);
-        } else throw new CustomException("Task not found", HttpStatus.NOT_FOUND);
+    @PatchMapping("/{id}/reading")
+    @PreAuthorize("hasRole('ROLE_CLIENT')")
+    public TaskShowDTO saveReading(@PathVariable("id") Long id, @Valid @RequestBody ReadingPatchDTO reading,
+                                   @Parameter(hidden = true) @CurrentUser User user) {
+        Task task = getEditableTask(id, user);
+        if (taskService.saveMeterReading(task, reading.getValue(), user)) {
+            runTaskUpdatedWorkflows(task, user);
+        }
+        return taskMapper.toShowDto(task);
+    }
+
+    private Task getEditableTask(Long id, User user) {
+        Task task = taskService.findByIdForUpdate(id)
+                .orElseThrow(() -> new CustomException("Task not found", HttpStatus.NOT_FOUND));
+        checkAccessToTask(task, user, false);
+        return task;
+    }
+
+    private void runTaskUpdatedWorkflows(Task task, User user) {
+        workflowService.findByMainConditionAndCompany(WFMainCondition.TASK_UPDATED, user.getCompany().getId())
+                .forEach(workflow -> workflowService.runTask(workflow, task));
     }
 
     @DeleteMapping("/{id}")

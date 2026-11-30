@@ -434,6 +434,7 @@ const locale = {
   added_by: 'Dodao/la',
   enter_meter_value: 'Unesite vrijednost brojila',
   add_reading: 'Dodaj očitanje',
+  save_reading: 'Sačuvaj očitanje',
   select_meter: 'Odaberite brojilo',
   confirm_delete_part_asset:
     'Jeste li sigurni da želite ukloniti ovaj dio iz ove imovine?',

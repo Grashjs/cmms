@@ -448,6 +448,7 @@ const esJSON = {
   added_by: 'Agregado por',
   enter_meter_value: 'Introduzca el valor de la medición',
   add_reading: 'Agregar medidor',
+  save_reading: 'Guardar lectura',
   select_meter: 'Seleccionar lectura',
   confirm_delete_part_asset:
     '¿Está seguro de que desea eliminar este repuesto de este activo?',

@@ -187,4 +187,15 @@ export const patchTask =
       })
     );
   };
+
+export const saveTaskReading =
+  (workOrderId: number, taskId: number, value: number): AppThunk =>
+  async (dispatch) => {
+    const task = await api.patch<Task>(`${basePath}/${taskId}/reading`, {
+      value
+    });
+    dispatch(slice.actions.patchTask({ workOrderId, task }));
+    return task;
+  };
+
 export default slice;

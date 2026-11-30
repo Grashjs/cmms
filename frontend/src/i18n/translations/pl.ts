@@ -433,6 +433,7 @@ const plJSON = {
   added_by: 'Dodane przez',
   enter_meter_value: 'Wprowadź wartość licznika',
   add_reading: 'Dodaj odczyt',
+  save_reading: 'Zapisz odczyt',
   select_meter: 'Wybierz licznik',
   confirm_delete_part_asset:
     'Czy na pewno chcesz usunąć tę część z tego zasobu?',

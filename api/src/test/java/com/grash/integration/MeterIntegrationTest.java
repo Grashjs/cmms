@@ -2,7 +2,9 @@ package com.grash.integration;
 
 import com.grash.advancedsearch.FilterField;
 import com.grash.advancedsearch.SearchCriteria;
+import com.grash.dto.ChecklistPostDTO;
 import com.grash.dto.MeterPatchDTO;
+import com.grash.dto.TaskBaseDTO;
 import com.grash.dto.imports.MeterImportDTO;
 import com.grash.dto.MeterPostDTO;
 import com.grash.dto.license.LicenseEntitlement;
@@ -10,17 +12,23 @@ import com.grash.exception.CustomException;
 import com.grash.model.*;
 import com.grash.model.enums.*;
 import com.grash.repository.*;
+import com.grash.service.ChecklistService;
 import com.grash.service.MeterService;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
@@ -28,7 +36,13 @@ import java.util.*;
 import static com.grash.utils.Consts.usageBasedFreeLimits;
 import static com.grash.utils.Helper.setCurrentUser;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@AutoConfigureMockMvc(addFilters = false)
 @TestPropertySource(properties = "license-key=")
 @Transactional
 class MeterIntegrationTest extends AbstractIntegrationTest {
@@ -61,6 +75,16 @@ class MeterIntegrationTest extends AbstractIntegrationTest {
     private EntityManager em;
     @Autowired
     private MeterService meterService;
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private ChecklistService checklistService;
+    @Autowired
+    private WorkOrderRepository workOrderRepository;
+    @Autowired
+    private WorkOrderMeterTriggerRepository workOrderMeterTriggerRepository;
+    @Autowired
+    private ReadingRepository readingRepository;
 
     private Company company;
     private User user;
@@ -196,6 +220,140 @@ class MeterIntegrationTest extends AbstractIntegrationTest {
         u.setSuperAccountRelations(new ArrayList<>());
         u.setUserSettings(new UserSettings());
         return userRepository.save(u);
+    }
+
+    @Nested
+    class TaskReadingTests {
+        private Meter meter;
+        private WorkOrder order;
+
+        @BeforeEach
+        void createMeterAndOrder() {
+            adminRole.getViewPermissions().add(PermissionEntity.WORK_ORDERS);
+            adminRole.getViewOtherPermissions().add(PermissionEntity.WORK_ORDERS);
+            meter = meterService.create(buildPostDTO("Energy Meter", createAsset("Energy Meter Asset")), user);
+            order = new WorkOrder();
+            order.setTitle("Record energy consumption");
+            order.setCompany(company);
+            order.setCreatedBy(user.getId());
+            workOrderRepository.saveAndFlush(order);
+        }
+
+        @Test
+        void recordsReadingAndRunsThresholdOnceWhenRequestIsRetried() throws Exception {
+            WorkOrderMeterTrigger trigger = new WorkOrderMeterTrigger();
+            trigger.setCompany(company);
+            trigger.setTitle("Check consumption");
+            trigger.setName("Consumption threshold");
+            trigger.setTriggerCondition(WorkOrderMeterTriggerCondition.MORE_THAN);
+            trigger.setValue(100);
+            trigger.setMeter(meter);
+            workOrderMeterTriggerRepository.saveAndFlush(trigger);
+
+            long taskId = addMeterTask("Record meter reading", meter.getId());
+            saveReading(taskId, "125.5").andExpect(status().isOk()).andExpect(jsonPath("$.value").value("125.5"));
+            em.clear();
+            saveReading(taskId, "125.5").andExpect(status().isOk());
+            em.clear();
+
+            mvc.perform(get("/readings/meter/{id}", meter.getId()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].value").value(125.5));
+            assertEquals(1, workOrderRepository.findByCompany_Id(company.getId()).stream()
+                    .filter(workOrder -> workOrder.getTitle().equals(trigger.getTitle())).count());
+        }
+
+        @Test
+        void checklistReadingCanBeCorrectedAndIsIndependentOfNotes() throws Exception {
+            TaskBaseDTO definition = new TaskBaseDTO();
+            definition.setLabel("Record checklist reading");
+            definition.setTaskType(TaskType.METER);
+            definition.setMeter(meter);
+            Checklist checklist = checklistService.createPost(ChecklistPostDTO.builder()
+                    .name("Energy checklist").taskBases(List.of(definition)).build(), company);
+            TaskBase checklistTask = checklist.getTaskBases().get(0);
+            assertTrue(readingRepository.findByMeter_Id(meter.getId()).isEmpty());
+
+            long taskId = addMeterTask(checklistTask.getLabel(), checklistTask.getMeter().getId());
+            mvc.perform(patch("/tasks/{id}", taskId).contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"value":"5.25"}
+                                    """))
+                    .andExpect(status().isOk());
+            assertTrue(readingRepository.findByMeter_Id(meter.getId()).isEmpty());
+
+            saveReading(taskId, "5.25").andExpect(status().isOk());
+            Long readingId = readingRepository.findFirstByMeter_IdOrderByCreatedAtDesc(meter.getId()).orElseThrow().getId();
+
+            saveReading(taskId, "0").andExpect(status().isOk()).andExpect(jsonPath("$.value").value("0"));
+            mvc.perform(patch("/tasks/{id}", taskId).contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"notes":"Meter checked","value":"5.25"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.notes").value("Meter checked"))
+                    .andExpect(jsonPath("$.value").value("0"));
+            em.clear();
+
+            List<Reading> readings = new ArrayList<>(readingRepository.findByMeter_Id(meter.getId()));
+            assertEquals(1, readings.size());
+            assertEquals(readingId, readings.get(0).getId());
+            assertEquals(0, readings.get(0).getValue());
+
+            mvc.perform(patch("/readings/{id}", readingId).contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"value":2.5}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.value").value(2.5));
+            em.flush();
+            em.clear();
+            mvc.perform(get("/tasks/{id}", taskId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.value").value("2.5"));
+        }
+
+        @Test
+        void respectsMeterFrequencyWithoutUpdatingTaskOnFailure() throws Exception {
+            mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON).content("""
+                    {"value":7,"meter":{"id":%d}}
+                    """.formatted(meter.getId()))).andExpect(status().isOk());
+            long taskId = addMeterTask("Too early for the next reading", meter.getId());
+
+            saveReading(taskId, "8").andExpect(status().isNotAcceptable());
+            mvc.perform(get("/tasks/{id}", taskId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.value").value(""));
+            assertEquals(1, readingRepository.findByMeter_Id(meter.getId()).size());
+        }
+
+        @Test
+        void refusesReadingWhenUserCanEditOrderButCannotAccessMeter() throws Exception {
+            long taskId = addMeterTask("Restricted meter", meter.getId());
+            Role role = createRole("Work order editor", RoleCode.TECHNICIAN, new HashSet<>());
+            role.getEditOtherPermissions().add(PermissionEntity.WORK_ORDERS);
+            setCurrentUser(createCompanyUser("work-order-editor@test.com", role));
+
+            saveReading(taskId, "8").andExpect(status().isForbidden());
+            assertTrue(readingRepository.findByMeter_Id(meter.getId()).isEmpty());
+        }
+
+        private long addMeterTask(String label, long meterId) throws Exception {
+            String response = mvc.perform(patch("/tasks/work-order/{id}", order.getId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    [{"label":"%s","taskType":"METER","meter":{"id":%d},"options":[]}]
+                                    """.formatted(label, meterId)))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            return JsonPath.parse(response).read("$[0].id", Long.class);
+        }
+
+        private ResultActions saveReading(long taskId, String value) throws Exception {
+            return mvc.perform(patch("/tasks/{id}/reading", taskId).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"value\":" + value + "}"));
+        }
     }
 
     @Nested

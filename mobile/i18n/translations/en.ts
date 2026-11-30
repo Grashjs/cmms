@@ -436,6 +436,7 @@ const locale = {
   added_by: 'Added By',
   enter_meter_value: 'Enter Meter value',
   add_reading: 'Add Reading',
+  save_reading: 'Save reading',
   select_meter: 'Select Meter',
   confirm_delete_part_asset:
     'Are you sure you want to remove this Part from this asset?',

@@ -455,6 +455,7 @@ const ptBRJSON = {
   added_by: 'Adicionado por',
   enter_meter_value: 'Insira o valor do medidor',
   add_reading: 'Adicionar Leitura',
+  save_reading: 'Salvar leitura',
   select_meter: 'Selecionar Medidor',
   confirm_delete_part_asset:
     'Tem certeza de que deseja remover esta Peça deste ativo?',
