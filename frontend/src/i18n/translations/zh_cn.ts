@@ -544,6 +544,8 @@ const locale = {
   meter: '仪表',
   //upload
   drag_one_file: '将一个唯一文件拖到这里',
+  choose_image: '选择图片',
+  take_photo: '拍照',
   drag_many_files: '拖放文件到这里',
   drop_to_start: '放下文件开始上传',
   invalid_files_type: '您无法上传这些文件类型',

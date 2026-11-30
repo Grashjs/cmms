@@ -724,6 +724,8 @@ const deJSON = {
   meter: 'Zähler',
   //upload
   drag_one_file: 'Ziehen Sie eine einzelne Datei hierher',
+  choose_image: 'Bild auswählen',
+  take_photo: 'Foto aufnehmen',
   drag_many_files: 'Dateien hierher ziehen & ablegen',
   drop_to_start: 'Lassen Sie die Dateien fallen, um den Upload zu starten',
   invalid_files_type: 'Sie können diese Dateitypen nicht hochladen',

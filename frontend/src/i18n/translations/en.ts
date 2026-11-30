@@ -670,6 +670,8 @@ const locale = {
   'noRows.meter.action': "Press the '+' button to create a Meter",
   meter: 'Meter',
   drag_one_file: 'Drag a unique file here',
+  choose_image: 'Choose an image',
+  take_photo: 'Take a photo',
   drag_many_files: 'Drag & drop files here',
   drop_to_start: 'Drop the files to start uploading',
   invalid_files_type: 'You cannot upload these file types',

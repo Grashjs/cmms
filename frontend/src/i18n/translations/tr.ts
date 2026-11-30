@@ -661,6 +661,8 @@ const trJSON = {
   'noRows.meter.action': "Bir Ölçer oluşturmak için '' düğmesine basın",
   meter: 'Ölçer',
   drag_one_file: 'Benzersiz bir dosyayı buraya sürükleyin',
+  choose_image: 'Görsel seç',
+  take_photo: 'Fotoğraf çek',
   drag_many_files: 'Sürükle',
   drop_to_start: 'Yüklemeye başlamak için dosyaları bırakın',
   invalid_files_type: 'Bu dosya türlerini yükleyemezsiniz',

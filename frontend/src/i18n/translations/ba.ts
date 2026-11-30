@@ -679,6 +679,8 @@ const locale = {
   'noRows.meter.action': 'Pritisnite "+" dugme da kreirate brojilo',
   meter: 'Brojilo',
   drag_one_file: 'Prevucite jednu datoteku ovdje',
+  choose_image: 'Odaberite sliku',
+  take_photo: 'Snimite fotografiju',
   drag_many_files: 'Prevucite i ispustite datoteke ovdje',
   drop_to_start: 'Ispustite datoteke za početak otpremanja',
   invalid_files_type: 'Ne možete otpremiti ove vrste datoteka',

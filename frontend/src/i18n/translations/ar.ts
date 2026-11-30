@@ -653,6 +653,8 @@ const locale = {
   'noRows.meter.action': 'اضغط على زر "+" لإنشاء عداد',
   meter: 'متر',
   drag_one_file: 'اسحب ملفًا فريدًا هنا',
+  choose_image: 'اختر صورة',
+  take_photo: 'التقط صورة',
   drag_many_files: 'اسحب وأفلِت الملفات هنا',
   drop_to_start: 'قم بإسقاط الملفات لبدء التحميل',
   invalid_files_type: 'لا يمكنك تحميل هذه الأنواع من الملفات',

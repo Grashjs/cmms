@@ -458,6 +458,7 @@ function PreviewFieldRender({
             title={isImage ? t('image') : t('files')}
             type={isImage ? 'image' : 'file'}
             multiple={!isImage}
+            capturePhoto={isImage && !disabled}
             description={''}
             onDrop={(newFiles) => {
               if (isImage) {
