@@ -43,13 +43,14 @@ import FeatureErrorMessage from '../components/FeatureErrorMessage';
 import api from '../../../utils/api';
 import i18n from 'i18next';
 import downloadFile from 'downloadjs';
-import useImport, { EntityType } from 'src/hooks/useImport';
+import useImport, { EntityType, ImportFailure } from 'src/hooks/useImport';
 import { CustomField, CustomFieldType } from 'src/models/owns/customField';
 import {
   customFieldEntity,
   customFieldKey,
   normalizeCustomField
 } from './customFields';
+import { invalidColumnType, parseImportTextColumn } from './columnTypes';
 
 interface OwnProps {}
 
@@ -70,6 +71,19 @@ type TargetColumn =
 type SourceColumn = { letter: string; label: string };
 type SpreadsheetRow = Record<string, any> & { __rowNum__: number };
 type Mapping = Record<string, TargetColumn['keyName']>;
+type ReviewIssue = {
+  row?: number;
+  field?: TargetColumn['keyName'];
+  column?: string;
+  message: string;
+};
+const issuesPerPage = 50;
+const typeMessages = {
+  date: 'import_type_date',
+  int: 'import_type_integer',
+  long: 'import_type_integer',
+  number: 'import_type_number'
+};
 
 const Import = ({}: OwnProps) => {
   const { hasViewPermission, hasFeature } = useAuth();
@@ -83,20 +97,24 @@ const Import = ({}: OwnProps) => {
   const { setTitle } = useContext(TitleContext);
   const [userHeaders, setUserHeaders] = useState<SourceColumn[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [uploadError, setUploadError] = useState('');
+  const [mappingError, setMappingError] = useState('');
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const [jsonData, setJsonData] = useState<SpreadsheetRow[]>([]);
   const [sourceSheet, setSourceSheet] = useState<{
     sheet: WorkSheet;
     date1904: boolean;
+    sheetName?: string;
   }>();
   const [fields, setFields] = useState<CustomField[]>([]);
   const [loadingFields, setLoadingFields] = useState(false);
   const [matches, setMatches] = useState<Mapping>({});
   const [review, setReview] = useState<{
     payload: ImportDTO[];
-    errors: string[];
+    errors: ReviewIssue[];
   }>();
-  const [importError, setImportError] = useState('');
+  const [importError, setImportError] = useState<ImportFailure>();
+  const [issuePage, setIssuePage] = useState(0);
   const builtInColumns = getOwnHeadersConfig(t)[entity];
   const customColumns = fields
     .filter((field) => field.entityType === customFieldEntity[entity])
@@ -140,7 +158,10 @@ const Import = ({}: OwnProps) => {
     setUserHeaders([]);
     setLoading(false);
     setReview(undefined);
-    setImportError('');
+    setUploadError('');
+    setMappingError('');
+    setImportError(undefined);
+    setIssuePage(0);
   };
 
   const autoMatch = (headers: SourceColumn[]): Mapping => {
@@ -209,15 +230,44 @@ const Import = ({}: OwnProps) => {
   const prepareReview = (
     sources: Map<TargetColumn['keyName'], SourceColumn>
   ) => {
-    const errors: string[] = [];
+    const errors: ReviewIssue[] = [];
+    const mappedBuiltIns = builtInColumns.filter(({ keyName }) =>
+      sources.has(keyName)
+    );
+    const mappedCustomFields = customColumns.filter(
+      ({ keyName, field }) => sources.has(keyName) || field.required
+    );
     const payload = jsonData.map((row) => {
       const spreadsheetRow = row.__rowNum__ + 1;
       const result = { spreadsheetRow, customFields: [] } as ImportDTO;
-      builtInColumns.forEach(({ keyName, formatter }) => {
-        const raw = row[sources.get(keyName)?.letter];
-        result[keyName as string] = formatter ? formatter(raw) : raw;
+      mappedBuiltIns.forEach(({ keyName, required, formatter }) => {
+        const source = sources.get(keyName);
+        const raw = row[source.letter];
+        const parsed = parseImportTextColumn(entity, keyName, raw, t);
+        if (parsed) {
+          if ('error' in parsed) {
+            errors.push({
+              row: spreadsheetRow,
+              field: keyName,
+              message: t(parsed.error, { choices: parsed.choices })
+            });
+          } else {
+            result[keyName as string] = parsed.value;
+          }
+          return;
+        }
+        const invalid = invalidColumnType(keyName, raw);
+        if (invalid || (required && raw == null)) {
+          errors.push({
+            row: spreadsheetRow,
+            field: keyName,
+            message: t(invalid ? typeMessages[invalid] : 'import_required_cell')
+          });
+        }
+        const blankId = keyName === 'id' && typeof raw === 'string' && !raw.trim();
+        result[keyName as string] = blankId ? null : formatter ? formatter(raw) : raw;
       });
-      customColumns.forEach(({ keyName, field }) => {
+      mappedCustomFields.forEach(({ keyName, field }) => {
         const source = sources.get(keyName);
         const cell =
           source && sourceSheet.sheet[`${source.letter}${spreadsheetRow}`];
@@ -231,36 +281,30 @@ const Import = ({}: OwnProps) => {
           raw,
           sourceSheet.date1904
         );
-        const column = source
-          ? `${source.letter} (${source.label})`
-          : field.label;
         if (invalid || cell?.t === 'e') {
-          errors.push(
-            t('import_invalid_custom_field', {
-              defaultValue:
-                'Row {{row}}, column {{column}}: enter a valid {{type}} value.',
-              row: spreadsheetRow,
-              column,
-              type: t(field.fieldType.toLowerCase())
-            })
-          );
+          errors.push({
+            row: spreadsheetRow,
+            field: keyName,
+            message:
+              cell?.t === 'e'
+                ? t('import_spreadsheet_cell_error')
+                : t('import_type_custom', { type: t(field.fieldType.toLowerCase()) })
+          });
         } else if (value !== undefined) {
           result.customFields.push({ id: field.id, value });
-        } else if (field.required && !result.id) {
-          errors.push(
-            t('import_required_custom_field', {
-              defaultValue:
-                'Row {{row}}, column {{column}}: a value is required for new records.',
-              row: spreadsheetRow,
-              column
-            })
-          );
+        } else if (field.required && result.id == null) {
+          errors.push({
+            row: spreadsheetRow,
+            field: keyName,
+            message: t('import_custom_required')
+          });
         }
       });
       return result;
     });
     setReview({ payload, errors });
-    setImportError('');
+    setImportError(undefined);
+    setIssuePage(0);
   };
 
   const handleNext = () => {
@@ -276,22 +320,22 @@ const Import = ({}: OwnProps) => {
         sources.set(target.keyName, source);
       });
       if (!sources.size) {
-        showSnackBar(t('match_at_least_column'), 'error');
+        setMappingError(t('match_at_least_column'));
         return;
       }
       if (duplicates.size) {
-        showSnackBar(
-          t('there_are_duplicates', { duplicates: [...duplicates].join(', ') }),
-          'error'
+        setMappingError(
+          t('there_are_duplicates', { duplicates: [...duplicates].join(', ') })
         );
         return;
       }
       for (const header of builtInColumns) {
         if (header.required && !sources.has(header.keyName)) {
-          showSnackBar(t('required_match', { field: header.label }), 'error');
+          setMappingError(t('required_match', { field: header.label }));
           return;
         }
       }
+      setMappingError('');
       prepareReview(sources);
     }
     setActiveStep((step) => step + 1);
@@ -330,26 +374,65 @@ const Import = ({}: OwnProps) => {
   const reviewColumns = targetColumns.filter(({ keyName }) =>
     Object.values(matches).includes(keyName)
   );
+  const reviewIssues: ReviewIssue[] = [
+    ...(review?.errors ?? []),
+    ...(importError?.issues ?? []).map(
+      ({ row, index, field, column, message, code, params }) => ({
+        row: row ?? review?.payload[index]?.spreadsheetRow,
+        field: field as ReviewIssue['field'],
+        column,
+        message: code ? t(`import_issue_${code}`, { ...params, defaultValue: message }) : message
+      })
+    )
+  ];
+  const highlightedCells = new Set(
+    reviewIssues.map(({ row, field }) => `${row}:${field}`)
+  );
+  const sourceByTarget = new Map(
+    userHeaders.map((source) => [matches[source.letter], source])
+  );
+  const targetLabels = new Map(
+    targetColumns.map(({ keyName, label }) => [keyName, label])
+  );
+  const formatIssue = ({ row, field, column, message }: ReviewIssue) => {
+    const source = sourceByTarget.get(field);
+    const label = source
+      ? `${source.letter} (${source.label})`
+      : targetLabels.get(field) ?? column ?? field;
+    if (row && label) return t('import_issue_cell', { row, column: label, message });
+    if (row) return t('import_issue_row', { row, message });
+    return message;
+  };
   const getFormattedData = () =>
-    review.payload.slice(0, 10).map((row) => {
+    review.payload.slice(0, 10).map((row, index) => {
       const valuesById = new Map(
         row.customFields.map(({ id, value }) => [id, value])
       );
       return reviewColumns.map((column) => {
+        const hasError = highlightedCells.has(
+          `${row.spreadsheetRow}:${column.keyName}`
+        );
+        const source = sourceByTarget.get(column.keyName);
         const value =
-          'field' in column
-            ? valuesById.get(column.field.id)
-            : row[column.keyName];
+          hasError && source
+            ? jsonData[index]?.[source.letter]
+            : 'field' in column
+              ? valuesById.get(column.field.id)
+              : row[column.keyName];
         return {
           value: Array.isArray(value) ? value.join(', ') : value,
+          className: hasError ? 'ImportInvalidCell' : undefined,
           readOnly: true
         };
       });
     });
 
   const onImport = () => {
-    if (!review || review.errors.length) return;
-    setImportError('');
+    if (!review || reviewIssues.length || importError?.code === 'result_unknown') {
+      return;
+    }
+    setImportError(undefined);
+    setIssuePage(0);
     importEntityHook(entity, review.payload)
       .then((response: ImportResponse) => {
         showSnackBar(
@@ -362,9 +445,9 @@ const Import = ({}: OwnProps) => {
         setOpenModal(false);
         reset();
       })
-      .catch((error: Error) => {
+      .catch((error: unknown) => {
         setImportError(
-          `${t('import_error')}${error ? `: ${error.message}` : ''}`
+          error instanceof ImportFailure ? error : new ImportFailure('failed')
         );
       });
   };
@@ -391,12 +474,13 @@ const Import = ({}: OwnProps) => {
                 <Select
                   displayEmpty
                   value={selected}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setMappingError('');
                     setMatches((current) => ({
                       ...current,
                       [letter]: event.target.value as TargetColumn['keyName']
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   <MenuItem value={''}>
                     <em>
@@ -459,6 +543,59 @@ const Import = ({}: OwnProps) => {
       </Grid>
     );
   };
+  const loadFile = async (files: File[]) => {
+    const file = files[0];
+    if (!file) return;
+    setUploadError('');
+    if (!/\.(csv|tsv|xls|xlsx)$/i.test(file.name)) {
+      setUploadError(t('import_unsupported_file'));
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const data = await file.arrayBuffer();
+      const workbook = read(data, { type: 'array' });
+      const sheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+      const delimited = /\.(csv|tsv)$/i.test(file.name);
+      if (!sheet || (!delimited && !('SSF' in workbook) && !workbook.Workbook)) {
+        setUploadError(t('import_unreadable_file'));
+        return;
+      }
+      const [header, ...rows] = utils.sheet_to_json<SpreadsheetRow>(sheet, {
+        header: 'A'
+      });
+      const headers = Object.entries(header ?? {})
+        .filter(([, label]) => String(label).trim())
+        .map(([letter, label]) => ({ letter, label: String(label) }));
+      const nonBlankRows = rows.filter((row) =>
+        Object.values(row).some((value) => String(value).trim())
+      );
+      if (!headers.length || !nonBlankRows.length) {
+        setUploadError(t('import_no_data_rows'));
+        return;
+      }
+
+      // Keep CSV/TSV custom values such as 0012 and ISO dates as written.
+      const source = delimited
+        ? read(data, { type: 'array', raw: true })
+        : workbook;
+      setSourceSheet({
+        sheet: source.Sheets[source.SheetNames[0]],
+        date1904: !!source.Workbook?.WBProps?.date1904,
+        sheetName: delimited ? undefined : sheetName
+      });
+      setJsonData(nonBlankRows);
+      setUserHeaders(headers);
+      setMatches(autoMatch(headers));
+      setActiveStep(1);
+    } catch {
+      setUploadError(t('import_unreadable_file'));
+    } finally {
+      setLoading(false);
+    }
+  };
   const renderModal = () => (
     <Dialog
       fullWidth
@@ -493,6 +630,11 @@ const Import = ({}: OwnProps) => {
               </Step>
             ))}
           </Stepper>
+          {activeStep > 0 && sourceSheet?.sheetName && (
+            <Typography sx={{ mt: 2 }} color="text.secondary">
+              {t('import_worksheet', { name: sourceSheet.sheetName })}
+            </Typography>
+          )}
           {activeStep == 0 ? (
             loading ? (
               <Stack
@@ -505,89 +647,93 @@ const Import = ({}: OwnProps) => {
                 <CircularProgress />
               </Stack>
             ) : (
-              <FileUpload
-                multiple={false}
-                title={t('upload')}
-                type={'spreadsheet'}
-                description={t('upload')}
-                onDrop={async (files: File[]) => {
-                  const file = files[0];
-                  if (!file) return;
-
-                  setLoading(true);
-                  try {
-                    const data = await file.arrayBuffer();
-                    const workbook = read(data, { type: 'array' });
-                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-                    const [header, ...rows] =
-                      utils.sheet_to_json<SpreadsheetRow>(sheet, {
-                        header: 'A'
-                      });
-                    const headers = Object.entries(header ?? {})
-                      .filter(([, label]) => String(label).trim())
-                      .map(([letter, label]) => ({
-                        letter,
-                        label: String(label)
-                      }));
-                    if (!headers.length || !rows.length) {
-                      showSnackBar(t('not_enough_rows'), 'error');
-                      return;
-                    }
-
-                    // Preserve literal CSV/TSV custom values such as 0012 and ISO dates.
-                    // The built-in columns still use SheetJS's existing type inference.
-                    const source = /\.(csv|tsv)$/i.test(file.name)
-                      ? read(data, { type: 'array', raw: true })
-                      : workbook;
-                    setSourceSheet({
-                      sheet: source.Sheets[source.SheetNames[0]],
-                      date1904: !!source.Workbook?.WBProps?.date1904
-                    });
-                    setJsonData(rows);
-                    setUserHeaders(headers);
-                    setMatches(autoMatch(headers));
-                    setActiveStep(1);
-                  } catch {
-                    showSnackBar(t('import_error'), 'error');
-                  } finally {
-                    setLoading(false);
+              <Stack spacing={2} sx={{ mt: 2 }}>
+                {uploadError && <Alert severity="error">{uploadError}</Alert>}
+                <FileUpload
+                  multiple={false}
+                  title={t('upload')}
+                  type="spreadsheet"
+                  description={t('upload')}
+                  onDrop={loadFile}
+                  onReject={(code) =>
+                    setUploadError(t(code === 'too-many-files'
+                      ? 'import_choose_one_file'
+                      : 'import_unsupported_file'))
                   }
-                }}
-              />
+                />
+              </Stack>
             )
           ) : activeStep === 1 ? (
-            <Box>
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              {mappingError && <Alert severity="error">{mappingError}</Alert>}
               <Grid container spacing={1}>
                 {userHeaders.map(renderMapping)}
               </Grid>
-            </Box>
+            </Stack>
           ) : activeStep === 2 && review ? (
             <Stack spacing={2} sx={{ mt: 2 }}>
-              {review.errors.length > 0 && (
+              {reviewIssues.length > 0 && (
                 <Alert severity="error">
-                  {t('import_custom_field_errors', {
-                    defaultValue:
-                      'Fix the custom-field errors before importing ({{count}}).',
-                    count: review.errors.length
-                  })}
+                  {t('import_review_errors', { count: reviewIssues.length })}
                   <Box
                     component="ul"
                     sx={{ my: 1, pl: 2, maxHeight: 200, overflow: 'auto' }}
                   >
-                    {review.errors.map((error, index) => (
-                      <li key={index}>{error}</li>
-                    ))}
+                    {reviewIssues
+                      .slice(issuePage * issuesPerPage, (issuePage + 1) * issuesPerPage)
+                      .map((issue, index) => <li key={index}>{formatIssue(issue)}</li>)}
                   </Box>
+                  {reviewIssues.length > issuesPerPage && (
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Button
+                        color="inherit"
+                        size="small"
+                        disabled={issuePage === 0}
+                        onClick={() => setIssuePage(issuePage - 1)}
+                      >
+                        {t('go_back')}
+                      </Button>
+                      <Typography variant="body2">
+                        {t('import_issue_page', {
+                          first: issuePage * issuesPerPage + 1,
+                          last: Math.min((issuePage + 1) * issuesPerPage, reviewIssues.length),
+                          total: reviewIssues.length
+                        })}
+                      </Typography>
+                      <Button
+                        color="inherit"
+                        size="small"
+                        disabled={(issuePage + 1) * issuesPerPage >= reviewIssues.length}
+                        onClick={() => setIssuePage(issuePage + 1)}
+                      >
+                        {t('next')}
+                      </Button>
+                    </Stack>
+                  )}
                 </Alert>
               )}
-              {importError && <Alert severity="error">{importError}</Alert>}
-              <Spreadsheet
-                data={getFormattedData()}
-                columnLabels={reviewColumns.map(({ label }) => label)}
-                rowLabels={review.payload
-                  .slice(0, 10)
-                  .map(({ spreadsheetRow }) => String(spreadsheetRow))}
-              />
+              {importError && !importError.issues.length && (
+                <Alert severity="error">
+                  {t(`import_failure_${importError.code}`, { defaultValue: t('import_error') })}
+                </Alert>
+              )}
+              <Box
+                sx={{
+                  overflow: 'auto',
+                  '& .ImportInvalidCell': {
+                    bgcolor: 'error.light',
+                    color: 'error.contrastText'
+                  }
+                }}
+              >
+                <Spreadsheet
+                  data={getFormattedData()}
+                  columnLabels={reviewColumns.map(({ label }) => label)}
+                  rowLabels={review.payload
+                    .slice(0, 10)
+                    .map(({ spreadsheetRow }) => String(spreadsheetRow))}
+                />
+              </Box>
             </Stack>
           ) : null}
         </Box>
@@ -596,8 +742,11 @@ const Import = ({}: OwnProps) => {
         {activeStep > 0 && (
           <Button
             variant="outlined"
-            disabled={loadingImport}
-            onClick={() => setActiveStep((step) => step - 1)}
+            disabled={loadingImport || importError?.code === 'result_unknown'}
+            onClick={() => {
+              if (activeStep === 1) reset();
+              else setActiveStep((step) => step - 1);
+            }}
           >
             {t('go_back')}
           </Button>
@@ -611,7 +760,7 @@ const Import = ({}: OwnProps) => {
           <Button
             variant="contained"
             onClick={onImport}
-            disabled={loadingImport || !!review?.errors.length}
+            disabled={loadingImport || !!reviewIssues.length || importError?.code === 'result_unknown'}
             startIcon={loadingImport ? <CircularProgress size="1rem" /> : null}
           >
             {t('to_import')}

@@ -48,7 +48,7 @@ import useAuth from '../../../hooks/useAuth';
 import { CompanySettingsContext } from '../../../contexts/CompanySettingsContext';
 import { getWOBaseFields, getWOBaseValues } from '../../../utils/woBase';
 import { PermissionEntity } from '../../../models/owns/role';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape } from '../type';
 import PermissionErrorMessage from '../components/PermissionErrorMessage';
@@ -134,7 +134,9 @@ function Requests() {
   const { requests, loadingGet, singleRequest } = useSelector(
     (state) => state.requests
   );
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<Request>(
+    CustomFieldEntityType.WORK_ORDER
+  );
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
     filterFields: getInitialFilterFields(),
@@ -222,12 +224,6 @@ function Requests() {
       dispatch(clearSingleRequest());
     };
   }, [singleRequest, requests]);
-
-  useEffect(() => {
-    if ((openAddModal || openUpdateModal) && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal, openUpdateModal]);
 
   const handleDelete = (id: number) => {
     handleCloseDetails();
@@ -647,7 +643,7 @@ function Requests() {
             <Divider sx={{ mt: 1 }} />
             <Box sx={{ width: '95%' }}>
               <CustomDatagrid2
-                columns={columns}
+                columns={[...columns, ...customFieldColumns]}
                 data={requests.content}
                 loading={loadingGet}
                 pagination={pagination}

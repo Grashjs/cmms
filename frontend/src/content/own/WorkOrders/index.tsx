@@ -104,7 +104,7 @@ import SplitButton from '../components/SplitButton';
 import useTableState from '../../../hooks/useTableState';
 import { assetStatuses } from '../../../models/owns/asset';
 import { ExportEntityType, useExport } from '../../../hooks/useExport';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { randomInt } from '../../../utils/generators';
 import type { Paths } from 'type-fest';
@@ -298,7 +298,9 @@ function WorkOrders() {
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
   const openMenu = Boolean(anchorEl);
   const navigate = useNavigate();
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<WorkOrder>(
+    CustomFieldEntityType.WORK_ORDER
+  );
   const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     setAnchorEl(event.currentTarget);
   };
@@ -494,12 +496,6 @@ function WorkOrders() {
   useEffect(() => {
     dispatch(getWorkOrders(criteria));
   }, [criteria]);
-
-  useEffect(() => {
-    if ((openAddModal || openUpdateModal) && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal, openUpdateModal]);
 
   const columnHelper = createColumnHelper<WorkOrder>();
 
@@ -1139,7 +1135,7 @@ function WorkOrders() {
           <Box sx={{ width: '95%' }}>
             {currentTab === 'list' ? (
               <CustomDatagrid2
-                columns={columns}
+                columns={[...columns, ...customFieldColumns]}
                 data={workOrders.content}
                 loading={loadingGet}
                 pagination={pagination}

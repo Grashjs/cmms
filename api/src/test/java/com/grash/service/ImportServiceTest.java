@@ -2,6 +2,7 @@ package com.grash.service;
 
 import com.grash.dto.cutomField.CustomFieldValuePostDTO;
 import com.grash.dto.imports.*;
+import com.grash.exception.ImportValidationException;
 import com.grash.model.Asset;
 import com.grash.model.Company;
 import com.grash.model.CompanySettings;
@@ -119,6 +120,38 @@ class ImportServiceTest {
         var row = AssetImportDTO.builder().id(71L).name("Pump").build();
         assertEquals("Row 2, column \"Code\": a value is required for new records",
                 assertThrows(IllegalArgumentException.class, () -> service.importAssets(List.of(row), company)).getMessage());
+    }
+
+    @Test
+    void reportsAllDuplicateBarcodeRowsBeforeImportingAnyParts() {
+        var rows = List.of(
+                PartImportDTO.builder().spreadsheetRow(2).barcode("pump").build(),
+                PartImportDTO.builder().spreadsheetRow(5).barcode("motor").build(),
+                PartImportDTO.builder().spreadsheetRow(12).barcode("pump").build(),
+                PartImportDTO.builder().spreadsheetRow(18).barcode("motor").build());
+
+        var failure = assertThrows(ImportValidationException.class, () -> service.importParts(rows, company));
+
+        assertEquals(List.of(2, 5, 12, 18), failure.getIssues().stream().map(ImportIssue::row).toList());
+        assertEquals(12, failure.getIssues().get(0).params().get("relatedRow"));
+        assertTrue(failure.getIssues().stream().allMatch(issue -> "barcode".equals(issue.field())));
+        verifyNoInteractions(parts);
+    }
+
+    @Test
+    void reportsCustomFieldIssuesTogetherWithOriginalSpreadsheetRows() {
+        when(fields.findByCompanySettingsAndEntityType(settings, CustomFieldEntityType.ASSET))
+                .thenReturn(List.of(field(1L, "Weight", CustomFieldType.NUMBER, true)));
+        var rows = List.of(
+                AssetImportDTO.builder().spreadsheetRow(4).customFields(List.of(cell(1L, "heavy"))).build(),
+                AssetImportDTO.builder().spreadsheetRow(15).build());
+
+        var failure = assertThrows(ImportValidationException.class, () -> service.importAssets(rows, company));
+
+        assertEquals(List.of(4, 15), failure.getIssues().stream().map(ImportIssue::row).toList());
+        assertTrue(failure.getIssues().stream().allMatch(issue -> "customField_1".equals(issue.field())));
+        assertEquals("a value is required for new records", failure.getIssues().get(1).message());
+        verifyNoInteractions(assets);
     }
 
     @Test

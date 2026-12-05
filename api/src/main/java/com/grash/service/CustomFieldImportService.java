@@ -1,7 +1,9 @@
 package com.grash.service;
 
 import com.grash.dto.cutomField.CustomFieldValuePostDTO;
+import com.grash.dto.imports.ImportIssue;
 import com.grash.dto.imports.SpreadsheetImportRow;
+import com.grash.exception.ImportValidationException;
 import com.grash.model.Company;
 import com.grash.model.CustomField;
 import com.grash.model.CustomFieldValue;
@@ -36,9 +38,10 @@ public class CustomFieldImportService {
         Map<Long, CustomField> definitions = getDefinitions(company, entity).stream()
                 .collect(Collectors.toMap(CustomField::getId, Function.identity()));
         Map<T, List<ImportedValue>> validated = new IdentityHashMap<>();
+        List<ImportIssue> issues = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             T row = rows.get(i);
-            int rowNumber = row.getSpreadsheetRow() == null ? i + 2 : row.getSpreadsheetRow();
+            int rowNumber = row.sourceRow(i);
             Set<Long> supplied = new HashSet<>();
             Set<Long> nonblank = new HashSet<>();
             List<ImportedValue> values = new ArrayList<>();
@@ -47,27 +50,33 @@ public class CustomFieldImportService {
                     Long id = cell == null ? null : cell.getId();
                     CustomField field = definitions.get(id);
                     if (field == null) {
-                        throw invalid(rowNumber, "Custom field #" + id, "field is not available for this import");
+                        issues.add(issue(rowNumber, id, "Custom field #" + id, "field is not available for this import"));
+                        continue;
                     }
                     if (!supplied.add(id)) {
-                        throw invalid(rowNumber, field.getLabel(), "field is mapped more than once");
+                        issues.add(issue(rowNumber, id, field.getLabel(), "field is mapped more than once"));
+                        continue;
                     }
                     if (cell!=null && cell.getValue() != null && !cell.getValue().isBlank()) {
-                        String value = normalize(field, cell.getValue(), rowNumber);
                         nonblank.add(id);
-                        values.add(new ImportedValue(field, value));
+                        try {
+                            values.add(new ImportedValue(field, normalize(field, cell.getValue(), rowNumber)));
+                        } catch (ImportValidationException ex) {
+                            issues.addAll(ex.getIssues());
+                        }
                     }
                 }
             }
             if (!existingIds.contains(row.getId())) {
                 for (CustomField field : definitions.values()) {
                     if (field.isRequired() && !nonblank.contains(field.getId())) {
-                        throw invalid(rowNumber, field.getLabel(), "a value is required for new records");
+                        issues.add(issue(rowNumber, field.getId(), field.getLabel(), "a value is required for new records"));
                     }
                 }
             }
             validated.put(row, values);
         }
+        if (!issues.isEmpty()) throw new ImportValidationException(issues);
         return validated;
     }
 
@@ -111,12 +120,12 @@ public class CustomFieldImportService {
                 case DATE_TIME -> "a date and time in ISO 8601 format with a timezone";
                 case LINK -> "an HTTP or HTTPS URL";
             };
-            throw invalid(row, field.getLabel(), "expected " + expected);
+            throw new ImportValidationException(List.of(issue(row, field.getId(), field.getLabel(), "expected " + expected)));
         }
     }
 
-    private IllegalArgumentException invalid(int row, String column, String explanation) {
-        return new IllegalArgumentException("Row " + row + ", column \"" + column + "\": " + explanation);
+    private ImportIssue issue(int row, Long id, String column, String message) {
+        return new ImportIssue(row, id == null ? null : "customField_" + id, column, message);
     }
 
     public void merge(List<ImportedValue> imported, Collection<CustomFieldValue> existing,

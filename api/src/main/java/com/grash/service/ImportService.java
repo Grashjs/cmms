@@ -1,6 +1,8 @@
 package com.grash.service;
 
 import com.grash.dto.imports.*;
+import com.grash.exception.CustomException;
+import com.grash.exception.ImportValidationException;
 import com.grash.model.*;
 import com.grash.model.enums.ImportEntity;
 import com.grash.model.enums.Language;
@@ -20,6 +22,7 @@ import java.io.InputStream;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -52,7 +55,8 @@ public class ImportService {
         int created = 0;
         int updated = 0;
 
-        for (WorkOrderImportDTO dto : toImport) {
+        for (int i = 0; i < toImport.size(); i++) {
+            WorkOrderImportDTO dto = toImport.get(i);
             Long id = dto.getId();
             WorkOrder workOrder;
 
@@ -67,7 +71,7 @@ public class ImportService {
                 created++;
             }
 
-            workOrderService.importWorkOrder(workOrder, dto, company);
+            applyRow(dto.sourceRow(i), () -> workOrderService.importWorkOrder(workOrder, dto, company));
             customFieldImportService.merge(customFields.get(dto), workOrder.getCustomFieldValues(),
                     value -> value.setWorkOrder(workOrder));
             workOrdersToSave.add(workOrder);
@@ -85,15 +89,8 @@ public class ImportService {
 
     @Transactional
     public ImportResponse importAssets(List<AssetImportDTO> toImport, Company company) {
-        // Check for duplicate non-null barcodes
-        Set<String> seenBarcodes = new java.util.HashSet<>();
-        for (AssetImportDTO dto : toImport) {
-            if (dto.getBarCode() != null && !dto.getBarCode().isEmpty()) {
-                if (!seenBarcodes.add(dto.getBarCode())) {
-                    throw new IllegalArgumentException("Duplicate barcode found: " + dto.getBarCode());
-                }
-            }
-        }
+        checkDuplicateBarcodes(toImport, AssetImportDTO::getBarCode, "barCode");
+        var sourceRows = sourceRows(toImport);
 
         List<Long> idsToCheck = toImport.stream()
                 .map(AssetImportDTO::getId)
@@ -128,7 +125,8 @@ public class ImportService {
                 created++;
             }
 
-            assetService.setAssetFieldsFromImportDto(asset, dto, company, assetsByName);
+            applyRow(sourceRows.get(dto), () ->
+                    assetService.setAssetFieldsFromImportDto(asset, dto, company, assetsByName));
             customFieldImportService.merge(customFields.get(dto), asset.getCustomFieldValues(), value -> value.setAsset(asset));
             assetsToSave.add(asset);
             assetsByName.put(asset.getName(), asset);
@@ -146,6 +144,7 @@ public class ImportService {
 
     @Transactional
     public ImportResponse importLocations(List<LocationImportDTO> toImport, Company company) {
+        var sourceRows = sourceRows(toImport);
         List<Long> idsToCheck = toImport.stream()
                 .map(LocationImportDTO::getId)
                 .filter(Objects::nonNull)
@@ -179,7 +178,8 @@ public class ImportService {
                 created++;
             }
 
-            locationService.setLocationFieldsFromImportDto(location, dto, company, locationsByName);
+            applyRow(sourceRows.get(dto), () ->
+                    locationService.setLocationFieldsFromImportDto(location, dto, company, locationsByName));
             customFieldImportService.merge(customFields.get(dto), location.getCustomFieldValues(),
                     value -> value.setLocation(location));
             locationsToSave.add(location);
@@ -215,7 +215,8 @@ public class ImportService {
         int created = 0;
         int updated = 0;
 
-        for (MeterImportDTO dto : toImport) {
+        for (int i = 0; i < toImport.size(); i++) {
+            MeterImportDTO dto = toImport.get(i);
             Long id = dto.getId();
             Meter meter;
 
@@ -230,7 +231,7 @@ public class ImportService {
                 created++;
             }
 
-            meterService.importMeter(meter, dto, company);
+            applyRow(dto.sourceRow(i), () -> meterService.importMeter(meter, dto, company));
             customFieldImportService.merge(customFields.get(dto), meter.getCustomFieldValues(), value -> value.setMeter(meter));
             metersToSave.add(meter);
         }
@@ -247,15 +248,7 @@ public class ImportService {
 
     @Transactional
     public ImportResponse importParts(List<PartImportDTO> toImport, Company company) {
-        // Check for duplicate non-null barcodes
-        Set<String> seenBarcodes = new java.util.HashSet<>();
-        for (PartImportDTO dto : toImport) {
-            if (dto.getBarcode() != null && !dto.getBarcode().isEmpty()) {
-                if (!seenBarcodes.add(dto.getBarcode())) {
-                    throw new IllegalArgumentException("Duplicate barcode found: " + dto.getBarcode());
-                }
-            }
-        }
+        checkDuplicateBarcodes(toImport, PartImportDTO::getBarcode, "barcode");
 
         List<Long> idsToCheck = toImport.stream()
                 .map(PartImportDTO::getId)
@@ -274,7 +267,8 @@ public class ImportService {
         int created = 0;
         int updated = 0;
 
-        for (PartImportDTO dto : toImport) {
+        for (int i = 0; i < toImport.size(); i++) {
+            PartImportDTO dto = toImport.get(i);
             Long id = dto.getId();
             Part part;
 
@@ -289,7 +283,7 @@ public class ImportService {
                 created++;
             }
 
-            partService.importPart(part, dto, company);
+            applyRow(dto.sourceRow(i), () -> partService.importPart(part, dto, company));
             customFieldImportService.merge(customFields.get(dto), part.getCustomFieldValues(), value -> value.setPart(part));
             partsToSave.add(part);
         }
@@ -317,21 +311,63 @@ public class ImportService {
                 existing.keySet());
         int created = 0;
         int updated = 0;
-        for (PreventiveMaintenanceImportDTO dto : toImport) {
+        for (int i = 0; i < toImport.size(); i++) {
+            PreventiveMaintenanceImportDTO dto = toImport.get(i);
             PreventiveMaintenance current = existing.get(dto.getId());
             PreventiveMaintenance pm = current == null ? new PreventiveMaintenance() : current;
             if (current == null) created++;
             else updated++;
 
-            preventiveMaintenanceService.populateImportFields(pm, dto, company);
+            int row = dto.sourceRow(i);
+            applyRow(row, () -> preventiveMaintenanceService.populateImportFields(pm, dto, company, row));
             customFieldImportService.merge(customFields.get(dto), pm.getCustomFieldValues(),
                     value -> value.setPreventiveMaintenance(pm));
-            preventiveMaintenanceService.saveImported(pm);
+            applyRow(row, () -> preventiveMaintenanceService.saveImported(pm));
         }
         return ImportResponse.builder()
                 .created(created)
                 .updated(updated)
                 .build();
+    }
+
+    private static <T extends SpreadsheetImportRow> Map<T, Integer> sourceRows(List<T> rows) {
+        Map<T, Integer> sourceRows = new IdentityHashMap<>();
+        for (int i = 0; i < rows.size(); i++) sourceRows.put(rows.get(i), rows.get(i).sourceRow(i));
+        return sourceRows;
+    }
+
+    private static <T extends SpreadsheetImportRow> void checkDuplicateBarcodes(
+            List<T> rows, Function<T, String> barcode, String field) {
+        Map<String, List<Integer>> grouped = new LinkedHashMap<>();
+        for (int i = 0; i < rows.size(); i++) {
+            T row = rows.get(i);
+            String value = barcode.apply(row);
+            if (value != null && !value.isEmpty()) {
+                grouped.computeIfAbsent(value, ignored -> new ArrayList<>()).add(row.sourceRow(i));
+            }
+        }
+        List<ImportIssue> issues = new ArrayList<>();
+        grouped.forEach((value, duplicates) -> {
+            if (duplicates.size() < 2) return;
+            for (int i = 0; i < duplicates.size(); i++) {
+                int relatedRow = duplicates.get(i == 0 ? 1 : 0);
+                issues.add(new ImportIssue(duplicates.get(i), null, field, "Barcode",
+                        "Use a unique barcode. This barcode also appears on row " + relatedRow + ".",
+                        "duplicate_barcode", Map.of("relatedRow", relatedRow)));
+            }
+        });
+        if (!issues.isEmpty()) {
+            issues.sort(Comparator.comparing(ImportIssue::row));
+            throw new ImportValidationException(issues);
+        }
+    }
+
+    private static void applyRow(int row, Runnable action) {
+        try {
+            action.run();
+        } catch (CustomException ex) {
+            throw new ImportValidationException(List.of(new ImportIssue(row, null, null, ex.getMessage())));
+        }
     }
 
     public byte[] getTemplate(Language language, ImportEntity importEntity, Company company) throws IOException {

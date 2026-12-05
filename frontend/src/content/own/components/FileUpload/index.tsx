@@ -117,6 +117,7 @@ interface FileUploadProps {
   multiple: boolean;
   description: string;
   onDrop: (files: any) => void;
+  onReject?: (code: string) => void;
   files?: any[];
   disabled?: boolean;
   error?: string;
@@ -163,9 +164,14 @@ function FileUpload(props: FileUploadProps) {
         setFieldValue(newFiles);
       }
     },
-    onDropRejected: (fileRejections) =>
+    onDropRejected: (fileRejections) => {
+      const { errors } = fileRejections[0];
+      if (props.onReject) {
+        props.onReject(errors[0].code);
+        return;
+      }
       enqueueSnackbar(
-        fileRejections[0].errors.map((error) => error.message),
+        errors.map((error) => error.message),
         {
           variant: 'error',
           anchorOrigin: {
@@ -174,7 +180,8 @@ function FileUpload(props: FileUploadProps) {
           },
           TransitionComponent: Zoom
         }
-      )
+      );
+    }
   });
 
   const handleRemove = (index: number) => {
