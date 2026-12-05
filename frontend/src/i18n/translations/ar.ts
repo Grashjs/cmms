@@ -417,6 +417,7 @@ const locale = {
   added_by: 'تمت الإضافة بواسطة',
   enter_meter_value: 'أدخل قيمة العداد',
   add_reading: 'إضافة القراءة',
+  save_reading: 'حفظ القراءة',
   select_meter: 'حدد العداد',
   confirm_delete_part_asset:
     'هل أنت متأكد أنك تريد إزالة هذا الجزء من هذا الأصل؟',

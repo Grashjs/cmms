@@ -27,12 +27,14 @@ import { getAssetUrl, getUserUrl } from '../../../../../utils/urlPaths';
 import useAuth from '../../../../../hooks/useAuth';
 import { PermissionEntity } from '../../../../../models/owns/role';
 import { PlanFeature } from '../../../../../models/owns/subscriptionPlan';
+import { getErrorMessage } from '../../../../../utils/api';
 
 interface SingleTaskProps {
   task: Task;
   preview?: boolean;
   disabled?: boolean;
   handleChange?: (value: string | number, id: number) => void;
+  handleSaveReading?: (value: number, id: number) => Promise<void>;
   handleSaveNotes?: (value: string, id: number) => Promise<void>;
   handleNoteChange?: (value: string, id: number) => void;
   handleSelectImages?: (id: number) => void;
@@ -44,6 +46,7 @@ interface SingleTaskProps {
 export default function SingleTask({
   task,
   handleChange,
+  handleSaveReading,
   handleNoteChange,
   handleSaveNotes,
   preview,
@@ -57,7 +60,34 @@ export default function SingleTask({
   const { t }: { t: any } = useTranslation();
   const navigate = useNavigate();
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
+  const [readingDraft, setReadingDraft] = useState<string>();
+  const [readingError, setReadingError] = useState('');
+  const [savingReading, setSavingReading] = useState(false);
   const { user, hasCreatePermission, hasFeature } = useAuth();
+
+  const readingInput = readingDraft ?? task.value?.toString() ?? '';
+  const decimal = readingInput.trim().replace(',', '.');
+  const readingValue = Number(decimal);
+  const validReading =
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal) &&
+    Number.isFinite(readingValue);
+  const readingDisabled =
+    preview ||
+    disabled ||
+    (task.taskBase.user && task.taskBase.user.id !== user.id);
+
+  const saveReading = async () => {
+    setSavingReading(true);
+    setReadingError('');
+    try {
+      await handleSaveReading(readingValue, task.id);
+      setReadingDraft(undefined);
+    } catch (error) {
+      setReadingError(getErrorMessage(error, t('task_update_failure')));
+    } finally {
+      setSavingReading(false);
+    }
+  };
 
   const changeHandler = (event) =>
     !preview && handleChange(event.target.value, task.id);
@@ -141,6 +171,38 @@ export default function SingleTask({
                 )
               )}
             </Select>
+          ) : task.taskBase.taskType === 'METER' ? (
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'flex-start',
+                gap: 1
+              }}
+            >
+              <TextField
+                value={readingInput}
+                label={t('reading')}
+                inputProps={{ inputMode: 'decimal' }}
+                disabled={readingDisabled || savingReading}
+                error={Boolean(readingError)}
+                helperText={readingError}
+                onChange={(event) => {
+                  setReadingDraft(event.target.value);
+                  setReadingError('');
+                }}
+                sx={{ backgroundColor: 'white' }}
+              />
+              {!preview && handleSaveReading && (
+                <Button
+                  variant="contained"
+                  disabled={readingDisabled || savingReading || !validReading}
+                  onClick={saveReading}
+                >
+                  {t('save_reading')}
+                </Button>
+              )}
+            </Box>
           ) : (
             <Box sx={{ backgroundColor: 'white' }}>
               <TextField
@@ -151,11 +213,7 @@ export default function SingleTask({
                   (task.taskBase.user && task.taskBase.user.id !== user.id) ||
                   disabled
                 }
-                type={
-                  task.taskBase.taskType === 'METER'
-                    ? 'number'
-                    : (task.taskBase.taskType as 'number' | 'text')
-                }
+                type={task.taskBase.taskType as 'number' | 'text'}
               />
             </Box>
           )}
@@ -166,7 +224,7 @@ export default function SingleTask({
               <ArrowDropDownCircleTwoToneIcon />
             </IconButton>
           </Tooltip>
-          {task.taskBase.taskType === 'METER' && (
+          {task.taskBase.taskType === 'METER' && task.taskBase.meter && (
             <IconButton
               onClick={() =>
                 !preview && navigate(`/app/meters/${task.taskBase.meter.id}`)

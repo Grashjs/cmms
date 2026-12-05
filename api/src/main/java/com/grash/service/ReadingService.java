@@ -17,6 +17,7 @@ import com.grash.model.enums.NotificationType;
 import com.grash.model.enums.PlanFeatures;
 import com.grash.model.enums.WorkOrderMeterTriggerCondition;
 import com.grash.model.enums.webhook.WebhookEvent;
+import com.grash.repository.MeterRepository;
 import com.grash.repository.ReadingRepository;
 import com.grash.utils.Helper;
 import jakarta.validation.constraints.NotNull;
@@ -38,6 +39,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ReadingService {
     private final ReadingRepository readingRepository;
+    private final MeterRepository meterRepository;
     private final ReadingMapper readingMapper;
     private final LicenseService licenseService;
     private final WorkOrderMeterTriggerService workOrderMeterTriggerService;
@@ -56,9 +58,9 @@ public class ReadingService {
 
     @Transactional
     public Reading create(Reading readingReq, User user) {
-        if (!user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.METER))
-            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        Optional<Meter> optionalMeter = meterService.findById(readingReq.getMeter().getId());
+        checkMeterFeature(user);
+        checkReadingValue(readingReq.getValue());
+        Optional<Meter> optionalMeter = meterRepository.findByIdForUpdate(readingReq.getMeter().getId());
         if (optionalMeter.isPresent()) {
             Meter meter = optionalMeter.get();
             if (!meter.canBeViewedBy(user))
@@ -79,6 +81,34 @@ public class ReadingService {
             processMeterTriggers(meter, readingReq.getValue(), user);
             return readingRepository.save(readingReq);
         } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+    }
+
+    @Transactional
+    public Optional<Reading> saveForTask(Meter meter, Reading existing, double value, User user) {
+        if (existing == null) {
+            Reading request = new Reading();
+            request.setMeter(meter);
+            request.setValue(value);
+            return Optional.of(create(request, user));
+        }
+
+        checkMeterFeature(user);
+        if (!meter.canBeViewedBy(user))
+            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
+        if (existing.getValue() == value) return Optional.empty();
+
+        existing.setValue(value);
+        return Optional.of(updateReading(existing, user));
+    }
+
+    private void checkMeterFeature(User user) {
+        if (!user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.METER))
+            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
+    }
+
+    private void checkReadingValue(double value) {
+        if (!Double.isFinite(value))
+            throw new CustomException("The meter reading must be a finite number", HttpStatus.BAD_REQUEST);
     }
 
     public Collection<Reading> getAll() {
@@ -119,10 +149,15 @@ public class ReadingService {
             Reading savedReading = optionalReading.get();
             if (!savedReading.getMeter().canBeViewedBy(user))
                 throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-            Reading updated = readingRepository.save(readingMapper.updateReading(savedReading, reading));
-            processMeterTriggers(savedReading.getMeter(), updated.getValue(), user);
-            return updated;
+            return updateReading(readingMapper.updateReading(savedReading, reading), user);
         } else throw new CustomException("Reading not found", HttpStatus.NOT_FOUND);
+    }
+
+    private Reading updateReading(Reading reading, User user) {
+        checkReadingValue(reading.getValue());
+        Reading updated = readingRepository.save(reading);
+        processMeterTriggers(updated.getMeter(), updated.getValue(), user);
+        return updated;
     }
 
     @Transactional

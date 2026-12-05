@@ -440,6 +440,7 @@ const locale = {
   added_by: 'Hozzáadta',
   enter_meter_value: 'Adja meg a mérő értékét',
   add_reading: 'Mérés hozzáadása',
+  save_reading: 'Mérőállás mentése',
   select_meter: 'Mérő kiválasztása',
   confirm_delete_part_asset:
     'Biztosan el szeretné távolítani ezt az alkatrészt erről az eszközről?',

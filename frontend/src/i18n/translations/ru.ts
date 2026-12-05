@@ -438,6 +438,7 @@ const ruJSON = {
   added_by: 'Добавлено',
   enter_meter_value: 'Введите значение счётчика',
   add_reading: 'Добавить показание',
+  save_reading: 'Сохранить показание',
   select_meter: 'Выберите счётчик',
 
   confirm_delete_part_asset:

@@ -423,6 +423,7 @@ const locale = {
   added_by: '追加者',
   enter_meter_value: 'メーター値を入力',
   add_reading: '測定値を追加',
+  save_reading: '測定値を保存',
   select_meter: 'メーターを選択',
   confirm_delete_part_asset: 'この資産からこの部品を削除してもよろしいですか？',
   no_due_date: '期日なし',

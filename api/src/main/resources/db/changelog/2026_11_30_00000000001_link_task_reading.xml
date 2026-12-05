@@ -1,0 +1,16 @@
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="2026_11_30_00000000001_link_task_reading" author="atlas">
+        <addColumn tableName="task">
+            <column name="reading_id" type="BIGINT"/>
+        </addColumn>
+        <addUniqueConstraint tableName="task" columnNames="reading_id" constraintName="uq_task_reading"/>
+        <addForeignKeyConstraint baseTableName="task" baseColumnNames="reading_id"
+                                 referencedTableName="reading" referencedColumnNames="id"
+                                 constraintName="fk_task_reading" onDelete="SET NULL"/>
+    </changeSet>
+</databaseChangeLog>

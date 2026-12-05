@@ -552,6 +552,7 @@ const frJSON = {
   added_by: 'Ajouté par',
   enter_meter_value: 'Entrez la valeur du compteur',
   add_reading: 'Ajouter un relevé',
+  save_reading: 'Enregistrer le relevé',
   select_meter: 'Sélectionnez le compteur',
   confirm_delete_part_asset:
     'Voulez-vous vraiment supprimer cette pièce de cet équipement ?',

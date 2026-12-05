@@ -456,6 +456,7 @@ const deJSON = {
   added_by: 'Hinzugefügt von',
   enter_meter_value: 'Zählerwert eingeben',
   add_reading: 'Messung hinzufügen',
+  save_reading: 'Zählerstand speichern',
   select_meter: 'Zähler auswählen',
   confirm_delete_part_asset:
     'Sind Sie sicher, dass Sie dieses Teil von dieser Anlage entfernen möchten?',

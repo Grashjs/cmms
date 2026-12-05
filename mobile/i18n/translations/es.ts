@@ -447,6 +447,7 @@ const locale = {
   added_by: 'Añadido por',
   enter_meter_value: 'Introduzca el valor de la medición',
   add_reading: 'Añadir medición',
+  save_reading: 'Guardar lectura',
   select_meter: 'Seleccionar medición',
   confirm_delete_part_asset:
     '¿Está seguro de que desea eliminar esta pieza de este activo?',

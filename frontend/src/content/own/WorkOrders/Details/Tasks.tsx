@@ -14,7 +14,11 @@ import TaskAltTwoToneIcon from '@mui/icons-material/TaskAltTwoTone';
 import { useContext, useEffect, useState } from 'react';
 import SingleTask from '../../components/form/SelectTasks/SingleTask';
 import { Task } from '../../../../models/owns/tasks';
-import { getTasksByWorkOrder, patchTask } from '../../../../slices/task';
+import {
+  getTasksByWorkOrder,
+  patchTask,
+  saveTaskReading
+} from '../../../../slices/task';
 import { useDispatch } from '../../../../store';
 import { CustomSnackBarContext } from '../../../../contexts/CustomSnackBarContext';
 import Form from '../../components/form';
@@ -64,6 +68,16 @@ export default function Tasks({
       return task;
     });
     setTasks(newTasks);
+  }
+
+  async function handleSaveReading(value: number, id: number) {
+    const savedTask = await dispatch(saveTaskReading(workOrderId, id, value));
+    setTasks((current) =>
+      current.map((task) =>
+        task.id === id ? { ...task, value: savedTask.value } : task
+      )
+    );
+    showSnackBar(t('task_update_success'), 'success');
   }
 
   function handleNoteChange(value: string, id: number) {
@@ -175,6 +189,7 @@ export default function Tasks({
               disabled={disabled}
               task={task}
               handleChange={handleChange}
+              handleSaveReading={workOrderId ? handleSaveReading : undefined}
               handleNoteChange={handleNoteChange}
               handleSaveNotes={handleSaveNotes}
               toggleNotes={toggleNotes}

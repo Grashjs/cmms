@@ -16,7 +16,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -39,6 +41,10 @@ public class Task extends CompanyAudit {
     @Schema(description = "Value of the task (status, measurement, etc.)")
     private String value;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JsonIgnore
+    private Reading reading;
+
     @OneToMany(mappedBy = "task", fetch = FetchType.LAZY)
     private List<File> images = new ArrayList<>();
 
@@ -59,8 +65,21 @@ public class Task extends CompanyAudit {
         this.preventiveMaintenance = preventiveMaintenance;
     }
 
+    public String getValue() {
+        if (reading == null) return value;
+        BigDecimal readingValue = BigDecimal.valueOf(reading.getValue()).stripTrailingZeros();
+        String decimal = readingValue.toPlainString();
+        return decimal.length() <= 255 ? decimal : readingValue.toString();
+    }
+
+    public void setReading(Reading reading) {
+        this.reading = reading;
+        if (reading != null) value = getValue();
+    }
+
     @JsonIgnore
     public String getTranslatedValue(Locale locale, MessageSource messageSource) {
+        String value = getValue();
         List<String> taskOptions = Arrays.asList("OPEN", "ON_HOLD", "IN_PROGRESS", "COMPLETE", "PASS", "FLAG", "FAIL");
         if (taskOptions.contains(value)) {
             return messageSource.getMessage(value, null, locale);

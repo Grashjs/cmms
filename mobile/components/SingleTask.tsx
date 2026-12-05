@@ -2,6 +2,7 @@ import { Task, TaskOption, TaskType } from '../models/tasks';
 import { View } from './Themed';
 import {
   Button,
+  HelperText,
   IconButton,
   Text,
   TextInput,
@@ -15,11 +16,13 @@ import { SheetManager } from 'react-native-actions-sheet';
 import { PermissionEntity } from '../models/role';
 import { PlanFeature } from '../models/subscriptionPlan';
 import { Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { getErrorMessage } from '../utils/api';
 
 interface SingleTaskProps {
   task: Task;
   preview?: boolean;
   handleChange?: (value: string | number, id: number) => void;
+  handleSaveReading?: (value: number, id: number) => Promise<void>;
   handleSaveNotes?: (value: string, id: number) => Promise<void>;
   handleNoteChange?: (value: string, id: number) => void;
   handleSelectImages?: (id: number) => void;
@@ -31,6 +34,7 @@ interface SingleTaskProps {
 export default function SingleTask({
   task,
   handleChange,
+  handleSaveReading,
   handleNoteChange,
   handleSaveNotes,
   preview,
@@ -42,15 +46,37 @@ export default function SingleTask({
   const theme = useTheme();
   const { t }: { t: any } = useTranslation();
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
+  const [readingDraft, setReadingDraft] = useState<string>();
+  const [readingError, setReadingError] = useState('');
+  const [savingReading, setSavingReading] = useState(false);
   const { user, hasCreatePermission, hasFeature } = useAuth();
   const [inputValue, setInputValue] = useState<string>(task.value?.toString() || '');
+  const readingInput = readingDraft ?? task.value?.toString() ?? '';
+  const decimal = readingInput.trim().replace(',', '.');
+  const readingValue = Number(decimal);
+  const validReading =
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal) &&
+    Number.isFinite(readingValue);
+  const readingDisabled =
+    preview || (task.taskBase.user && task.taskBase.user.id !== user.id);
+
+  const saveReading = async () => {
+    setSavingReading(true);
+    setReadingError('');
+    try {
+      await handleSaveReading(readingValue, task.id);
+      setReadingDraft(undefined);
+    } catch (error) {
+      setReadingError(getErrorMessage(error, t('task_update_failure')));
+    } finally {
+      setSavingReading(false);
+    }
+  };
+
   const changeHandler = (newValue: string) => {
     if (!preview) {
       let formattedValue = newValue;
-      if (
-        task.taskBase.taskType === 'METER' ||
-        task.taskBase.taskType === 'NUMBER'
-      ) {
+      if (task.taskBase.taskType === 'NUMBER') {
         formattedValue = newValue?.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1') ?? '';
         setInputValue(formattedValue);
       } else setInputValue(formattedValue);
@@ -174,8 +200,36 @@ export default function SingleTask({
             />
           </View>
         </TouchableOpacity>
-      ) : task.taskBase.taskType === 'METER' ||
-        task.taskBase.taskType === 'NUMBER' ? (
+      ) : task.taskBase.taskType === 'METER' ? (
+        <View>
+          <TextInput
+            value={readingInput}
+            label={t('reading')}
+            mode="outlined"
+            keyboardType="decimal-pad"
+            disabled={readingDisabled || savingReading}
+            error={Boolean(readingError)}
+            onChangeText={(value) => {
+              setReadingDraft(value);
+              setReadingError('');
+            }}
+          />
+          {readingError ? (
+            <HelperText type="error">{readingError}</HelperText>
+          ) : null}
+          {!preview && (
+            <Button
+              mode="contained"
+              style={{ marginTop: 10 }}
+              loading={savingReading}
+              disabled={readingDisabled || savingReading || !validReading}
+              onPress={saveReading}
+            >
+              {t('save_reading')}
+            </Button>
+          )}
+        </View>
+      ) : task.taskBase.taskType === 'NUMBER' ? (
         <TextInput
           defaultValue={task.value?.toString()}
           onChangeText={changeHandler}

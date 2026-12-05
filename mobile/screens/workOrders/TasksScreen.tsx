@@ -1,5 +1,5 @@
 import { Task } from '../../models/tasks';
-import { getTasks, patchTask } from '../../slices/task';
+import { getTasks, patchTask, saveTaskReading } from '../../slices/task';
 import { useTranslation } from 'react-i18next';
 import { useContext, useEffect, useState } from 'react';
 import { useDispatch } from '../../store';
@@ -52,6 +52,16 @@ export default function TasksScreen({
       return task;
     });
     setTasks(newTasks);
+  }
+
+  async function handleSaveReading(value: number, id: number) {
+    const savedTask = await dispatch(saveTaskReading(workOrderId, id, value));
+    setTasks((current) =>
+      current.map((task) =>
+        task.id === id ? { ...task, value: savedTask.value } : task
+      )
+    );
+    showSnackBar(t('task_update_success'), 'success');
   }
 
   function handleNoteChange(value: string, id: number) {
@@ -144,6 +154,7 @@ export default function TasksScreen({
           key={task.id}
           task={task}
           handleChange={handleChange}
+          handleSaveReading={handleSaveReading}
           handleNoteChange={handleNoteChange}
           handleSaveNotes={handleSaveNotes}
           toggleNotes={toggleNotes}

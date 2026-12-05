@@ -442,6 +442,7 @@ const locale = {
   added_by: 'Toegevoegd door',
   enter_meter_value: 'Voer meterwaarde in',
   add_reading: 'Meting toevoegen',
+  save_reading: 'Meterstand opslaan',
   select_meter: 'Selecteer meter',
   confirm_delete_part_asset:
     'Weet u zeker dat u dit onderdeel van dit asset wilt verwijderen?',
