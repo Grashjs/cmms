@@ -4,6 +4,10 @@ import com.grash.dto.imports.*;
 import com.grash.model.*;
 import com.grash.model.enums.ImportEntity;
 import com.grash.model.enums.Language;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StreamUtils;
@@ -12,6 +16,9 @@ import lombok.RequiredArgsConstructor;
 import jakarta.transaction.Transactional;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Service
@@ -24,6 +31,7 @@ public class ImportService {
     private final MeterService meterService;
     private final WorkOrderService workOrderService;
     private final PreventiveMaintenanceService preventiveMaintenanceService;
+    private final CustomFieldImportService customFieldImportService;
 
     @Transactional
     public ImportResponse importWorkOrders(List<WorkOrderImportDTO> toImport, Company company) {
@@ -38,6 +46,8 @@ public class ImportService {
                     .forEach(wo -> existingWorkOrders.put(wo.getId(), wo));
         }
 
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.WORK_ORDER,
+                existingWorkOrders.keySet());
         List<WorkOrder> workOrdersToSave = new java.util.ArrayList<>();
         int created = 0;
         int updated = 0;
@@ -58,6 +68,8 @@ public class ImportService {
             }
 
             workOrderService.importWorkOrder(workOrder, dto, company);
+            customFieldImportService.merge(customFields.get(dto), workOrder.getCustomFieldValues(),
+                    value -> value.setWorkOrder(workOrder));
             workOrdersToSave.add(workOrder);
         }
 
@@ -94,6 +106,8 @@ public class ImportService {
                     .forEach(asset -> existingAssets.put(asset.getId(), asset));
         }
 
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.ASSET,
+                existingAssets.keySet());
         Map<String, Asset> assetsByName = new java.util.HashMap<>();
         List<Asset> assetsToSave = new java.util.ArrayList<>();
         int created = 0;
@@ -115,6 +129,7 @@ public class ImportService {
             }
 
             assetService.setAssetFieldsFromImportDto(asset, dto, company, assetsByName);
+            customFieldImportService.merge(customFields.get(dto), asset.getCustomFieldValues(), value -> value.setAsset(asset));
             assetsToSave.add(asset);
             assetsByName.put(asset.getName(), asset);
         }
@@ -142,6 +157,8 @@ public class ImportService {
                     .forEach(location -> existingLocations.put(location.getId(), location));
         }
 
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.LOCATION,
+                existingLocations.keySet());
         Map<String, Location> locationsByName = new java.util.HashMap<>();
         List<Location> locationsToSave = new java.util.ArrayList<>();
         int created = 0;
@@ -163,6 +180,8 @@ public class ImportService {
             }
 
             locationService.setLocationFieldsFromImportDto(location, dto, company, locationsByName);
+            customFieldImportService.merge(customFields.get(dto), location.getCustomFieldValues(),
+                    value -> value.setLocation(location));
             locationsToSave.add(location);
             locationsByName.put(location.getName(), location);
         }
@@ -190,6 +209,8 @@ public class ImportService {
                     .forEach(meter -> existingMeters.put(meter.getId(), meter));
         }
 
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.METER,
+                existingMeters.keySet());
         List<Meter> metersToSave = new java.util.ArrayList<>();
         int created = 0;
         int updated = 0;
@@ -210,6 +231,7 @@ public class ImportService {
             }
 
             meterService.importMeter(meter, dto, company);
+            customFieldImportService.merge(customFields.get(dto), meter.getCustomFieldValues(), value -> value.setMeter(meter));
             metersToSave.add(meter);
         }
 
@@ -246,6 +268,8 @@ public class ImportService {
                     .forEach(part -> existingParts.put(part.getId(), part));
         }
 
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.PART,
+                existingParts.keySet());
         List<Part> partsToSave = new java.util.ArrayList<>();
         int created = 0;
         int updated = 0;
@@ -266,6 +290,7 @@ public class ImportService {
             }
 
             partService.importPart(part, dto, company);
+            customFieldImportService.merge(customFields.get(dto), part.getCustomFieldValues(), value -> value.setPart(part));
             partsToSave.add(part);
         }
 
@@ -279,38 +304,62 @@ public class ImportService {
                 .build();
     }
 
+    @Transactional
     public ImportResponse importPreventiveMaintenances(List<PreventiveMaintenanceImportDTO> toImport, Company company) {
-        final int[] created = {0};
-        final int[] updated = {0};
-        toImport.forEach(pmImportDTO -> {
-            Long id = pmImportDTO.getId();
-            PreventiveMaintenance preventiveMaintenance = new PreventiveMaintenance();
-            if (id == null) {
-                created[0]++;
-            } else {
-                Optional<PreventiveMaintenance> optionalPM = preventiveMaintenanceService.findByIdAndCompany(id,
-                        company.getId());
-                if (optionalPM.isPresent()) {
-                    preventiveMaintenance = optionalPM.get();
-                    updated[0]++;
-                } else {
-                    created[0]++;
-                }
-            }
-            preventiveMaintenanceService.importPreventiveMaintenance(preventiveMaintenance, pmImportDTO, company);
-        });
+        List<Long> idsToCheck = toImport.stream().map(PreventiveMaintenanceImportDTO::getId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, PreventiveMaintenance> existing = new HashMap<>();
+        if (!idsToCheck.isEmpty()) {
+            preventiveMaintenanceService.findByIdsAndCompany(idsToCheck, company.getId())
+                    .forEach(pm -> existing.put(pm.getId(), pm));
+        }
+        var customFields = customFieldImportService.validate(toImport, company, ImportEntity.PREVENTIVE_MAINTENANCE,
+                existing.keySet());
+        int created = 0;
+        int updated = 0;
+        for (PreventiveMaintenanceImportDTO dto : toImport) {
+            PreventiveMaintenance current = existing.get(dto.getId());
+            PreventiveMaintenance pm = current == null ? new PreventiveMaintenance() : current;
+            if (current == null) created++;
+            else updated++;
+
+            preventiveMaintenanceService.populateImportFields(pm, dto, company);
+            customFieldImportService.merge(customFields.get(dto), pm.getCustomFieldValues(),
+                    value -> value.setPreventiveMaintenance(pm));
+            preventiveMaintenanceService.saveImported(pm);
+        }
         return ImportResponse.builder()
-                .created(created[0])
-                .updated(updated[0])
+                .created(created)
+                .updated(updated)
                 .build();
     }
 
-    public byte[] getTemplate(Language language, ImportEntity importEntity) throws IOException {
+    public byte[] getTemplate(Language language, ImportEntity importEntity, Company company) throws IOException {
         String path =
                 "import-templates/" + language.name().toLowerCase() + "/" + importEntity.name().toLowerCase() + ".csv";
         String fallbackPath = "import-templates/en/" + importEntity.name().toLowerCase() + ".csv";
 
-        return readFileWithFallback(path, fallbackPath);
+        byte[] template = readFileWithFallback(path, fallbackPath);
+        List<CustomField> fields = customFieldImportService.getDefinitions(company, importEntity).stream()
+                .sorted(Comparator.comparing(CustomField::getOrder).thenComparing(CustomField::getId)).toList();
+        if (fields.isEmpty()) return template;
+
+        StringWriter output = new StringWriter();
+        try (CSVParser parser = CSVParser.parse(new String(template, StandardCharsets.UTF_8), CSVFormat.DEFAULT);
+             CSVPrinter printer = new CSVPrinter(output, CSVFormat.DEFAULT)) {
+            boolean header = true;
+            int headerSize = 0;
+            for (CSVRecord record : parser) {
+                if (header) headerSize = record.size();
+                for (int i = 0; i < headerSize; i++) printer.print(i < record.size() ? record.get(i) : "");
+                for (CustomField field : fields) {
+                    printer.print(header ? "Custom field #" + field.getId() + ": " + field.getLabel() : "");
+                }
+                printer.println();
+                header = false;
+            }
+        }
+        return output.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private byte[] readFileWithFallback(String path, String fallbackPath) throws IOException {
@@ -320,7 +369,9 @@ public class ImportService {
             resource = new ClassPathResource(fallbackPath);
         }
 
-        return StreamUtils.copyToByteArray(resource.getInputStream());
+        try (InputStream input = resource.getInputStream()) {
+            return StreamUtils.copyToByteArray(input);
+        }
     }
 
 }

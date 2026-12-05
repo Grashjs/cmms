@@ -6,6 +6,8 @@ import com.grash.dto.CalendarEvent;
 import com.grash.dto.DateRange;
 import com.grash.dto.ReportConfig;
 import com.grash.dto.WorkOrderChangeStatusDTO;
+import com.grash.dto.cutomField.CustomFieldValuePostDTO;
+import com.grash.dto.imports.WorkOrderImportDTO;
 import com.grash.dto.license.LicenseEntitlement;
 import com.grash.dto.workOrder.WorkOrderPostDTO;
 import com.grash.dto.workOrder.WorkOrderSendReportDTO;
@@ -14,6 +16,7 @@ import com.grash.model.*;
 import com.grash.model.enums.*;
 import com.grash.model.enums.webhook.WebhookEvent;
 import com.grash.repository.*;
+import com.grash.service.ImportService;
 import com.grash.service.TeamService;
 import com.grash.service.WebhookDispatchService;
 import com.grash.service.WorkOrderService;
@@ -62,6 +65,8 @@ class WorkOrderIntegrationTest extends AbstractIntegrationTest {
     private EntityManager em;
     @Autowired
     private WorkOrderService workOrderService;
+    @Autowired
+    private ImportService importService;
     @Autowired
     private CurrencyRepository currencyRepository;
     @Autowired
@@ -159,6 +164,44 @@ class WorkOrderIntegrationTest extends AbstractIntegrationTest {
         user = userRepository.save(user);
 
         setCurrentUser(user);
+    }
+
+    @Test
+    void importPersistsAndUpdatesCustomFieldValues() {
+        CustomField field = new CustomField();
+        field.setCompanySettings(company.getCompanySettings());
+        field.setEntityType(CustomFieldEntityType.WORK_ORDER);
+        field.setFieldType(CustomFieldType.SHORT_TEXT);
+        field.setLabel("Reference");
+        em.persist(field);
+
+        CustomFieldValuePostDTO cell = new CustomFieldValuePostDTO();
+        cell.setId(field.getId());
+        cell.setValue("initial reference");
+        WorkOrderImportDTO row = WorkOrderImportDTO.builder().title("Imported work order")
+                .customFields(List.of(cell)).build();
+
+        assertEquals(1, importService.importWorkOrders(List.of(row), company).getCreated());
+        em.flush();
+        // A subsequent flush checks the collection against its persisted snapshot.
+        em.flush();
+        em.clear();
+
+        CustomFieldValue saved = em.createQuery("select v from CustomFieldValue v where v.customField.id = :fieldId",
+                CustomFieldValue.class).setParameter("fieldId", field.getId()).getSingleResult();
+        assertEquals("initial reference", saved.getValue());
+        row.setId(saved.getWorkOrder().getId());
+        cell.setValue("updated reference");
+
+        assertEquals(1, importService.importWorkOrders(List.of(row), em.find(Company.class, company.getId())).getUpdated());
+        em.flush();
+        em.clear();
+
+        WorkOrder reloaded = em.find(WorkOrder.class, row.getId());
+        assertEquals(1, reloaded.getCustomFieldValues().size());
+        CustomFieldValue updated = reloaded.getCustomFieldValues().get(0);
+        assertEquals(saved.getId(), updated.getId());
+        assertEquals("updated reference", updated.getValue());
     }
 
     @Nested

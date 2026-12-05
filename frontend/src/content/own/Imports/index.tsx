@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PermissionEntity } from 'src/models/owns/role';
 import DownloadTwoToneIcon from '@mui/icons-material/DownloadTwoTone';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -13,7 +14,6 @@ import {
   DialogContent,
   DialogTitle,
   Grid,
-  Link,
   MenuItem,
   Select,
   Stack,
@@ -26,10 +26,9 @@ import PermissionErrorMessage from '../components/PermissionErrorMessage';
 import { useContext, useEffect, useState } from 'react';
 import FileUpload from '../components/FileUpload';
 import { TitleContext } from 'src/contexts/TitleContext';
-import { read, utils } from 'xlsx';
+import { read, utils, WorkSheet } from 'xlsx';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import Spreadsheet, { CellBase, Matrix } from 'react-spreadsheet';
-import { arrayToAoA } from 'src/utils/overall';
+import Spreadsheet from 'react-spreadsheet';
 import { CustomSnackBarContext } from '../../../contexts/CustomSnackBarContext';
 import { getOwnHeadersConfig } from 'src/utils/states';
 import InfoTwoToneIcon from '@mui/icons-material/InfoTwoTone';
@@ -45,6 +44,12 @@ import api from '../../../utils/api';
 import i18n from 'i18next';
 import downloadFile from 'downloadjs';
 import useImport, { EntityType } from 'src/hooks/useImport';
+import { CustomField, CustomFieldType } from 'src/models/owns/customField';
+import {
+  customFieldEntity,
+  customFieldKey,
+  normalizeCustomField
+} from './customFields';
 
 interface OwnProps {}
 
@@ -54,6 +59,17 @@ export interface OwnHeader {
   required?: boolean;
   formatter?: (value: any) => any;
 }
+
+type TargetColumn =
+  | OwnHeader
+  | {
+      label: string;
+      keyName: ReturnType<typeof customFieldKey>;
+      field: CustomField;
+    };
+type SourceColumn = { letter: string; label: string };
+type SpreadsheetRow = Record<string, any> & { __rowNum__: number };
+type Mapping = Record<string, TargetColumn['keyName']>;
 
 const Import = ({}: OwnProps) => {
   const { hasViewPermission, hasFeature } = useAuth();
@@ -65,17 +81,32 @@ const Import = ({}: OwnProps) => {
   const [entity, setEntity] = useState<EntityType>(entityFromUrl as EntityType);
   const [openModal, setOpenModal] = useState<boolean>(false);
   const { setTitle } = useContext(TitleContext);
-  const [userHeaders, setUserHeaders] = useState<string[]>([]);
+  const [userHeaders, setUserHeaders] = useState<SourceColumn[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const { showSnackBar } = useContext(CustomSnackBarContext);
-  const [jsonData, setJsonData] = useState<{}[]>();
-  const headerKeysConfig = getOwnHeadersConfig(t);
-  const [matches, setMatches] = useState<
-    { ownHeader: OwnHeader; userHeader: string }[]
-  >([]);
-  const [spreadSheetsConfig, setSpreadSheetsConfig] = useState<{
-    [key: string]: Matrix<CellBase<any>>[];
-  }>({});
+  const [jsonData, setJsonData] = useState<SpreadsheetRow[]>([]);
+  const [sourceSheet, setSourceSheet] = useState<{
+    sheet: WorkSheet;
+    date1904: boolean;
+  }>();
+  const [fields, setFields] = useState<CustomField[]>([]);
+  const [loadingFields, setLoadingFields] = useState(false);
+  const [matches, setMatches] = useState<Mapping>({});
+  const [review, setReview] = useState<{
+    payload: ImportDTO[];
+    errors: string[];
+  }>();
+  const [importError, setImportError] = useState('');
+  const builtInColumns = getOwnHeadersConfig(t)[entity];
+  const customColumns = fields
+    .filter((field) => field.entityType === customFieldEntity[entity])
+    .sort((a, b) => a.order - b.order || a.id - b.id)
+    .map((field) => ({
+      label: `${field.label} (${t('custom_fields')} #${field.id})`,
+      keyName: customFieldKey(field.id),
+      field
+    }));
+  const targetColumns: TargetColumn[] = [...builtInColumns, ...customColumns];
   const steps = [t('upload'), t('match_columns'), t('review'), t('done')];
   const [activeStep, setActiveStep] = useState<number>(0);
   const options: { label: string; value: EntityType }[] = [
@@ -89,83 +120,179 @@ const Import = ({}: OwnProps) => {
   useEffect(() => {
     setTitle(t('import'));
   }, []);
-  const onStartProcess = () => {
-    setOpenModal(true);
+  const onStartProcess = async () => {
+    setLoadingFields(true);
+    try {
+      setFields(await api.get<CustomField[]>('custom-fields'));
+      setOpenModal(true);
+    } catch {
+      showSnackBar(t('import_error'), 'error');
+    } finally {
+      setLoadingFields(false);
+    }
   };
 
   const reset = () => {
     setActiveStep(0);
-    setMatches([]);
-    setJsonData(null);
-    setSpreadSheetsConfig({});
+    setMatches({});
+    setJsonData([]);
+    setSourceSheet(undefined);
     setUserHeaders([]);
     setLoading(false);
+    setReview(undefined);
+    setImportError('');
   };
-  useEffect(() => {
-    if (userHeaders.length) {
-      let result: { userHeader: string; keyName: string }[] = [];
-      headerKeysConfig[entity].forEach((ownHeader) => {
-        const closestMatchInUserHeaders = closestMatch(
-          ownHeader.label,
-          userHeaders
+
+  const autoMatch = (headers: SourceColumn[]): Mapping => {
+    const result: Mapping = {};
+    const used = new Set<TargetColumn['keyName']>();
+    const normalized = (label: string) => label.trim().toLowerCase();
+    const templateHeader = /^Custom field #(\d+):/i;
+    const assign = (source: SourceColumn, target?: TargetColumn) => {
+      if (target && !used.has(target.keyName)) {
+        result[source.letter] = target.keyName;
+        used.add(target.keyName);
+      }
+    };
+    headers.forEach((source) => {
+      const id = templateHeader.exec(source.label.trim())?.[1];
+      if (id)
+        assign(
+          source,
+          customColumns.find(({ field }) => field.id === Number(id))
         );
-        let closestUserHeader = closestMatchInUserHeaders;
-        if (Array.isArray(closestMatchInUserHeaders))
-          closestUserHeader = closestMatchInUserHeaders[0];
-        if (
-          closestUserHeader &&
-          distance(closestUserHeader as string, ownHeader.label) < 5 &&
-          result.every(({ userHeader }) => userHeader !== closestUserHeader)
-        ) {
-          result.push({
-            userHeader: userHeaders.find(
-              (userHeader) => userHeader === closestUserHeader
-            ),
-            keyName: ownHeader.keyName
-          });
+    });
+    const plainHeaders = headers.filter(
+      ({ label }) => !templateHeader.test(label.trim())
+    );
+    plainHeaders.forEach((source) => {
+      const label = normalized(source.label);
+      const standard = builtInColumns.filter(
+        (target) => normalized(target.label) === label
+      );
+      const candidates = standard.length
+        ? standard
+        : customColumns.filter(
+            ({ field }) => normalized(field.label) === label
+          );
+      if (candidates.length === 1) assign(source, candidates[0]);
+    });
+    // Keep fuzzy matching for built-in columns; never guess a custom-field match.
+    const fuzzyHeaders = plainHeaders.filter(
+      ({ label }) =>
+        !targetColumns.some(
+          (target) =>
+            normalized(
+              'field' in target ? target.field.label : target.label
+            ) === normalized(label)
+        )
+    );
+    builtInColumns.forEach((target) => {
+      if (used.has(target.keyName)) return;
+      const available = fuzzyHeaders.filter(({ letter }) => !result[letter]);
+      if (!available.length) return;
+      const closest = closestMatch(
+        target.label,
+        available.map(({ label }) => label)
+      );
+      const label = Array.isArray(closest) ? closest[0] : closest;
+      if (label && distance(label, target.label) < 5) {
+        assign(
+          available.find((source) => source.label === label),
+          target
+        );
+      }
+    });
+    return result;
+  };
+
+  const prepareReview = (
+    sources: Map<TargetColumn['keyName'], SourceColumn>
+  ) => {
+    const errors: string[] = [];
+    const payload = jsonData.map((row) => {
+      const spreadsheetRow = row.__rowNum__ + 1;
+      const result = { spreadsheetRow, customFields: [] } as ImportDTO;
+      builtInColumns.forEach(({ keyName, formatter }) => {
+        const raw = row[sources.get(keyName)?.letter];
+        result[keyName as string] = formatter ? formatter(raw) : raw;
+      });
+      customColumns.forEach(({ keyName, field }) => {
+        const source = sources.get(keyName);
+        const cell =
+          source && sourceSheet.sheet[`${source.letter}${spreadsheetRow}`];
+        const asText =
+          field.fieldType === CustomFieldType.SHORT_TEXT ||
+          field.fieldType === CustomFieldType.LONG_TEXT ||
+          field.fieldType === CustomFieldType.SINGLE_CHOICE;
+        const raw = asText && cell?.t === 'n' ? cell.w ?? cell.v : cell?.v;
+        const { value, invalid } = normalizeCustomField(
+          field,
+          raw,
+          sourceSheet.date1904
+        );
+        const column = source
+          ? `${source.letter} (${source.label})`
+          : field.label;
+        if (invalid || cell?.t === 'e') {
+          errors.push(
+            t('import_invalid_custom_field', {
+              defaultValue:
+                'Row {{row}}, column {{column}}: enter a valid {{type}} value.',
+              row: spreadsheetRow,
+              column,
+              type: t(field.fieldType.toLowerCase())
+            })
+          );
+        } else if (value !== undefined) {
+          result.customFields.push({ id: field.id, value });
+        } else if (field.required && !result.id) {
+          errors.push(
+            t('import_required_custom_field', {
+              defaultValue:
+                'Row {{row}}, column {{column}}: a value is required for new records.',
+              row: spreadsheetRow,
+              column
+            })
+          );
         }
       });
-      match(result);
-    }
-  }, [userHeaders]);
+      return result;
+    });
+    setReview({ payload, errors });
+    setImportError('');
+  };
 
   const handleNext = () => {
     if (activeStep === 1) {
-      if (!matches.length) {
+      const sources = new Map<TargetColumn['keyName'], SourceColumn>();
+      const duplicates = new Set<string>();
+      userHeaders.forEach((source) => {
+        const target = targetColumns.find(
+          ({ keyName }) => keyName === matches[source.letter]
+        );
+        if (!target) return;
+        if (sources.has(target.keyName)) duplicates.add(target.label);
+        sources.set(target.keyName, source);
+      });
+      if (!sources.size) {
         showSnackBar(t('match_at_least_column'), 'error');
         return;
       }
-      const config = headerKeysConfig[entity];
-      //check duplicates
-      let duplicates = [];
-      config.forEach(({ keyName, label }) => {
-        let count = 0;
-        matches.forEach((match) => {
-          if (match.ownHeader.keyName === keyName) {
-            count = count + 1;
-          }
-        });
-        if (count > 1) {
-          duplicates.push(label);
-        }
-      });
-      if (duplicates.length) {
+      if (duplicates.size) {
         showSnackBar(
-          t('there_are_duplicates', { duplicates: duplicates.join(', ') }),
+          t('there_are_duplicates', { duplicates: [...duplicates].join(', ') }),
           'error'
         );
         return;
       }
-      // check if required
-      for (const header of config) {
-        if (
-          header.required &&
-          !matches.find((match) => match.ownHeader.keyName === header.keyName)
-        ) {
+      for (const header of builtInColumns) {
+        if (header.required && !sources.has(header.keyName)) {
           showSnackBar(t('required_match', { field: header.label }), 'error');
           return;
         }
       }
+      prepareReview(sources);
     }
     setActiveStep((step) => step + 1);
   };
@@ -197,55 +324,33 @@ const Import = ({}: OwnProps) => {
       .then((res) => res.blob())
       .then((blob) => {
         downloadFile(blob, `${entity} import template.csv`);
-      });
+      })
+      .catch(() => showSnackBar(t('import_error'), 'error'));
   };
-  const getMatchLabel = (userHeader: string) => {
-    return matches.find(
-      (headerMatching) => headerMatching.userHeader === userHeader
-    )?.ownHeader?.label;
-  };
-  const getFormattedData = (): { value: any }[][] => {
-    let result = [];
-    const rowsToShow = 10;
-    const data = [...jsonData].slice(0, rowsToShow);
-    data.forEach((userElement) => {
-      const row = headerKeysConfig[entity].map((column) => {
-        const equivalent = matches.find(
-          (headerMatching) =>
-            headerMatching.ownHeader.keyName === column.keyName
-        );
+  const reviewColumns = targetColumns.filter(({ keyName }) =>
+    Object.values(matches).includes(keyName)
+  );
+  const getFormattedData = () =>
+    review.payload.slice(0, 10).map((row) => {
+      const valuesById = new Map(
+        row.customFields.map(({ id, value }) => [id, value])
+      );
+      return reviewColumns.map((column) => {
+        const value =
+          'field' in column
+            ? valuesById.get(column.field.id)
+            : row[column.keyName];
         return {
-          value: equivalent ? userElement[equivalent.userHeader] : null,
+          value: Array.isArray(value) ? value.join(', ') : value,
           readOnly: true
         };
       });
-      result.push(row);
-    });
-    return result;
-  };
-  const onImport = () => {
-    const data = [...jsonData];
-    const payload: ImportDTO[] = data.map((userElement) => {
-      let result = {} as ImportDTO;
-      headerKeysConfig[entity].forEach(({ keyName, formatter }) => {
-        let value =
-          userElement[
-            matches.find(
-              (headerMatching) => headerMatching.ownHeader.keyName === keyName
-            )?.userHeader
-          ];
-        if (formatter) {
-          value = formatter(value);
-        }
-        result = {
-          ...result,
-          [keyName]: value
-        };
-      });
-      return result;
     });
 
-    importEntityHook(entity, payload)
+  const onImport = () => {
+    if (!review || review.errors.length) return;
+    setImportError('');
+    importEntityHook(entity, review.payload)
       .then((response: ImportResponse) => {
         showSnackBar(
           t(getResponseMessage(entity), {
@@ -258,59 +363,47 @@ const Import = ({}: OwnProps) => {
         reset();
       })
       .catch((error: Error) => {
-        showSnackBar(
-          `${t('import_error')}${error ? `: ${error.message}` : ''}`,
-          'error'
+        setImportError(
+          `${t('import_error')}${error ? `: ${error.message}` : ''}`
         );
       });
   };
-  const match = (data: { userHeader: string; keyName: string }[]) => {
-    let result = [...matches];
-    data.forEach(({ userHeader, keyName }) => {
-      const newHeaderKey = headerKeysConfig[entity].find(
-        (headerKey) => headerKey.keyName === keyName
-      );
-      const inheadersMatching = matches.find(
-        (headerMatching) => headerMatching.userHeader === userHeader
-      );
-      if (inheadersMatching) {
-        inheadersMatching.ownHeader = newHeaderKey;
-      } else {
-        result.push({ ownHeader: newHeaderKey, userHeader });
-      }
-    });
-    setMatches(result);
-  };
-  const SingleHeader = ({ userHeader }: { userHeader: string }) => {
-    const onChange = (event) => {
-      match([{ userHeader, keyName: event.target.value }]);
-    };
-    const getPercent = () => {
-      const rows = spreadSheetsConfig[userHeader][0];
-      return (rows.filter((row) => row[0].value).length * 100) / rows.length;
-    };
+  const renderMapping = ({ letter, label }: SourceColumn) => {
+    const selected = matches[letter] ?? '';
+    const target = targetColumns.find(({ keyName }) => keyName === selected);
+    const matchLabel = target?.label;
+    const percent =
+      (jsonData.filter((row) => row[letter] != null && row[letter] !== '')
+        .length *
+        100) /
+      jsonData.length;
     return (
-      <Grid item xs={12}>
+      <Grid item xs={12} key={letter}>
         <Card sx={{ display: 'flex', flexDirection: 'row', p: 2 }}>
           <Grid container spacing={1}>
             <Grid item xs={6}>
               <Stack direction="row" spacing={1} alignItems="center">
                 <Box>
-                  <Typography variant={'h5'}>{userHeader}</Typography>
+                  <Typography variant={'h5'}>
+                    {letter}: {label}
+                  </Typography>
                 </Box>
                 <Select
-                  value={
-                    matches.find(
-                      (headerMatching) =>
-                        headerMatching.userHeader === userHeader
-                    )?.ownHeader.keyName ?? ''
+                  displayEmpty
+                  value={selected}
+                  onChange={(event) =>
+                    setMatches((current) => ({
+                      ...current,
+                      [letter]: event.target.value as TargetColumn['keyName']
+                    }))
                   }
-                  onChange={onChange}
                 >
-                  <MenuItem disabled value={''}>
-                    <em>{t('select')}</em>
+                  <MenuItem value={''}>
+                    <em>
+                      {t('import_skip_column', { defaultValue: 'Skip column' })}
+                    </em>
                   </MenuItem>
-                  {headerKeysConfig[entity].map((header, index) => (
+                  {targetColumns.map((header) => (
                     <MenuItem key={header.keyName} value={header.keyName}>
                       {header.label}
                     </MenuItem>
@@ -319,7 +412,9 @@ const Import = ({}: OwnProps) => {
               </Stack>
               <Box sx={{ mt: 1 }}>
                 <Spreadsheet
-                  data={spreadSheetsConfig[userHeader][0].slice(0, 4)}
+                  data={jsonData
+                    .slice(0, 4)
+                    .map((row) => [{ value: row[letter], readOnly: true }])}
                 />
               </Box>
             </Grid>
@@ -330,21 +425,30 @@ const Import = ({}: OwnProps) => {
                 justifyContent={'center'}
                 alignItems={'center'}
               >
-                {!getMatchLabel(userHeader) && (
-                  <WarningAmberIcon color="warning" />
-                )}
+                {!matchLabel && <WarningAmberIcon color="warning" />}
                 <Typography>
-                  {getMatchLabel(userHeader)
+                  {matchLabel
                     ? t(`matched_to_field`, {
-                        field: getMatchLabel(userHeader)
+                        field: matchLabel
                       })
                     : t('no_match_yet')}
                 </Typography>
+                {target && 'field' in target && (
+                  <Typography variant="body2" color="text.secondary">
+                    {t(target.field.fieldType.toLowerCase())}
+                    {target.field.fieldType === CustomFieldType.DATE &&
+                      ' (YYYY-MM-DD)'}
+                    {target.field.fieldType === CustomFieldType.DATE_TIME &&
+                      ' (YYYY-MM-DD HH:mm, UTC)'}
+                    {target.field.options?.length > 0 &&
+                      `: ${target.field.options.join(', ')}`}
+                  </Typography>
+                )}
                 <Stack direction="row" spacing={1}>
                   <InfoTwoToneIcon />
                   <Typography>
                     {t('percent_rows_have_value', {
-                      percent: getPercent().toFixed(0)
+                      percent: percent.toFixed(0)
                     })}
                   </Typography>
                 </Stack>
@@ -361,6 +465,7 @@ const Import = ({}: OwnProps) => {
       maxWidth="md"
       open={openModal}
       onClose={() => {
+        if (loadingImport || loading) return;
         setOpenModal(false);
         reset();
       }}
@@ -405,63 +510,85 @@ const Import = ({}: OwnProps) => {
                 title={t('upload')}
                 type={'spreadsheet'}
                 description={t('upload')}
-                onDrop={(files: any) => {
+                onDrop={async (files: File[]) => {
                   const file = files[0];
                   if (!file) return;
 
                   setLoading(true);
-                  const reader = new FileReader();
-
-                  reader.onload = (e: any) => {
-                    const data = new Uint8Array(e.target.result);
-
+                  try {
+                    const data = await file.arrayBuffer();
                     const workbook = read(data, { type: 'array' });
-
-                    const sheetName = workbook.SheetNames[0];
-                    const sheet = workbook.Sheets[sheetName];
-
-                    /* 3. Convert to JSON */
-                    const localJsonArray: any[][] = utils.sheet_to_json(sheet, {
-                      header: 1
-                    });
-                    const localJson = utils.sheet_to_json(sheet);
-
-                    if (localJsonArray.length > 1) {
-                      setJsonData(localJson);
-                      setUserHeaders(localJsonArray[0].filter(Boolean));
-
-                      const localObjectOfArrayOfArrays =
-                        arrayToAoA(localJsonArray);
-                      setSpreadSheetsConfig(localObjectOfArrayOfArrays);
-                      setLoading(false);
-                      handleNext();
-                    } else {
-                      setLoading(false);
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const [header, ...rows] =
+                      utils.sheet_to_json<SpreadsheetRow>(sheet, {
+                        header: 'A'
+                      });
+                    const headers = Object.entries(header ?? {})
+                      .filter(([, label]) => String(label).trim())
+                      .map(([letter, label]) => ({
+                        letter,
+                        label: String(label)
+                      }));
+                    if (!headers.length || !rows.length) {
                       showSnackBar(t('not_enough_rows'), 'error');
+                      return;
                     }
-                  };
 
-                  reader.readAsArrayBuffer(file);
+                    // Preserve literal CSV/TSV custom values such as 0012 and ISO dates.
+                    // The built-in columns still use SheetJS's existing type inference.
+                    const source = /\.(csv|tsv)$/i.test(file.name)
+                      ? read(data, { type: 'array', raw: true })
+                      : workbook;
+                    setSourceSheet({
+                      sheet: source.Sheets[source.SheetNames[0]],
+                      date1904: !!source.Workbook?.WBProps?.date1904
+                    });
+                    setJsonData(rows);
+                    setUserHeaders(headers);
+                    setMatches(autoMatch(headers));
+                    setActiveStep(1);
+                  } catch {
+                    showSnackBar(t('import_error'), 'error');
+                  } finally {
+                    setLoading(false);
+                  }
                 }}
               />
             )
           ) : activeStep === 1 ? (
             <Box>
               <Grid container spacing={1}>
-                {userHeaders.map((userHeader, index) => (
-                  <SingleHeader key={index} userHeader={userHeader} />
-                ))}
+                {userHeaders.map(renderMapping)}
               </Grid>
             </Box>
-          ) : activeStep === 2 ? (
-            <Box>
+          ) : activeStep === 2 && review ? (
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              {review.errors.length > 0 && (
+                <Alert severity="error">
+                  {t('import_custom_field_errors', {
+                    defaultValue:
+                      'Fix the custom-field errors before importing ({{count}}).',
+                    count: review.errors.length
+                  })}
+                  <Box
+                    component="ul"
+                    sx={{ my: 1, pl: 2, maxHeight: 200, overflow: 'auto' }}
+                  >
+                    {review.errors.map((error, index) => (
+                      <li key={index}>{error}</li>
+                    ))}
+                  </Box>
+                </Alert>
+              )}
+              {importError && <Alert severity="error">{importError}</Alert>}
               <Spreadsheet
                 data={getFormattedData()}
-                columnLabels={headerKeysConfig[entity].map(
-                  ({ label }) => label
-                )}
+                columnLabels={reviewColumns.map(({ label }) => label)}
+                rowLabels={review.payload
+                  .slice(0, 10)
+                  .map(({ spreadsheetRow }) => String(spreadsheetRow))}
               />
-            </Box>
+            </Stack>
           ) : null}
         </Box>
       </DialogContent>
@@ -469,6 +596,7 @@ const Import = ({}: OwnProps) => {
         {activeStep > 0 && (
           <Button
             variant="outlined"
+            disabled={loadingImport}
             onClick={() => setActiveStep((step) => step - 1)}
           >
             {t('go_back')}
@@ -483,7 +611,7 @@ const Import = ({}: OwnProps) => {
           <Button
             variant="contained"
             onClick={onImport}
-            disabled={loadingImport}
+            disabled={loadingImport || !!review?.errors.length}
             startIcon={loadingImport ? <CircularProgress size="1rem" /> : null}
           >
             {t('to_import')}
@@ -532,6 +660,7 @@ const Import = ({}: OwnProps) => {
                   >
                     <Select
                       value={entity}
+                      disabled={loadingFields}
                       onChange={(event) => {
                         setEntity(event.target.value as EntityType);
                         window.history.replaceState(
@@ -553,6 +682,10 @@ const Import = ({}: OwnProps) => {
                       variant="contained"
                       size="medium"
                       onClick={onStartProcess}
+                      disabled={loadingFields}
+                      startIcon={
+                        loadingFields ? <CircularProgress size="1rem" /> : null
+                      }
                     >
                       {t('start_import_process')}
                     </Button>

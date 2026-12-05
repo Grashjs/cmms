@@ -12,6 +12,7 @@ import mailToLink from 'mailto-link';
 import { useBrand } from '../hooks/useBrand';
 import { format } from 'date-fns';
 import { utcToZonedTime } from 'date-fns-tz';
+import { parseCalendarDate } from '../utils/dates';
 
 type CompanySettingsContext = {
   getFormattedDate: (dateString: string, hideTime?: boolean) => string;
@@ -56,7 +57,9 @@ export const CompanySettingsProvider: FC = ({ children }) => {
     if (!dateString) return '';
 
     const tz = generalPreferences.timeZone;
-    const date = utcToZonedTime(new Date(dateString), tz);
+    const date = hideTime
+      ? parseCalendarDate(dateString, tz)
+      : utcToZonedTime(new Date(dateString), tz);
 
     const timeStr = hideTime ? '' : format(date, ' HH:mm');
 

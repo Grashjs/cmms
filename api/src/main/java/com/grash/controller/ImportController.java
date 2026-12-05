@@ -86,7 +86,8 @@ public class ImportController {
     @GetMapping("/download-template")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public byte[] downloadTemplate(@Parameter(description = "Language for the import template") @RequestParam Language language,
-                                   @Parameter(description = "Entity type to import") @RequestParam ImportEntity importEntity) throws IOException {
-        return importService.getTemplate(language, importEntity);
+                                    @Parameter(description = "Entity type to import") @RequestParam ImportEntity importEntity,
+                                    @Parameter(hidden = true) @CurrentUser User user) throws IOException {
+        return importService.getTemplate(language, importEntity, user.getCompany());
     }
 }

@@ -412,8 +412,8 @@ public class PreventiveMaintenanceService {
         return preventiveMaintenanceRepository.findByIdInAndCompany_Id(ids, companyId);
     }
 
-    public void importPreventiveMaintenance(PreventiveMaintenance preventiveMaintenance,
-                                            PreventiveMaintenanceImportDTO pmImportDTO, Company company) {
+    public void populateImportFields(PreventiveMaintenance preventiveMaintenance,
+                                     PreventiveMaintenanceImportDTO pmImportDTO, Company company) {
         checkUsageBasedLimit(company);
         Helper.populateWorkOrderBaseFromImportDTO(preventiveMaintenance, pmImportDTO, company, locationService,
                 teamService, userService, assetService, workOrderCategoryService);
@@ -434,8 +434,10 @@ public class PreventiveMaintenanceService {
         preventiveMaintenance.setCustomId("PM" + String.format("%06d",
                 customSequenceService.getNextPreventiveMaintenanceSequence(company)));
         Sanitizer.sanitizePreventiveMaintenance(preventiveMaintenance);
+    }
 
-        PreventiveMaintenance savedPM = preventiveMaintenanceRepository.save(preventiveMaintenance);
+    public void saveImported(PreventiveMaintenance preventiveMaintenance) {
+        PreventiveMaintenance savedPM = preventiveMaintenanceRepository.saveAndFlush(preventiveMaintenance);
         scheduleService.reScheduleWorkOrder(savedPM.getSchedule());
     }
 
