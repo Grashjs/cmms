@@ -28,6 +28,8 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 public class ImportService {
 
+    private static final byte[] UTF_8_BOM = "\uFEFF".getBytes(StandardCharsets.UTF_8);
+
     private final AssetService assetService;
     private final LocationService locationService;
     private final PartService partService;
@@ -376,12 +378,23 @@ public class ImportService {
         String fallbackPath = "import-templates/en/" + importEntity.name().toLowerCase() + ".csv";
 
         byte[] template = readFileWithFallback(path, fallbackPath);
+        int bomLength = template.length >= UTF_8_BOM.length
+                && Arrays.equals(template, 0, UTF_8_BOM.length, UTF_8_BOM, 0, UTF_8_BOM.length)
+                ? UTF_8_BOM.length : 0;
         List<CustomField> fields = customFieldImportService.getDefinitions(company, importEntity).stream()
                 .sorted(Comparator.comparing(CustomField::getOrder).thenComparing(CustomField::getId)).toList();
-        if (fields.isEmpty()) return template;
+        if (fields.isEmpty()) {
+            if (bomLength != 0) return template;
+            byte[] withBom = Arrays.copyOf(UTF_8_BOM, UTF_8_BOM.length + template.length);
+            System.arraycopy(template, 0, withBom, UTF_8_BOM.length, template.length);
+            return withBom;
+        }
 
         StringWriter output = new StringWriter();
-        try (CSVParser parser = CSVParser.parse(new String(template, StandardCharsets.UTF_8), CSVFormat.DEFAULT);
+        // Write the BOM outside the CSV records so it isn't part of the first header.
+        output.write('\uFEFF');
+        String csv = new String(template, bomLength, template.length - bomLength, StandardCharsets.UTF_8);
+        try (CSVParser parser = CSVParser.parse(csv, CSVFormat.DEFAULT);
              CSVPrinter printer = new CSVPrinter(output, CSVFormat.DEFAULT)) {
             boolean header = true;
             int headerSize = 0;

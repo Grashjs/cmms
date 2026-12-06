@@ -52,6 +52,19 @@ import {
 } from './customFields';
 import { invalidColumnType, parseImportTextColumn } from './columnTypes';
 
+/**
+ * Decodes CSV bytes explicitly so accents and ñ are not garbled.
+ * Tries UTF-8 first (TextDecoder strips the BOM if present) and falls
+ * back to Windows-1252 for files saved by Excel as plain "CSV".
+ */
+const decodeCsv = (data: Uint8Array): string => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    return new TextDecoder('windows-1252').decode(data);
+  }
+};
+
 interface OwnProps {}
 
 export interface OwnHeader {
@@ -555,7 +568,13 @@ const Import = ({}: OwnProps) => {
     setLoading(true);
     try {
       const data = await file.arrayBuffer();
-      const workbook = read(data, { type: 'array' });
+      const csv = /\.csv$/i.test(file.name)
+        ? decodeCsv(new Uint8Array(data))
+        : null;
+      const workbook =
+        csv === null
+          ? read(data, { type: 'array' })
+          : read(csv, { type: 'string' });
       const sheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       const delimited = /\.(csv|tsv)$/i.test(file.name);
@@ -578,9 +597,12 @@ const Import = ({}: OwnProps) => {
       }
 
       // Keep CSV/TSV custom values such as 0012 and ISO dates as written.
-      const source = delimited
-        ? read(data, { type: 'array', raw: true })
-        : workbook;
+      const source =
+        csv !== null
+          ? read(csv, { type: 'string', raw: true })
+          : delimited
+          ? read(data, { type: 'array', raw: true })
+          : workbook;
       setSourceSheet({
         sheet: source.Sheets[source.SheetNames[0]],
         date1904: !!source.Workbook?.WBProps?.date1904,

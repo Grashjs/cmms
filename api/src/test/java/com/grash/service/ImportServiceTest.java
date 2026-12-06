@@ -158,9 +158,13 @@ class ImportServiceTest {
     void templateEscapesCustomFieldLabelsAndKeepsExampleRowsAligned() throws IOException {
         when(fields.findByCompanySettingsAndEntityType(settings, CustomFieldEntityType.ASSET))
                 .thenReturn(List.of(field(2L, "Model, \"type\"", CustomFieldType.SHORT_TEXT, false)));
-        byte[] template = service.getTemplate(Language.EN, ImportEntity.ASSET, company);
-        try (CSVParser parser = CSVParser.parse(new String(template, StandardCharsets.UTF_8), CSVFormat.DEFAULT)) {
+        byte[] template = service.getTemplate(Language.FR, ImportEntity.ASSET, company);
+        String csv = new String(template, StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("\uFEFF"));
+        try (CSVParser parser = CSVParser.parse(csv.substring(1), CSVFormat.DEFAULT)) {
             var records = parser.getRecords();
+            assertEquals("ID", records.get(0).get(0));
+            assertEquals("Archivé", records.get(0).get(4));
             int column = records.get(0).size() - 1;
             assertEquals("Custom field #2: Model, \"type\"", records.get(0).get(column));
             assertTrue(records.size() > 1);
