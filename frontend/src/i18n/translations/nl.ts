@@ -695,6 +695,8 @@ const locale = {
   meter: 'Meter',
   //upload
   drag_one_file: 'Sleep hier een uniek bestand naartoe',
+  choose_image: 'Kies een afbeelding',
+  take_photo: 'Maak een foto',
   drag_many_files: 'Sleep hier bestanden naartoe',
   drop_to_start: 'Laat de bestanden los om te beginnen met uploaden',
   invalid_files_type: 'U kunt deze bestandstypen niet uploaden',

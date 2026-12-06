@@ -615,6 +615,8 @@ const locale = {
   meter: 'Mérő',
   //upload
   drag_one_file: 'Húzz egy egyedi fájlt ide',
+  choose_image: 'Kép kiválasztása',
+  take_photo: 'Fénykép készítése',
   drag_many_files: 'Húzd & ejtsd a fájlokat ide',
   drop_to_start: 'Ejtsd le a fájlokat a feltöltés megkezdéséhez',
   invalid_files_type: 'Ezeket a fájltípusokat nem töltheted fel',

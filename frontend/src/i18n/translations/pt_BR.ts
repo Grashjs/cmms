@@ -714,6 +714,8 @@ const ptBRJSON = {
   meter: 'Medidor',
   //upload
   drag_one_file: 'Arraste um único arquivo aqui',
+  choose_image: 'Escolher uma imagem',
+  take_photo: 'Tirar uma foto',
   drag_many_files: 'Arraste e solte arquivos aqui',
   drop_to_start: 'Solte os arquivos para começar o upload',
   invalid_files_type: 'Você não pode fazer upload desses tipos de arquivo',

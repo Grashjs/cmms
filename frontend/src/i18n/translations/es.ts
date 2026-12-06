@@ -704,6 +704,8 @@ const esJSON = {
   'noRows.meter.action': "Presione el botón '+' para crear un medidor",
   meter: 'Medidor',
   drag_one_file: 'Arrastre un único archivo aquí',
+  choose_image: 'Elegir una imagen',
+  take_photo: 'Tomar una foto',
   drag_many_files: 'Arrastre y suelte archivos aquí',
   drop_to_start: 'Suelte los archivos para comenzar la carga',
   invalid_files_type: 'No puede subir estos tipos de archivo.',
