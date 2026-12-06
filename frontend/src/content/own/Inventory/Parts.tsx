@@ -71,7 +71,7 @@ import useTableState from '../../../hooks/useTableState';
 import { CategoryMiniDTO } from '../../../models/owns/category';
 import { getErrorMessage } from '../../../utils/api';
 import { getPartUrl } from '../../../utils/urlPaths';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape, getCustomFieldsIFields } from '../type';
 
@@ -108,7 +108,9 @@ const Parts = ({ setAction }: PropsType) => {
     CompanySettingsContext
   );
   const { parts, loadingGet, singlePart } = useSelector((state) => state.parts);
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<Part>(
+    CustomFieldEntityType.PART
+  );
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
     filterFields: [],
@@ -259,12 +261,6 @@ const Parts = ({ setAction }: PropsType) => {
       dispatch(clearSinglePart());
     };
   }, [singlePart, parts]);
-
-  useEffect(() => {
-    if ((openAddModal || openUpdateModal) && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal, openUpdateModal]);
 
   const handleTabsChange = (_event: ChangeEvent<{}>, value: string): void => {
     setCurrentTab(value);
@@ -765,7 +761,7 @@ const Parts = ({ setAction }: PropsType) => {
       </Stack>
       {currentTab === 'list' && (
         <CustomDatagrid2
-          columns={columns}
+          columns={[...columns, ...customFieldColumns]}
           data={parts.content}
           loading={loadingGet}
           pagination={pagination}

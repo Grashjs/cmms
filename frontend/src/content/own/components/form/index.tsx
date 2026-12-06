@@ -17,6 +17,7 @@ import CheckBoxForm from './CheckBoxForm';
 import Field from './Field';
 import FileUpload from '../FileUpload';
 import DateTimePicker from '@mui/lab/DateTimePicker';
+import DatePicker from '@mui/lab/DatePicker';
 import CustomSwitch from './CustomSwitch';
 import SelectMapCoordinates from './SelectMapCoordinates';
 import SelectPartQuantities from './SelectPartQuantities';
@@ -24,6 +25,8 @@ import useAuth from '../../../../hooks/useAuth';
 import { CustomSelect } from './CustomSelect2';
 import SignaturePad from './SignaturePad';
 import DateRangePicker from './DateRangePicker';
+import { format, isValid } from 'date-fns';
+import { parseCalendarDate } from '../../../../utils/dates';
 
 interface PropsType {
   fields: Array<IField>;
@@ -105,6 +108,23 @@ export default (props: PropsType) => {
     <>
       <Formik<IHash<any>>
         validationSchema={props.validation || validationSchema}
+        validate={(values) => {
+          const errors: IHash<string> = {};
+          props.fields.forEach(({ name, type, withTime }) => {
+            const value = values[name];
+            if (
+              type === 'date' &&
+              withTime === false &&
+              value instanceof Date &&
+              !isValid(value)
+            ) {
+              errors[name] = t('invalid_date', {
+                defaultValue: 'Enter a valid date'
+              });
+            }
+          });
+          return errors;
+        }}
         validateOnChange={false}
         validateOnBlur={false}
         initialValues={props.values || {}}
@@ -124,6 +144,9 @@ export default (props: PropsType) => {
         {(formik) => (
           <Grid container spacing={2}>
             {filterRelatedFields(props.fields, formik).map((field, index) => {
+              const value = formik.values[field.name];
+              const dateOnly = field.withTime === false;
+              const Picker = dateOnly ? DatePicker : DateTimePicker;
               return (
                 <Grid
                   item
@@ -185,17 +208,32 @@ export default (props: PropsType) => {
                       <Box pb={1}>
                         <b>{field.label}:</b>
                       </Box>
-                      <DateTimePicker
-                        value={formik.values[field.name] ?? null}
-                        onChange={(newValue) => {
-                          handleChange(formik, field.name, newValue);
-                        }}
-                        inputFormat={
-                          generalPreferences.dateFormat === 'MMDDYY'
-                            ? 'MM/dd/yyyy HH:mm'
-                            : 'dd/MM/yyyy HH:mm'
+                      <Picker
+                        value={
+                          dateOnly && typeof value === 'string'
+                            ? value
+                              ? parseCalendarDate(
+                                  value,
+                                  generalPreferences.timeZone
+                                )
+                              : null
+                            : value ?? null
                         }
-                        ampm={false}
+                        onChange={(newValue) => {
+                          handleChange(
+                            formik,
+                            field.name,
+                            dateOnly && isValid(newValue)
+                              ? format(newValue, 'yyyy-MM-dd')
+                              : newValue
+                          );
+                        }}
+                        inputFormat={`${
+                          generalPreferences.dateFormat === 'MMDDYY'
+                            ? 'MM/dd/yyyy'
+                            : 'dd/MM/yyyy'
+                        }${dateOnly ? '' : ' HH:mm'}`}
+                        {...(!dateOnly && { ampm: false })}
                         renderInput={(params) => (
                           <TextField
                             {...params}

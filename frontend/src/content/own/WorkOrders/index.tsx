@@ -80,7 +80,11 @@ import { getSingleLocation } from '../../../slices/location';
 import { getSingleAsset } from '../../../slices/asset';
 import { dayDiff } from '../../../utils/dates';
 import { FilterField, SearchCriteria } from '../../../models/owns/page';
-import { loadFilterFields, saveFilterFields } from '../../../utils/filter';
+import {
+  loadFilterFields,
+  normalizeFields,
+  saveFilterFields
+} from '../../../utils/filter';
 import WorkOrderCalendar from './Calendar';
 import WorkloadView from './WorkloadView';
 import MoreVertTwoToneIcon from '@mui/icons-material/MoreVertTwoTone';
@@ -100,7 +104,7 @@ import SplitButton from '../components/SplitButton';
 import useTableState from '../../../hooks/useTableState';
 import { assetStatuses } from '../../../models/owns/asset';
 import { ExportEntityType, useExport } from '../../../hooks/useExport';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { randomInt } from '../../../utils/generators';
 import type { Paths } from 'type-fest';
@@ -122,11 +126,6 @@ const fieldMapping: Record<string, string> = {
   createdAt: 'createdAt',
   dueDate: 'dueDate'
 };
-const normalizeFields = (fields: FilterField[]) =>
-  [...fields]
-    .sort((a, b) => a.field.localeCompare(b.field))
-    .map((f) => ({ ...f, values: f.values ? [...f.values].sort() : f.values }));
-
 const FILTERS_STORAGE_KEY = 'workOrder_filters';
 const DEFAULT_FILTER_FIELDS: FilterField[] = [
   { field: 'archived', operation: 'eq', value: false },
@@ -299,7 +298,9 @@ function WorkOrders() {
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
   const openMenu = Boolean(anchorEl);
   const navigate = useNavigate();
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<WorkOrder>(
+    CustomFieldEntityType.WORK_ORDER
+  );
   const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     setAnchorEl(event.currentTarget);
   };
@@ -495,12 +496,6 @@ function WorkOrders() {
   useEffect(() => {
     dispatch(getWorkOrders(criteria));
   }, [criteria]);
-
-  useEffect(() => {
-    if ((openAddModal || openUpdateModal) && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal, openUpdateModal]);
 
   const columnHelper = createColumnHelper<WorkOrder>();
 
@@ -1140,7 +1135,7 @@ function WorkOrders() {
           <Box sx={{ width: '95%' }}>
             {currentTab === 'list' ? (
               <CustomDatagrid2
-                columns={columns}
+                columns={[...columns, ...customFieldColumns]}
                 data={workOrders.content}
                 loading={loadingGet}
                 pagination={pagination}
