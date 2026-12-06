@@ -55,6 +55,7 @@ export interface IField {
     | 'part-categories'
     | 'asset-categories';
   name: string;
+  withTime?: boolean;
   placeholder?: string;
   fileType?: 'file' | 'image';
   helperText?: string;
@@ -106,9 +107,11 @@ const getCustomFieldIField = (customField: CustomField): IField => {
       break;
     case 'DATE':
       iField.type = 'date';
+      iField.withTime = false;
       break;
     case 'DATE_TIME':
       iField.type = 'date';
+      iField.withTime = true;
       break;
     case 'LINK':
       iField.type = 'text';
@@ -169,14 +172,14 @@ export const getCustomFieldsIFields = (
 
 export const getCustomFieldValuesForDetails = (
   customFieldValues: CustomFieldValue[],
-  getFormattedDate: (date: string) => string
+  getFormattedDate: (date: string, hideTime?: boolean) => string
 ): { label: string; value: string; isLink?: boolean }[] =>
   [...(customFieldValues ?? [])]
     .sort((a, b) => a.customField.order - b.customField.order)
     .map(({ customField, value }) => ({
       label: customField.label,
       value: customField.fieldType.includes('DATE')
-        ? getFormattedDate(value)
+        ? getFormattedDate(value, customField.fieldType === 'DATE')
         : value,
       isLink: customField.fieldType === 'LINK'
     }));
