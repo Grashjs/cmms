@@ -587,6 +587,11 @@ export default function Form(props: OwnProps) {
                       <CustomDateTimePicker
                         label={field.label}
                         mode={dateOnly ? 'date' : 'datetime'}
+                        error={
+                          !!field.error ||
+                          (!!formik.errors[field.name] &&
+                            formik.submitCount > 0)
+                        }
                         onChange={(date) =>
                           handleChange(
                             formik,
