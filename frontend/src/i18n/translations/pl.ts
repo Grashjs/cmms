@@ -842,6 +842,7 @@ const plJSON = {
 
   //settings
   general_settings: 'Ustawienia ogólne',
+  logout_all_devices: 'Wyloguj się ze wszystkich urządzeń',
   request_form_configuration: 'Konfiguracja formularza zgłoszeń',
   roles: 'Role',
   checklists: 'Listy kontrolne',

@@ -785,6 +785,7 @@ const locale = {
   no_category_message: 'يبدو أنه ليس لديك أي فئات {{categoryName}} حتى الآن.',
   acquisition_cost: 'تكلفة الاستحواذ',
   general_settings: 'الإعدادات العامة',
+  logout_all_devices: 'تسجيل الخروج من جميع الأجهزة',
   request_form_configuration: 'تكوين نموذج الطلب',
   roles: 'الأدوار',
   checklists: 'قوائم المراجعة',

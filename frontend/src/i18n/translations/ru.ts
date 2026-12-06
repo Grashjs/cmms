@@ -849,6 +849,7 @@ const ruJSON = {
 
   // --- Settings ---
   general_settings: 'Общие настройки',
+  logout_all_devices: 'Выйти на всех устройствах',
   request_form_configuration: 'Конфигурация формы заявки',
   roles: 'Роли',
   checklists: 'Чек-листы',

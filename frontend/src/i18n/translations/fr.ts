@@ -960,6 +960,7 @@ const frJSON = {
   acquisition_cost: "Coût d'acquisition",
   //settings
   general_settings: 'Paramètres généraux',
+  logout_all_devices: 'Se déconnecter de tous les appareils',
   request_form_configuration: 'Configuration du formulaire de demande',
   roles: 'Rôles',
   checklists: 'Checklists',

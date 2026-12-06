@@ -844,6 +844,7 @@ const locale = {
     'Sembra che non ci siano ancora categorie {{categoryName}}.',
   acquisition_cost: 'Costo di acquisizione',
   general_settings: 'Impostazioni generali',
+  logout_all_devices: 'Esci da tutti i dispositivi',
   request_form_configuration: 'Configurazione del modulo di richiesta',
   roles: 'Ruoli',
   checklists: 'Liste di controllo',

@@ -808,6 +808,7 @@ const locale = {
     "Looks like you don't have any {{categoryName}} Categories yet.",
   acquisition_cost: 'Acquisition Cost',
   general_settings: 'General Settings',
+  logout_all_devices: 'Log out of all devices',
   request_form_configuration: 'Request form configuration',
   roles: 'Roles',
   checklists: 'Checklists',

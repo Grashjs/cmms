@@ -799,6 +799,7 @@ const trJSON = {
     'Görünüşe göre sende henüz hiç {{categoryName}} kategorisi yok.',
   acquisition_cost: 'Elde etme maliyeti',
   general_settings: 'Genel Ayarlar',
+  logout_all_devices: 'Tüm cihazlarda oturumu kapat',
   request_form_configuration: 'Talep formu yapılandırması',
   roles: 'Roller',
   checklists: 'Kontrol listeleri',

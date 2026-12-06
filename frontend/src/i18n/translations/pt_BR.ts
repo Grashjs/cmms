@@ -863,6 +863,7 @@ const ptBRJSON = {
   acquisition_cost: 'Custo de Aquisição',
   //settings
   general_settings: 'Configurações Gerais',
+  logout_all_devices: 'Sair de todos os dispositivos',
   request_form_configuration: 'Configuração do formulário de solicitação',
   roles: 'Funções',
   checklists: 'Listas de Verificação',

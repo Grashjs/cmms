@@ -848,6 +848,7 @@ const esJSON = {
     'Parece que no tiene ninguna categoría {{categoryName}} aún.',
   acquisition_cost: 'Costo de adquisición',
   general_settings: 'Configuraciones generales',
+  logout_all_devices: 'Cerrar sesión en todos los dispositivos',
   request_form_configuration: 'Ajustes del formulario de solicitud',
   roles: 'Roles',
   checklists: 'Checklists',

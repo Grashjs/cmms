@@ -676,6 +676,7 @@ const locale = {
   acquisition_cost: '采购成本',
   //settings
   general_settings: '常规设置',
+  logout_all_devices: '退出所有设备上的登录',
   language: '语言',
   date_format: '日期格式',
   time_zone: '时区',

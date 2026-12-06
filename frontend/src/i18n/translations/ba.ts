@@ -822,6 +822,7 @@ const locale = {
     'Izgleda da još nemate nijednu kategoriju {{categoryName}}.',
   acquisition_cost: 'Trošak nabavke',
   general_settings: 'Opće postavke',
+  logout_all_devices: 'Odjavi se sa svih uređaja',
   request_form_configuration: 'Konfiguracija obrasca zahtjeva',
   roles: 'Uloge',
   checklists: 'Kontrolne liste',
