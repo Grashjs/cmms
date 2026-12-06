@@ -5,16 +5,19 @@ import { IconButton, Text, useTheme } from 'react-native-paper';
 import { TouchableOpacity, View as RNView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { CompanySettingsContext } from '../contexts/CompanySettingsContext';
+import moment from 'moment-timezone';
 
 export default function CustomDateTimePicker({
   onChange,
   value,
   label,
+  mode = 'datetime',
   error = false
 }: {
   onChange: (date: Date) => void;
   value: Date;
   label: string;
+  mode?: 'date' | 'datetime';
   error?: boolean;
 }) {
   const theme = useTheme();
@@ -52,7 +55,14 @@ export default function CustomDateTimePicker({
                 : theme.colors.onSurfaceVariant
             }}
           >
-            {value ? getFormattedDate(value) : t('select_date')}
+            {!value
+              ? t('select_date')
+              : mode === 'date'
+              ? getFormattedDate(
+                  moment(value).format(moment.HTML5_FMT.DATE),
+                  true
+                )
+              : getFormattedDate(value)}
           </Text>
           <IconButton
             icon={value ? 'calendar-edit' : 'calendar-plus'}
@@ -64,7 +74,7 @@ export default function CustomDateTimePicker({
       </TouchableOpacity>
       <DateTimePickerModal
         isVisible={isDatePickerVisible}
-        mode="datetime"
+        mode={mode}
         onConfirm={(newValue) => {
           onChange(newValue);
           hideDatePicker();

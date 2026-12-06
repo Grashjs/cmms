@@ -139,7 +139,7 @@ function CustomDatagrid2<TData extends RowData>({
   columnSizing = {},
   onColumnSizingChange = () => {},
   columnVisibility = {},
-  onColumnVisibilityChange = () => {},
+  onColumnVisibilityChange,
   columnFilters,
   onColumnFiltersChange,
   enableRowSelection,
@@ -891,6 +891,10 @@ function CustomDatagrid2<TData extends RowData>({
                   checked={column.getIsVisible()}
                   onChange={() => handleToggleColumnVisibility(column.id)}
                   onClick={(e) => e.stopPropagation()}
+                  inputProps={{
+                    'aria-label':
+                      typeof headerLabel === 'string' ? headerLabel : column.id
+                  }}
                 />
                 <Typography
                   sx={{
@@ -907,32 +911,54 @@ function CustomDatagrid2<TData extends RowData>({
         </Box>
       </Menu>
 
-      {!hidePagination && (
-        <TablePagination
-          component="div"
-          count={totalRows}
-          page={pagination.pageIndex}
-          onPageChange={(_, newPage) =>
-            onPaginationChange({ ...pagination, pageIndex: newPage })
-          }
-          rowsPerPage={pagination.pageSize}
-          onRowsPerPageChange={(event) =>
-            onPaginationChange({
-              ...pagination,
-              pageIndex: 0,
-              pageSize: Number(event.target.value)
-            })
-          }
-          rowsPerPageOptions={pageSizeOptions}
-          // labelRowsPerPage={t('rows_per_page')}
-          ActionsComponent={TablePaginationActions}
+      {(!hidePagination || onColumnVisibilityChange) && (
+        <Stack
+          direction="row"
+          alignItems="center"
           sx={{
-            borderTop: `1px solid ${theme.palette.divider}`,
-            '& .MuiTablePagination-toolbar': {
-              minHeight: '52px'
-            }
+            borderTop: `1px solid ${theme.palette.divider}`
           }}
-        />
+        >
+          {onColumnVisibilityChange && (
+            <IconButton
+              aria-label={t('show_columns')}
+              title={t('show_columns')}
+              aria-haspopup="menu"
+              aria-expanded={openColumnsMenu}
+              onClick={(event) => setColumnsMenuAnchor(event.currentTarget)}
+              sx={{ ml: 1 }}
+            >
+              <ViewColumnIcon />
+            </IconButton>
+          )}
+          {!hidePagination && (
+            <TablePagination
+              component="div"
+              count={totalRows}
+              page={pagination.pageIndex}
+              onPageChange={(_, newPage) =>
+                onPaginationChange({ ...pagination, pageIndex: newPage })
+              }
+              rowsPerPage={pagination.pageSize}
+              onRowsPerPageChange={(event) =>
+                onPaginationChange({
+                  ...pagination,
+                  pageIndex: 0,
+                  pageSize: Number(event.target.value)
+                })
+              }
+              rowsPerPageOptions={pageSizeOptions}
+              ActionsComponent={TablePaginationActions}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                '& .MuiTablePagination-toolbar': {
+                  minHeight: '52px'
+                }
+              }}
+            />
+          )}
+        </Stack>
       )}
     </Paper>
   );
