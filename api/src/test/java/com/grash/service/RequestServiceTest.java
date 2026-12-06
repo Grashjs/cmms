@@ -7,6 +7,7 @@ import com.grash.dto.RequestPatchDTO;
 import com.grash.dto.RequestPostDTO;
 import com.grash.dto.RequestShowDTO;
 import com.grash.dto.license.LicenseEntitlement;
+import com.grash.dto.workOrder.WorkOrderPostDTO;
 import com.grash.exception.CustomException;
 import com.grash.factory.MailServiceFactory;
 import com.grash.mapper.RequestMapper;
@@ -79,6 +80,8 @@ class RequestServiceTest {
     private RequestPortalService requestPortalService;
     @Mock
     private TenantAspect tenantAspect;
+    @Mock
+    private LocationFilterService locationFilterService;
     @Mock
     private WorkflowService workflowService;
 
@@ -577,12 +580,46 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(new WorkOrder());
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.approve(1L, new RequestApproveDTO(), user));
 
             assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
+        }
+
+        @Test
+        void approveFromWorkflow_doesNotReTriggerWorkflows() {
+            Request saved = buildRequest(1L);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+            when(workOrderService.getWorkOrderFromWorkOrderBase(saved)).thenReturn(new WorkOrderPostDTO());
+            WorkOrder created = new WorkOrder();
+            created.setId(42L);
+            when(workOrderService.create(any(), eq(company))).thenReturn(created);
+            when(userService.findByCompany(1L)).thenReturn(Collections.emptyList());
+            when(userService.findById(1L)).thenReturn(Optional.of(user));
+            when(messageSource.getMessage(anyString(), any(), any())).thenReturn("title");
+            when(mailServiceFactory.getMailService()).thenReturn(mailService);
+
+            WorkOrder result = requestService.approveFromWorkflow(1L, new RequestApproveDTO(), user);
+
+            assertEquals(created, result);
+            verify(workflowService, never()).findByMainConditionAndCompany(any(), any());
+        }
+
+        @Test
+        void approveFromWorkflow_alreadyApproved_returnsExistingWorkOrder() {
+            WorkOrder existing = new WorkOrder();
+            existing.setId(99L);
+            Request saved = buildRequest(1L);
+            saved.setWorkOrder(existing);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+
+            WorkOrder result = requestService.approveFromWorkflow(1L, new RequestApproveDTO(), user);
+
+            assertEquals(existing, result);
+            verify(workflowService, never()).findByMainConditionAndCompany(any(), any());
+            verify(workOrderService, never()).create(any(), any());
         }
     }
 
@@ -594,7 +631,7 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(null);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
             when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
             when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
             when(messageSource.getMessage(anyString(), any(), any())).thenReturn("t");
@@ -613,7 +650,7 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(new WorkOrder());
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.cancel(1L, "reason", user));
@@ -625,7 +662,7 @@ class RequestServiceTest {
         void cancel_withoutReason_throwsNotAcceptable() {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.cancel(1L, "  ", user));

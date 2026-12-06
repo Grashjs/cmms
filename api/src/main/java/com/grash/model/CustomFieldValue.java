@@ -3,8 +3,9 @@ package com.grash.model;
 import com.grash.model.abstracts.Audit;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
@@ -12,7 +13,10 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 
 @Entity
-@Data
+// Hibernate hashes collection elements during flush. Keep identity equality so that
+// hashing a value does not traverse its definition or the owner's back-reference.
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "Custom field value for entities")

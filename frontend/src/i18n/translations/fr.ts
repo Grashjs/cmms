@@ -813,6 +813,8 @@ const frJSON = {
   'noRows.meter.action': "Appuyez sur le bouton '+' pour créer un Compteur",
   meter: 'Compteur',
   drag_one_file: 'Faites glisser un seul fichier ici',
+  choose_image: 'Choisir une image',
+  take_photo: 'Prendre une photo',
   drag_many_files: 'Faites glisser plusieurs fichier ici',
   drop_to_start: 'Déposez les fichiers pour commencer le téléchargement',
   invalid_files_type: 'Vous ne pouvez pas télécharger ces types de fichiers',
@@ -960,6 +962,7 @@ const frJSON = {
   acquisition_cost: "Coût d'acquisition",
   //settings
   general_settings: 'Paramètres généraux',
+  logout_all_devices: 'Se déconnecter de tous les appareils',
   request_form_configuration: 'Configuration du formulaire de demande',
   roles: 'Rôles',
   checklists: 'Checklists',
@@ -1514,6 +1517,52 @@ const frJSON = {
   manufacturer: 'Fabriquant',
   power: 'Puissance',
   import_error: "L'importation a échoué",
+  import_unsupported_file: 'Choisissez un fichier CSV, TSV, XLS ou XLSX.',
+  import_choose_one_file: 'Choisissez un seul fichier à la fois.',
+  import_unreadable_file:
+    'Impossible de lire ce fichier. Ouvrez-le dans votre tableur, enregistrez une nouvelle copie, puis réessayez.',
+  import_no_data_rows:
+    'Ajoutez une ligne d’en-tête et au moins une ligne de données. Dans un fichier Excel, placez-les sur la première feuille.',
+  import_worksheet: 'Feuille : {{name}}',
+  import_type_number: 'Saisissez un nombre, par exemple 12.5.',
+  import_type_integer: 'Saisissez un nombre entier dans la plage autorisée.',
+  import_type_date:
+    'Utilisez une cellule au format date dans Excel ou le format de date du modèle d’importation.',
+  import_type_choice: 'Saisissez l’une des valeurs suivantes : {{choices}}.',
+  import_type_email: 'Saisissez une adresse e-mail valide.',
+  import_type_email_list:
+    'Saisissez des adresses e-mail valides séparées par des virgules.',
+  import_spreadsheet_cell_error:
+    'Corrigez la formule de la cellule ou remplacez-la par une valeur.',
+  import_type_custom: 'Saisissez une valeur valide pour le type {{type}}.',
+  import_required_cell: 'Saisissez une valeur pour ce champ obligatoire.',
+  import_custom_required:
+    'Saisissez une valeur pour ce champ obligatoire lors de la création d’un enregistrement.',
+  import_review_errors_one:
+    'Corrigez cette erreur avant l’importation ({{count}}).',
+  import_review_errors_other:
+    'Corrigez ces erreurs avant l’importation ({{count}}).',
+  import_issue_cell: 'Ligne {{row}}, colonne {{column}} : {{message}}',
+  import_issue_row: 'Ligne {{row}} : {{message}}',
+  import_issue_page: '{{first}}–{{last}} sur {{total}}',
+  import_issue_duplicate_barcode:
+    'Utilisez un code-barres unique. Ce code-barres figure aussi à la ligne {{relatedRow}}.',
+  import_issue_invalid_value:
+    'Vérifiez la valeur et la correspondance des colonnes.',
+  import_issue_template_value:
+    'Utilisez l’une des valeurs indiquées dans le modèle d’importation.',
+  import_failure_connection:
+    'Impossible de se connecter pour lancer l’importation. Patientez un instant, puis réessayez.',
+  import_failure_result_unknown:
+    'Le résultat de l’importation n’a pas pu être confirmé. Vérifiez vos enregistrements avant de lancer une autre importation.',
+  import_failure_forbidden:
+    'Vous n’avez pas l’autorisation d’importer ces enregistrements ou votre session a expiré.',
+  import_failure_too_large:
+    'Ce fichier est trop volumineux. Divisez-le en fichiers plus petits, puis réessayez.',
+  import_failure_invalid_data:
+    'Le serveur n’a pas pu lire les données à importer. Vérifiez les correspondances de colonnes et les valeurs en vous référant au modèle.',
+  import_failure_failed:
+    'L’importation a échoué. Si le problème persiste, contactez l’assistance.',
   request_upgrade: 'Demander un changement de plan',
   operation_success: "L'opération a réussi",
   CANCELLED: 'Rejeté',

@@ -67,6 +67,7 @@ interface AuthContextValue extends AuthState {
   ) => Promise<void>;
   loginInternal: (accessToken: string, refreshToken: string) => void;
   logout: () => void;
+  logoutAll: () => Promise<void>;
   register: (
     values: any,
     invitationMode: boolean
@@ -493,6 +494,7 @@ const AuthContext = createContext<AuthContextValue>({
   login: () => Promise.resolve(),
   loginInternal: () => null,
   logout: () => Promise.resolve(),
+  logoutAll: () => Promise.resolve(),
   register: () => Promise.resolve({ success: false, message: null }),
   getInfos: () => Promise.resolve(),
   patchUserSettings: () => Promise.resolve(),
@@ -666,7 +668,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       .forEach((key) => localStorage.removeItem(key));
     return loginInternal(accessToken, refreshToken);
   };
-  const logout = async (): Promise<void> => {
+  const clearSession = () => {
     try {
       logoutZendesk();
     } catch (err) {
@@ -677,11 +679,23 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     } catch (err) {
       console.error(err);
     }
-    await api.post('auth/logout', {});
     setSession(null, null);
     Sentry.setUser(null);
     if (clarityId && !IS_LOCALHOST) Clarity.identify('');
     dispatch({ type: 'LOGOUT' });
+  };
+
+  const logout = async (): Promise<void> => {
+    // Send the refresh token so the server closes only this device's session.
+    await api.post('auth/logout', {
+      refreshToken: window.localStorage.getItem('refreshToken')
+    });
+    clearSession();
+  };
+
+  const logoutAll = async (): Promise<void> => {
+    await api.post('auth/logout-all', undefined);
+    clearSession();
   };
 
   const register = async (
@@ -849,7 +863,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   ): Promise<void> => {
     const generalPreferences = await api.patch<GeneralPreferences>(
       `general-preferences/${state.companySettings.generalPreferences.id}`,
-      { ...state.companySettings.generalPreferences, ...values }
+      values
     );
     dispatch({
       type: 'PATCH_GENERAL_PREFERENCES',
@@ -1129,6 +1143,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
         method: 'JWT',
         login,
         logout,
+        logoutAll,
         register,
         getInfos,
         patchUser,

@@ -43,6 +43,8 @@ import File, { IFile } from '../../models/file';
 import mime from 'mime';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import moment from 'moment-timezone';
+import useAuth from '../../hooks/useAuth';
 
 interface OwnProps {
   fields: Array<IField>;
@@ -59,6 +61,7 @@ interface OwnProps {
 
 export default function Form(props: OwnProps) {
   const { t } = useTranslation();
+  const { companySettings } = useAuth();
   const shape: IHash<any> = {};
   const theme = useTheme();
   const headerHeight = useHeaderHeight();
@@ -513,6 +516,8 @@ export default function Form(props: OwnProps) {
                   return null;
                 }
 
+                const value = formik.values[field.name];
+                const dateOnly = field.withTime === false;
                 return (
                   <View
                     key={field.name}
@@ -581,13 +586,34 @@ export default function Form(props: OwnProps) {
                     ) : field.type === 'date' ? (
                       <CustomDateTimePicker
                         label={field.label}
+                        mode={dateOnly ? 'date' : 'datetime'}
+                        error={
+                          !!field.error ||
+                          (!!formik.errors[field.name] &&
+                            formik.submitCount > 0)
+                        }
                         onChange={(date) =>
-                          handleChange(formik, field.name, date)
+                          handleChange(
+                            formik,
+                            field.name,
+                            dateOnly
+                              ? moment(date).format(moment.HTML5_FMT.DATE)
+                              : date
+                          )
                         }
                         value={
-                          formik.values[field.name]
-                            ? new Date(formik.values[field.name])
-                            : null
+                          !value
+                            ? null
+                            : dateOnly
+                            ? moment
+                                .tz(
+                                  value,
+                                  companySettings.generalPreferences.timeZone
+                                )
+                                .local(true)
+                                .startOf('day')
+                                .toDate()
+                            : new Date(value)
                         }
                       />
                     ) : field.type === 'switch' ? (

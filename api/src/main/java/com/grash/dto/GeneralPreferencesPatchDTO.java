@@ -17,7 +17,7 @@ import org.springframework.http.HttpStatus;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Schema(description = "DTO for patching general preferences settings")
+@Schema(description = "Updates to general preferences. Omitted or null fields are left unchanged.")
 public class GeneralPreferencesPatchDTO {
 
     @Schema(description = "Language preference")
@@ -36,39 +36,39 @@ public class GeneralPreferencesPatchDTO {
     private String timeZone;
 
     @Schema(description = "Auto-assign work orders flag")
-    private boolean autoAssignWorkOrders;
+    private Boolean autoAssignWorkOrders;
 
     @Schema(description = "Auto-assign requests flag")
-    private boolean autoAssignRequests;
+    private Boolean autoAssignRequests;
 
     @Schema(description = "Disable notifications for closed work orders")
-    private boolean disableClosedWorkOrdersNotif;
+    private Boolean disableClosedWorkOrdersNotif;
 
     @Schema(description = "Ask for feedback on work order closed")
-    private boolean askFeedBackOnWOClosed;
+    private Boolean askFeedBackOnWOClosed;
 
     @Schema(description = "Include labor cost in total cost")
-    private boolean laborCostInTotalCost;
+    private Boolean laborCostInTotalCost;
 
     @Schema(description = "Allow work order updates for requesters")
-    private boolean woUpdateForRequesters;
+    private Boolean woUpdateForRequesters;
 
     @Schema(description = "Simplified work order mode")
-    private boolean simplifiedWorkOrder;
+    private Boolean simplifiedWorkOrder;
 
     @Schema(description = "Days before preventive maintenance notification")
-    private int daysBeforePrevMaintNotification;
+    private Integer daysBeforePrevMaintNotification;
 
     @Schema(description = "CSV separator character")
     private String csvSeparator;
 
     @Schema(description = "Automatically generate asset barcode")
-    private boolean autoGenerateAssetBarcode;
+    private Boolean autoGenerateAssetBarcode;
 
     private String color;
 
-    public void setDaysBeforePrevMaintNotification(int daysBeforePrevMaintNotification) {
-        if (daysBeforePrevMaintNotification < 0)
+    public void setDaysBeforePrevMaintNotification(Integer daysBeforePrevMaintNotification) {
+        if (daysBeforePrevMaintNotification != null && daysBeforePrevMaintNotification < 0)
             throw new CustomException("Invalid daysBeforePrevMaintNotification", HttpStatus.BAD_REQUEST);
         this.daysBeforePrevMaintNotification = daysBeforePrevMaintNotification;
     }

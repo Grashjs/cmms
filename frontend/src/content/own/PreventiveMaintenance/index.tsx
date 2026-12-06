@@ -60,7 +60,7 @@ import useAuth from '../../../hooks/useAuth';
 import { CompanySettingsContext } from '../../../contexts/CompanySettingsContext';
 import { getWOBaseFields, getWOBaseValues } from '../../../utils/woBase';
 import { PermissionEntity } from '../../../models/owns/role';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape } from '../type';
 import PermissionErrorMessage from '../components/PermissionErrorMessage';
@@ -155,7 +155,10 @@ function PMs() {
   const [openDelete, setOpenDelete] = useState<boolean>(false);
   const { preventiveMaintenances, loadingGet, singlePreventiveMaintenance } =
     useSelector((state) => state.preventiveMaintenances);
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } =
+    useCustomFieldColumns<PreventiveMaintenance>(
+      CustomFieldEntityType.WORK_ORDER
+    );
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
     filterFields: getInitialFilterFields(),
@@ -237,12 +240,6 @@ function PMs() {
     if (hasViewPermission(PermissionEntity.PREVENTIVE_MAINTENANCES))
       dispatch(getPreventiveMaintenances(criteria));
   }, [criteria]);
-
-  useEffect(() => {
-    if ((openAddModal || openUpdateModal) && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal, openUpdateModal]);
 
   //see changes in ui on edit
   useEffect(() => {
@@ -849,7 +846,7 @@ function PMs() {
               </Stack>
               <Box sx={{ width: '95%' }}>
                 <CustomDatagrid2
-                  columns={columns}
+                  columns={[...columns, ...customFieldColumns]}
                   data={preventiveMaintenances.content}
                   loading={loadingGet}
                   pagination={pagination}

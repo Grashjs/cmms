@@ -1,20 +1,27 @@
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import { useContext, useState } from 'react';
 import { View } from './Themed';
-import { Text, useTheme } from 'react-native-paper';
-import { TouchableOpacity } from 'react-native';
+import { IconButton, Text, useTheme } from 'react-native-paper';
+import { TouchableOpacity, View as RNView } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { CompanySettingsContext } from '../contexts/CompanySettingsContext';
+import moment from 'moment-timezone';
 
 export default function CustomDateTimePicker({
   onChange,
   value,
-  label
+  label,
+  mode = 'datetime',
+  error = false
 }: {
   onChange: (date: Date) => void;
   value: Date;
   label: string;
+  mode?: 'date' | 'datetime';
+  error?: boolean;
 }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const { getFormattedDate } = useContext(CompanySettingsContext);
   const [isDatePickerVisible, setDatePickerVisibility] = useState(false);
   const showDatePicker = () => {
@@ -28,6 +35,8 @@ export default function CustomDateTimePicker({
     <View>
       <TouchableOpacity
         onPress={showDatePicker}
+        accessibilityRole="button"
+        accessibilityLabel={label}
         style={{
           display: 'flex',
           flexDirection: 'row',
@@ -36,15 +45,36 @@ export default function CustomDateTimePicker({
         }}
       >
         <Text>{label}</Text>
-        {value && (
-          <Text style={{ color: theme.colors.primary }}>
-            {getFormattedDate(value)}
+        <RNView style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text
+            style={{
+              color: value
+                ? theme.colors.primary
+                : error
+                ? theme.colors.error
+                : theme.colors.onSurfaceVariant
+            }}
+          >
+            {!value
+              ? t('select_date')
+              : mode === 'date'
+              ? getFormattedDate(
+                  moment(value).format(moment.HTML5_FMT.DATE),
+                  true
+                )
+              : getFormattedDate(value)}
           </Text>
-        )}
+          <IconButton
+            icon={value ? 'calendar-edit' : 'calendar-plus'}
+            iconColor={error ? theme.colors.error : theme.colors.primary}
+            onPress={showDatePicker}
+            accessibilityLabel={label}
+          />
+        </RNView>
       </TouchableOpacity>
       <DateTimePickerModal
         isVisible={isDatePickerVisible}
-        mode="datetime"
+        mode={mode}
         onConfirm={(newValue) => {
           onChange(newValue);
           hideDatePicker();

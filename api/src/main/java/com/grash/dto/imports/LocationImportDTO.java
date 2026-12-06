@@ -1,5 +1,6 @@
 package com.grash.dto.imports;
 
+import com.grash.dto.cutomField.CustomFieldValuePostDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,13 +9,17 @@ import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
 @Builder
 @AllArgsConstructor
 @Schema(description = "DTO for importing locations from external data sources")
-public class LocationImportDTO {
+public class LocationImportDTO implements SpreadsheetImportRow {
+
+    private Integer spreadsheetRow;
+    private List<CustomFieldValuePostDTO> customFields;
 
     @Schema(description = "Unique identifier")
     private Long id;
