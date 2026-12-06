@@ -580,7 +580,7 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(new WorkOrder());
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.approve(1L, new RequestApproveDTO(), user));
@@ -591,7 +591,7 @@ class RequestServiceTest {
         @Test
         void approveFromWorkflow_doesNotReTriggerWorkflows() {
             Request saved = buildRequest(1L);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
             when(workOrderService.getWorkOrderFromWorkOrderBase(saved)).thenReturn(new WorkOrderPostDTO());
             WorkOrder created = new WorkOrder();
             created.setId(42L);
@@ -613,7 +613,7 @@ class RequestServiceTest {
             existing.setId(99L);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(existing);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             WorkOrder result = requestService.approveFromWorkflow(1L, new RequestApproveDTO(), user);
 
@@ -631,7 +631,7 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(null);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
             when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
             when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
             when(messageSource.getMessage(anyString(), any(), any())).thenReturn("t");
@@ -650,7 +650,7 @@ class RequestServiceTest {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
             saved.setWorkOrder(new WorkOrder());
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.cancel(1L, "reason", user));
@@ -662,7 +662,7 @@ class RequestServiceTest {
         void cancel_withoutReason_throwsNotAcceptable() {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Request saved = buildRequest(1L);
-            when(requestRepository.findById(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> requestService.cancel(1L, "  ", user));
