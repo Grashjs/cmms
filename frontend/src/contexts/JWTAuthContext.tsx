@@ -863,7 +863,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   ): Promise<void> => {
     const generalPreferences = await api.patch<GeneralPreferences>(
       `general-preferences/${state.companySettings.generalPreferences.id}`,
-      { ...state.companySettings.generalPreferences, ...values }
+      values
     );
     dispatch({
       type: 'PATCH_GENERAL_PREFERENCES',
