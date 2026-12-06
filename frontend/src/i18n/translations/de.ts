@@ -881,6 +881,7 @@ const deJSON = {
   acquisition_cost: 'Erwerbskosten',
   //settings
   general_settings: 'Allgemeine Einstellungen',
+  logout_all_devices: 'Auf allen Geräten abmelden',
   request_form_configuration: 'Anfrageformular-Konfiguration',
   roles: 'Rollen',
   checklists: 'Checklisten',

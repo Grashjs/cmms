@@ -812,6 +812,7 @@ const locale = {
   no_category_message: 'まだ{{categoryName}}カテゴリがないようです。',
   acquisition_cost: '取得費用',
   general_settings: '一般設定',
+  logout_all_devices: 'すべてのデバイスからログアウト',
   request_form_configuration: 'リクエストフォーム設定',
   roles: '役割',
   checklists: 'チェックリスト',

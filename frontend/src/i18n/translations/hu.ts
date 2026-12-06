@@ -767,6 +767,7 @@ const locale = {
   acquisition_cost: 'Beszerzési költség',
   //settings
   general_settings: 'Általános Beállítások',
+  logout_all_devices: 'Kijelentkezés minden eszközről',
   language: 'Nyelv',
   date_format: 'Dátumformátum',
   time_zone: 'Időzóna',

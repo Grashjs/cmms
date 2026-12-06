@@ -844,6 +844,7 @@ const locale = {
     'Het lijkt erop dat u nog geen {{categoryName}} categorieën heeft.',
   acquisition_cost: 'Aanschafkosten',
   general_settings: 'Algemene instellingen',
+  logout_all_devices: 'Uitloggen op alle apparaten',
   request_form_configuration: 'Configuratie aanvraagformulier',
   roles: 'Rollen',
   checklists: 'Checklists',

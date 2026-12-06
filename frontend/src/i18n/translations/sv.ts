@@ -827,6 +827,7 @@ const locale = {
     'Det verkar som att du inte har några {{categoryName}}-kategorier ännu.',
   acquisition_cost: 'Anskaffningskostnad',
   general_settings: 'Allmänna inställningar',
+  logout_all_devices: 'Logga ut från alla enheter',
   request_form_configuration: 'Konfiguration av begäran om formulär',
   roles: 'Roller',
   checklists: 'Checklistor',
