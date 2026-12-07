@@ -31,6 +31,15 @@ export class ImportFailure extends Error {
 }
 
 const resultTimeoutMs = 5 * 60 * 1000;
+// Source - https://stackoverflow.com/a/79918460
+if (typeof crypto?.randomUUID === 'undefined') {
+  crypto.randomUUID = function () {
+    // @ts-ignore
+    return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+      (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
+    );
+  }
+}
 
 const parseFailure = (body: string) => {
   try {
@@ -46,6 +55,7 @@ const parseFailure = (body: string) => {
 
 const useImport = () => {
   const [loadingImport, setLoadingImport] = useState(false);
+  const {user} = useAuth();
   const socket = useRef<Client>();
   const onLostResult = useRef<() => void>();
   const email = useAuth().user?.email;
@@ -104,7 +114,7 @@ const useImport = () => {
       let uuid: string;
       try {
         uuid = crypto.randomUUID();
-        subscription = client.subscribe(`/user/imports/${uuid}`, ({ body }) => {
+        subscription = client.subscribe(`/user/${user.email}/imports/${uuid}`, ({ body }) => {
           const failure = parseFailure(body);
           if (failure) return finish(failure);
           try {
@@ -117,7 +127,8 @@ const useImport = () => {
           }
           resultUnknown();
         });
-      } catch {
+      } catch(err) {
+        console.error(err)
         finish(new ImportFailure('connection'));
         return;
       }
