@@ -227,8 +227,8 @@ const frJSON = {
   offline_disabled: 'Mode hors ligne suspendu. Le travail local est conservé.',
   offline_reconnect:
     'Reconnectez ce compte pour vérifier les envois en attente.',
-  offline_expired:
-    'Connectez-vous pour renouveler l’accès local. Vos saisies sont conservées.',
+  offline_expired: "Accès hors ligne expiré. Votre travail est conservé. Reconnectez votre téléphone au réseau pour renouveler l’accès et retrouver vos données.",
+  offline_server_unavailable: "Serveur indisponible",
   offline_load_error:
     'Impossible d’ouvrir le stockage local. Vos fichiers sont conservés.',
   offline_limit:

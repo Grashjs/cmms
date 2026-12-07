@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef } from 'react';
-import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { CustomSnackBarContext } from '../contexts/CustomSnackBarContext';
@@ -9,7 +8,7 @@ import { useOffline } from './OfflineProvider';
 /** Show a notice only when network availability actually changes in the open app. */
 export function OfflineNetworkNotice() {
   const { isAuthenticated } = useAuth();
-  const { enabled, error, errorSequence, syncSuccessSequence } = useOffline();
+  const { enabled, initialized, networkAvailable, error, errorSequence, syncSuccessSequence } = useOffline();
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const { t } = useTranslation();
   const previous = useRef<boolean | null>(null);
@@ -35,22 +34,16 @@ export function OfflineNetworkNotice() {
       previous.current = null;
       return;
     }
-    return NetInfo.addEventListener((state) => {
-      const available =
-        state.isConnected === true && state.isInternetReachable !== false;
-      if (previous.current === null) {
-        previous.current = available;
-        return;
-      }
-      if (previous.current === available) return;
-      previous.current = available;
-      if (isAuthenticated && AppState.currentState === 'active')
-        showSnackBar(
-          t(available ? 'offline_network_restored' : 'offline_network_lost'),
-          'info'
-        );
-    });
-  }, [enabled, isAuthenticated, showSnackBar, t]);
+    if (!initialized) return;
+    const before = previous.current;
+    previous.current = networkAvailable;
+    if (before === null || before === networkAvailable) return;
+    if (isAuthenticated && AppState.currentState === 'active')
+      showSnackBar(
+        t(networkAvailable ? 'offline_network_restored' : 'offline_network_lost'),
+        'info'
+      );
+  }, [enabled, initialized, networkAvailable, isAuthenticated, showSnackBar, t]);
 
   return null;
 }

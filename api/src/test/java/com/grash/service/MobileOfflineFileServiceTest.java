@@ -1,7 +1,6 @@
 package com.grash.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.grash.configuration.MobileOfflineProperties;
 import com.grash.dto.offline.*;
 import com.grash.exception.CustomException;
 import com.grash.factory.StorageServiceFactory;
@@ -31,7 +30,6 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MobileOfflineFileServiceTest {
-    @Mock MobileOfflineProperties properties;
     @Mock MobileOfflineRepository ledger;
     @Mock MobileOfflineAccessService access;
     @Mock FileService filePermissions;
@@ -52,11 +50,11 @@ class MobileOfflineFileServiceTest {
         user = new User(); user.setId(34L); user.setCompany(company);
         files = new MobileOfflineFileService(filePermissions, fileRepository, storageFactory, access,
                 tasks, taskService, ledger, json, em);
-        offline = new MobileOfflineService(properties, ledger, mock(MobileOfflineSnapshotService.class), access,
+        offline = new MobileOfflineService(ledger, mock(MobileOfflineSnapshotService.class), access,
                 tasks, taskService, mock(TaskMapper.class), json, mock(CommentService.class), mock(CommentRepository.class),
                 files, mock(WorkOrderService.class), mock(ApplicationEventPublisher.class), mock(LaborService.class), mock(LaborRepository.class));
         receipts = new HashMap<>();
-        lenient().when(properties.isEligible(user)).thenReturn(true);
+        lenient().when(access.authorizationExpiry(eq(user), any())).thenReturn(Optional.of(Instant.now().plusSeconds(60)));
         lenient().when(access.existsInCompany(10, user)).thenReturn(true);
         lenient().when(access.canView(10, user)).thenReturn(true);
         lenient().when(access.canEdit(10, user)).thenReturn(true);
@@ -88,6 +86,14 @@ class MobileOfflineFileServiceTest {
     MobileOfflineResult upload(MobileOfflineFileUpload metadata, String text) {
         return offline.uploadFile(metadata.operationId(), metadata,
                 new MockMultipartFile("file", "copy", "application/octet-stream", bytes(text)), user);
+    }
+
+    @Test void ineligibleAccountCannotReserveOrUploadFiles() throws Exception {
+        when(access.authorizationExpiry(eq(user), any())).thenReturn(Optional.empty());
+        var metadata = transfer(UUID.randomUUID(), "document");
+        assertEquals("OFFLINE_NOT_AUTHORIZED", assertThrows(CustomException.class,
+                () -> upload(metadata, "document")).getMessage());
+        verifyNoInteractions(ledger, storage, fileRepository);
     }
 
     @Test void successfulReplayReturnsReceiptWithoutWritingStorageOrFileAgain() throws Exception {

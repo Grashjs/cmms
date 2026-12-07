@@ -232,8 +232,8 @@ const deJSON = {
     'Offline-Modus ausgesetzt. Die lokale Arbeit bleibt erhalten.',
   offline_reconnect:
     'Verbinden Sie dieses Konto erneut, um ausstehende Übertragungen zu prüfen.',
-  offline_expired:
-    'Stellen Sie eine Verbindung her, um den lokalen Zugriff zu erneuern. Ihre Arbeit bleibt erhalten.',
+  offline_expired: "Offline-Zugriff abgelaufen. Ihre Arbeit bleibt gespeichert. Verbinden Sie Ihr Telefon mit dem Netzwerk, um den Zugriff zu erneuern und Ihre Arbeit wieder zu öffnen.",
+  offline_server_unavailable: "Server nicht verfügbar",
   offline_load_error:
     'Der lokale Speicher konnte nicht geöffnet werden. Ihre Dateien bleiben erhalten.',
   offline_limit:

@@ -63,7 +63,14 @@ function summary(items: PendingWork[]) {
 export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
   const offline = useOffline();
   const items = summary(usePendingWork(workOrderId));
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const syncing =
+    offline.syncing &&
+    items.some(
+      (item) =>
+        item.kind === 'OPERATION' &&
+        ['QUEUED', 'UNKNOWN', 'SENDING'].includes(item.status)
+    );
   const [busy, setBusy] = useState(false);
   const [comparison, setComparison] = useState<{
     item: PendingWork;
@@ -195,7 +202,9 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
                   .join(' → ')
               : item.field === 'time'
               ? item.minutes != null
-                ? item.minutes + ' ' + t('minutes')
+                ? `${item.minutes.toLocaleString(i18n.language.replace('_', '-'), {
+                    maximumFractionDigits: 2
+                  })} ${t('minutes')}`
                 : t('offline_time_start')
               : item.operationType === 'DELETE_COMMENT'
               ? t('to_delete')
@@ -246,10 +255,10 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
           disabled={
             !items.length || busy || offline.syncing || !offline.networkAvailable
           }
-          loading={offline.syncing}
+          loading={syncing}
           onPress={() => void run(offline.sync)}
         >
-          {t(offline.syncing ? 'offline_syncing' : 'offline_sync')}
+          {t(syncing ? 'offline_syncing' : 'offline_sync')}
         </Button>
         <Button
           disabled={busy}

@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { View } from '../components/Themed';
 import {
   ActivityIndicator,
@@ -134,11 +134,15 @@ export default function SettingsScreen({
           description={t('update_profile')}
           onPress={() => navigation.navigate('UserProfile')}
         />
-        {offline.availableInBuild && (
+        {Platform.OS !== 'web' && (
           <List.Item
             style={{ paddingHorizontal: 20 }}
             title={t('offline_preference_title')}
-            description={t('offline_preference_description')}
+            description={t(
+              offline.eligibilityDenied
+                ? 'offline_preference_denied'
+                : 'offline_preference_description'
+            )}
             right={() =>
               updatingOffline ||
               offline.preferenceChanging ||
@@ -146,7 +150,7 @@ export default function SettingsScreen({
                 <ActivityIndicator />
               ) : (
                 <Switch
-                  value={offline.enabled}
+                  value={offline.preferenceEnabled}
                   onValueChange={(next) => void changeOffline(next)}
                 />
               )

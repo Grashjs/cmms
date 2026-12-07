@@ -228,8 +228,8 @@ const locale = {
   offline_disabled: 'Offlineläget är pausat. Det lokala arbetet finns kvar.',
   offline_reconnect:
     'Anslut det här kontot igen för att kontrollera väntande sändningar.',
-  offline_expired:
-    'Anslut för att förnya den lokala åtkomsten. Ditt arbete finns kvar.',
+  offline_expired: "Offlineåtkomsten har upphört. Ditt arbete är sparat. Anslut telefonen till nätverket igen för att förnya åtkomsten och komma åt ditt arbete.",
+  offline_server_unavailable: "Servern är inte tillgänglig",
   offline_load_error:
     'Den lokala lagringen kunde inte öppnas. Dina filer finns kvar.',
   offline_limit:

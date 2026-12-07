@@ -222,7 +222,8 @@ const locale = {
   offline_files_not_downloaded: 'Files not downloaded',
   offline_disabled: 'Offline mode suspended. Local work is preserved.',
   offline_reconnect: 'Reconnect this account to verify pending sends.',
-  offline_expired: 'Connect to renew local access. Your work is preserved.',
+  offline_expired: "Offline access has expired. Your work is preserved. Reconnect your phone to the network to renew access and recover your work.",
+  offline_server_unavailable: "Server unavailable",
   offline_load_error:
     'Local storage could not be opened. Your files have been preserved.',
   offline_limit:

@@ -229,8 +229,8 @@ const locale = {
     'Az offline mód fel van függesztve. A helyi munka megmarad.',
   offline_reconnect:
     'Csatlakozzon újra ezzel a fiókkal a függőben lévő küldések ellenőrzéséhez.',
-  offline_expired:
-    'Csatlakozzon a helyi hozzáférés megújításához. A munkája megmarad.',
+  offline_expired: "Az offline hozzáférés lejárt. A munkája megmaradt. Csatlakoztassa újra a telefonját a hálózathoz a hozzáférés megújításához és a munkája folytatásához.",
+  offline_server_unavailable: "A szerver nem érhető el",
   offline_load_error:
     'A helyi tárhelyet nem sikerült megnyitni. A fájljai megmaradnak.',
   offline_limit:

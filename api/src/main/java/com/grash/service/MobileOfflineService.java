@@ -2,7 +2,6 @@ package com.grash.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.grash.configuration.MobileOfflineProperties;
 import com.grash.dto.TaskPatchDTO;
 import com.grash.dto.comment.CommentPostDTO;
 import com.grash.dto.offline.*;
@@ -26,7 +25,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import static com.grash.dto.offline.MobileOfflineResult.Status.*;
@@ -34,7 +32,6 @@ import static com.grash.dto.offline.MobileOfflineResult.Status.*;
 @Service
 @RequiredArgsConstructor
 public class MobileOfflineService {
-    private final MobileOfflineProperties properties;
     private final MobileOfflineRepository repository;
     private final MobileOfflineSnapshotService snapshots;
     private final MobileOfflineAccessService access;
@@ -52,9 +49,9 @@ public class MobileOfflineService {
 
     public MobileOfflineEligibility eligibility(User user) {
         Instant now = Instant.now();
-        boolean eligible = properties.isEligible(user);
-        return new MobileOfflineEligibility(properties.isEnabled(), eligible, user.getCompany().getId(), user.getId(),
-                now, eligible ? now.plus(Duration.ofDays(7)) : null, MobileOfflineLimits.PILOT);
+        Instant authorizedUntil = access.authorizationExpiry(user, now).orElse(null);
+        return new MobileOfflineEligibility(true, authorizedUntil != null, user.getCompany().getId(), user.getId(),
+                now, authorizedUntil, MobileOfflineLimits.PILOT);
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -113,7 +110,7 @@ public class MobileOfflineService {
 
     private record UploadFingerprint(String type, MobileOfflineFileUpload metadata, String actualSha256, int actualSize) {}
 
-    @Transactional(readOnly = true)
+    @Transactional // A self-hosted license refresh can record a Keygen API request.
     public MobileOfflineFileDownload downloadFile(long workOrderId, long fileId, User user) {
         requireEligible(user);
         return files.download(workOrderId, fileId, user);
@@ -492,6 +489,7 @@ public class MobileOfflineService {
     }
 
     private void requireEligible(User user) {
-        if (!properties.isEligible(user)) throw new CustomException("OFFLINE_NOT_AUTHORIZED", HttpStatus.FORBIDDEN);
+        if (access.authorizationExpiry(user, Instant.now()).isEmpty())
+            throw new CustomException("OFFLINE_NOT_AUTHORIZED", HttpStatus.FORBIDDEN);
     }
 }

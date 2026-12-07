@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static com.grash.utils.Consts.selfHostedPlans;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -78,6 +80,31 @@ public class LicenseService {
     public boolean hasEntitlement(LicenseEntitlement entitlement) {
         LicensingState state = getLicensingState();
         return state.isValid() && state.getEntitlements().contains(entitlement.toString());
+    }
+
+    public synchronized boolean hasProfessionalOrBusinessLicense(Instant now) {
+        LicensingState state = getLicensingState();
+        if (!state.isValid() || (state.getExpirationDate() != null && !state.getExpirationDate().toInstant().isAfter(now)))
+            return false;
+
+        String policyId = validatedPolicyId();
+        // Some signed files omit the policy linkage. Their signed name is set from the same catalog on issuance.
+        return selfHostedPlans.stream()
+                .filter(plan -> plan.getId().startsWith("sh-professional-") || plan.getId().startsWith("sh-business-"))
+                .anyMatch(plan -> policyId != null ? policyId.equals(plan.getKeygenPolicyId())
+                        : cachedDecryptedLicenseData != null && plan.getName().equals(state.getPlanName()));
+    }
+
+    private String validatedPolicyId() {
+        if (cachedDecryptedLicenseData != null) {
+            var relationships = cachedDecryptedLicenseData.getData().getRelationships();
+            if (relationships != null && relationships.get("policy") instanceof Map<?, ?> policy
+                    && policy.get("data") instanceof Map<?, ?> data && data.get("id") instanceof String id) return id;
+            return null;
+        }
+        return Optional.ofNullable(cachedLicenseResponse.getData().getRelationships())
+                .map(LicenseRelationships::getPolicy).map(RelationshipObject::getData).map(RelationshipData::getId)
+                .orElse(null);
     }
 
     private boolean isCacheValid() {

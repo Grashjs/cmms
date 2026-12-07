@@ -37,16 +37,18 @@ export class OfflineFileStore {
   }
   private async directories() {
     if (this.directory) return;
-    this.root = `${await offlineStorageDirectory()}files/`;
+    const root = `${await offlineStorageDirectory()}files/`;
     const key = await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,
       this.repository.contextKey
     );
-    this.directory = `${this.root}${key}/`;
-    await FileSystem.makeDirectoryAsync(this.directory, {
+    const directory = `${root}${key}/`;
+    await FileSystem.makeDirectoryAsync(directory, {
       intermediates: true
     });
-    await protectOfflineFile(this.directory);
+    await protectOfflineFile(directory);
+    this.root = root;
+    this.directory = directory;
   }
   private assertPrivate(uri: string) {
     if (
@@ -78,11 +80,29 @@ export class OfflineFileStore {
       throw new OfflineError('LOCAL_STORAGE_LIMIT');
   }
   private paths(id: string, name: string) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id))
+      throw new OfflineError('FILE_IDENTITY');
     // Preserve only a short safe extension; the original name is never a path.
     const extension = name.match(/\.[a-zA-Z0-9]{1,12}$/)?.[0] || '';
     return {
       uri: `${this.directory}${id}${extension}`,
       temporaryUri: `${this.directory}${id}${extension}.part`
+    };
+  }
+
+  private currentPaths(file: LocalFile): LocalFile {
+    const basename = file.uri?.split('/').pop();
+    const extension = basename?.slice(file.id.length);
+    const name =
+      basename?.startsWith(file.id) &&
+      (extension === '' || /^\.[a-zA-Z0-9]{1,12}$/.test(extension))
+        ? basename
+        : file.name;
+    const { uri, temporaryUri } = this.paths(file.id, name ?? '');
+    return {
+      ...file,
+      uri,
+      temporaryUri: file.temporaryUri ? temporaryUri : undefined
     };
   }
   async verify(file: LocalFile): Promise<void> {
@@ -243,7 +263,7 @@ export class OfflineFileStore {
   ): Promise<void> {
     return exclusive(async () => {
       this.current();
-      if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
+      if (!(await this.canRead())) throw new OfflineError('SYNC_PAUSED');
       await this.directories();
       if (!/^https?:\/\//i.test(descriptor.url))
         throw new OfflineError('INVALID_RESPONSE');
@@ -262,12 +282,7 @@ export class OfflineFileStore {
           : Crypto.randomUUID();
       const file: LocalFile = {
         id,
-        ...(existing && !existing.importWorkOrderId
-          ? {
-              uri: existing.uri,
-              temporaryUri: existing.temporaryUri || `${existing.uri}.part`
-            }
-          : this.paths(id, descriptor.name)),
+        ...this.paths(id, descriptor.name),
         name: descriptor.name,
         mimeType: descriptor.mimeType,
         size: descriptor.size,
@@ -279,7 +294,7 @@ export class OfflineFileStore {
       await this.repository.putFile(file);
       try {
         let exceeded = false;
-        if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
+        if (!(await this.canRead())) throw new OfflineError('SYNC_PAUSED');
         const task = FileSystem.createDownloadResumable(
           descriptor.url,
           file.temporaryUri!,
@@ -302,10 +317,12 @@ export class OfflineFileStore {
           .downloadAsync()
           .catch(() => undefined)
           .finally(() => clearTimeout(timeout));
+        const paused = this.download !== task;
         this.download = null;
         if (exceeded) throw new OfflineError('FILE_LIMIT');
         this.current();
-        if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
+        if (paused || !(await this.canRead()))
+          throw new OfflineError('SYNC_PAUSED');
         if (!response || response.status < 200 || response.status >= 300)
           throw new OfflineError('FILE_DOWNLOAD_FAILED');
         await protectOfflineFile(file.temporaryUri!);
@@ -337,7 +354,7 @@ export class OfflineFileStore {
         await this.repository.putFile({
           ...file,
           status: 'ERROR',
-          error: failure.code
+          error: failure.code === 'SYNC_PAUSED' ? undefined : failure.code
         });
         throw failure;
       }
@@ -345,11 +362,21 @@ export class OfflineFileStore {
   }
 
   async openFile(id: string): Promise<void> {
-    this.current();
-    if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
-    const file = (await this.repository.getFiles([id]))[0];
-    if (!file) throw new OfflineError('TARGET_UNAVAILABLE');
-    await this.verify(file);
+    const file = await exclusive(async () => {
+      this.current();
+      if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
+      const file = (await this.repository.getFiles([id]))[0];
+      if (!file) throw new OfflineError('TARGET_UNAVAILABLE');
+      if (file.status !== 'READY') throw new OfflineError('FILE_NOT_READY');
+      try {
+        await this.verify(file);
+      } catch {
+        this.current();
+        await this.repository.putFile({ ...file, status: 'ERROR', error: 'FILE_INTEGRITY' });
+        throw new OfflineError('FILE_INTEGRITY');
+      }
+      return file;
+    });
     this.current();
     if (!(await this.canRead())) throw new OfflineError('OFFLINE_DISABLED');
     // Re-check target access too: verification may overlap an authoritative revoke.
@@ -373,67 +400,69 @@ export class OfflineFileStore {
   }
   private async cleanupNow(explicitId?: string) {
     for (const file of await this.repository.allFiles()) {
-      if (file.status !== 'READY' || !file.temporaryUri) continue;
-      this.assertPrivate(file.temporaryUri);
-      await FileSystem.deleteAsync(file.temporaryUri, { idempotent: true });
-      await this.repository.putFile({ ...file, temporaryUri: undefined });
+      if ((file.status !== 'READY' && file.status !== 'ERROR') || !file.temporaryUri)
+        continue;
+      const current = this.currentPaths(file);
+      if (await this.deleteFiles(current.temporaryUri))
+        await this.repository.putFile({ ...current, temporaryUri: undefined });
     }
     for (const file of await this.repository.queueUnusedFiles(explicitId)) {
-      for (const uri of [file.uri, file.temporaryUri]) {
+      const current = this.currentPaths(file);
+      if (await this.deleteFiles(current.uri, current.temporaryUri))
+        await this.repository.acknowledgeFileDeletion(file.id);
+      else if (explicitId === file.id)
+        throw new OfflineError('STORAGE_FAILED');
+    }
+  }
+  private async deleteFiles(...uris: (string | undefined)[]): Promise<boolean> {
+    try {
+      for (const uri of uris) {
         if (!uri) continue;
         this.assertPrivate(uri);
         await FileSystem.deleteAsync(uri, { idempotent: true });
       }
-      await this.repository.acknowledgeFileDeletion(file.id);
+      return true;
+    } catch {
+      // Keep the recorded cleanup intent for the next pass.
+      return false;
     }
   }
+
   recover(): Promise<void> {
     return exclusive(async () => {
       await this.directories();
-      for (const file of await this.repository.allFiles()) {
-        if (file.status !== 'IMPORTING' && file.status !== 'ERROR') continue;
-        // A move may have completed just before the READY SQLite commit was
-        // interrupted. Recover the private complete file, never a picker URI.
-        const finalInfo = await FileSystem.getInfoAsync(file.uri);
-        if (finalInfo.exists && !finalInfo.isDirectory) {
-          try {
-            this.assertPrivate(file.uri);
-            const actual = await this.fingerprint(file.uri);
-            if (
-              actual.size === file.size &&
-              (!file.sha256 || actual.sha256 === file.sha256)
-            ) {
+      for (const stored of await this.repository.allFiles()) {
+        this.current();
+        if (stored.status === 'DELETING') continue;
+        const file = this.currentPaths(stored);
+        let actual: Awaited<ReturnType<OfflineFileStore['fingerprint']>> | undefined;
+        try {
+          const info = await FileSystem.getInfoAsync(file.uri);
+          if (info.exists && !info.isDirectory && info.size === file.size) {
+            if (file.status === 'READY' && file.uri === stored.uri) continue;
+            // The destination may survive a container move or an interrupted import.
+            const fingerprint = await this.fingerprint(file.uri);
+            if (!file.sha256 || file.sha256 === fingerprint.sha256) {
               await protectOfflineFile(file.uri);
-              await this.repository.putFile({
-                ...file,
-                ...actual,
-                status: 'READY',
-                error: undefined,
-                sourceUri: undefined
-              });
-              continue;
+              actual = fingerprint;
             }
-          } catch {
-            /* Keep an unusable copy visible as an error, never submit it. */
           }
+        } catch {
+          // One unreadable file must not prevent access to the other local work.
         }
-        // No automatic re-import from a transient picker URI after a restart.
-        // Remove only incomplete temporary bytes, keeping the selection visible.
-        if (file.temporaryUri) {
-          this.assertPrivate(file.temporaryUri);
-          await FileSystem.deleteAsync(file.temporaryUri, { idempotent: true });
-        }
-        await this.repository.putFile({
-          ...file,
-          status: 'ERROR',
-          temporaryUri: undefined,
-          error: 'FILE_COPY_FAILED'
-        });
+        this.current();
+        await this.repository.putFile(
+          actual
+            ? { ...file, ...actual, status: 'READY', error: undefined, sourceUri: undefined }
+            : { ...file, status: 'ERROR', error: 'FILE_COPY_FAILED' }
+        );
       }
       await this.cleanupNow();
     });
   }
   cancelTransfers() {
-    void this.download?.cancelAsync().catch(() => undefined);
+    const download = this.download;
+    this.download = null;
+    void download?.cancelAsync().catch(() => undefined);
   }
 }

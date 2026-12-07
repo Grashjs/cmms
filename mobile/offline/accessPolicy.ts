@@ -10,7 +10,7 @@ import type { Company } from '../models/company';
 import type CompanySettings from '../models/companySettings';
 import type UserSettings from '../models/userSettings';
 
-export const LOCAL_ACCESS_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+export const LOCAL_ACCESS_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOCK_TOLERANCE_MS = 2 * 60 * 1000;
 const secureOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY

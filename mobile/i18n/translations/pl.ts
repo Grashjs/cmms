@@ -231,8 +231,8 @@ const plJSON = {
     'Tryb offline został wstrzymany. Lokalna praca została zachowana.',
   offline_reconnect:
     'Połącz ponownie to konto, aby sprawdzić oczekujące wysyłki.',
-  offline_expired:
-    'Połącz się, aby odnowić dostęp lokalny. Twoja praca została zachowana.',
+  offline_expired: "Dostęp offline wygasł. Twoja praca została zachowana. Połącz telefon z siecią, aby odnowić dostęp i wrócić do swojej pracy.",
+  offline_server_unavailable: "Serwer niedostępny",
   offline_load_error:
     'Nie udało się otworzyć pamięci lokalnej. Twoje pliki zostały zachowane.',
   offline_limit:

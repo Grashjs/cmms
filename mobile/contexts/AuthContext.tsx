@@ -16,6 +16,8 @@ import api, {
 } from '../utils/api';
 import { verify } from '../utils/jwt';
 import { Alert, AppState, Linking, Platform } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
+import { OfflineError } from '../offline/types';
 import { getCredentials, setCredentials } from '../utils/credentialStore';
 import {
   BootstrapSnapshot,
@@ -24,6 +26,7 @@ import {
   restoreLocalAuthorization,
   revokeLocalAccess
 } from '../offline/accessPolicy';
+import { readOfflinePreference } from '../offline/preference';
 import {
   assertSessionGeneration,
   beforeSessionChange,
@@ -55,7 +58,7 @@ import { useTranslation } from 'react-i18next';
 import analytics from '@react-native-firebase/analytics';
 import { useDispatch } from '../store';
 import { revertAll } from '../utils/redux';
-import { getApiUrl, OFFLINE_ENABLED } from '../config';
+import { getApiUrl } from '../config';
 import { newReceivedNotification } from '../slices/notification';
 import Notification from '../models/notification';
 import { getMobileOverviewStats } from '../slices/analytics/workOrder';
@@ -96,6 +99,7 @@ interface AuthResponse {
 }
 
 interface AuthContextValue extends AuthState {
+  resumeServerSession: () => Promise<BootstrapSnapshot>;
   method: 'JWT';
   login: (email: string, password: string, ldap?: boolean) => Promise<void>;
   logout: () => Promise<void>;
@@ -526,6 +530,9 @@ const reducer = (state: AuthState, action: Action): AuthState =>
 const AuthContext = createContext<AuthContextValue>({
   ...initialAuthState,
   method: 'JWT',
+  resumeServerSession: async () => {
+    throw new OfflineError('AUTHENTICATION_REQUIRED');
+  },
   login: (email?: string, password?: string, ldap?: boolean) =>
     Promise.resolve(),
   logout: () => Promise.resolve(),
@@ -564,6 +571,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   const { children } = props;
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(reducer, initialAuthState);
+  const serverSessionCheck = useRef<Promise<BootstrapSnapshot> | null>(null);
   const appState = useRef(AppState.currentState);
   const [openedSettings, setOpenedSettings] = useState<boolean>(false);
   const globalDispatch = useDispatch();
@@ -814,14 +822,15 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     company: Company,
     serverUrl: string
   ) => {
-    if (Platform.OS === 'web' || !OFFLINE_ENABLED) return;
+    if (Platform.OS === 'web') return;
+    // Local identity storage must not block connected login.
     await rememberOnlineIdentity({
       context: { serverUrl, companyId: user.companyId, userId: user.id },
       user,
       company,
       companySettings: company.companySettings,
       userSettings: null
-    });
+    }).catch(() => undefined);
   };
   const getInfos = async (): Promise<void> => {
     const generation = sessionGeneration();
@@ -837,6 +846,11 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       signal: bootstrap.signal
     };
     try {
+      if (Platform.OS !== 'web') {
+        const network = await NetInfo.fetch().catch(() => null);
+        if (network?.isConnected === false)
+          throw new OfflineError('NETWORK_UNAVAILABLE');
+      }
       const credentials = await getCredentials(serverUrl);
       const authenticated =
         (credentials?.accessToken && (await verify(credentials.accessToken))) ||
@@ -872,8 +886,15 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       clearTimeout(deadline);
     }
     if (generation !== sessionGeneration()) return;
-    if (OFFLINE_ENABLED && Platform.OS !== 'web')
+    if (Platform.OS !== 'web') {
       snapshot = await restoreLocalAuthorization(serverUrl).catch(() => null);
+      // The provider keeps a preference read failure behind its lock and allows a retry.
+      if (
+        snapshot &&
+        !(await readOfflinePreference(snapshot.context).catch(() => true))
+      )
+        snapshot = null;
+    }
     try {
       assertSessionGeneration(generation);
     } catch {
@@ -969,6 +990,48 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     );
     const { accessToken, refreshToken } = response;
     return loginInternal(accessToken, refreshToken);
+  };
+
+  const resumeServerSession = (): Promise<BootstrapSnapshot> => {
+    if (serverSessionCheck.current) return serverSessionCheck.current;
+    const generation = sessionGeneration();
+    const request = (async () => {
+      if (!state.user || !state.company)
+        throw new OfflineError('AUTHENTICATION_REQUIRED');
+      const serverUrl = await getApiUrl();
+      assertSessionGeneration(generation);
+      // auth/me already retries with a refreshed token when the server returns 401.
+      const options = { timeoutMs: AUTH_REQUEST_TIMEOUT_MS };
+      const user = await getUserInfos(options);
+      assertSessionGeneration(generation);
+      if (user.id !== state.user.id || user.companyId !== state.user.companyId)
+        throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
+
+      const company = state.localSession
+        ? await api.get<Company>(`companies/${user.companyId}`, options)
+        : state.company;
+      assertSessionGeneration(generation);
+      if (Number(company?.id) !== user.companyId)
+        throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
+
+      const snapshot = {
+        context: { serverUrl, userId: user.id, companyId: user.companyId },
+        user,
+        company,
+        companySettings: company.companySettings,
+        userSettings: state.userSettings
+      };
+      if (state.localSession)
+        dispatch({
+          type: 'INITIALIZE',
+          payload: { ...snapshot, isAuthenticated: true, localSession: false }
+        });
+      return snapshot;
+    })().finally(() => {
+      if (serverSessionCheck.current === request) serverSessionCheck.current = null;
+    });
+    serverSessionCheck.current = request;
+    return request;
   };
 
   const logout = async (): Promise<void> => {
@@ -1451,6 +1514,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       value={{
         ...state,
         method: 'JWT',
+        resumeServerSession,
         login,
         logout,
         register,

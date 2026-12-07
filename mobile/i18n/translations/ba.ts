@@ -224,8 +224,8 @@ const locale = {
   offline_disabled: 'Rad bez interneta je obustavljen. Lokalni rad je sačuvan.',
   offline_reconnect:
     'Ponovo povežite ovaj račun da provjerite slanja na čekanju.',
-  offline_expired:
-    'Povežite se da obnovite lokalni pristup. Vaš rad je sačuvan.',
+  offline_expired: "Pristup van mreže je istekao. Vaš rad je sačuvan. Ponovo povežite telefon s mrežom da obnovite pristup i nastavite s radom.",
+  offline_server_unavailable: "Server nije dostupan",
   offline_load_error:
     'Lokalna pohrana se ne može otvoriti. Vaše datoteke su sačuvane.',
   offline_limit:

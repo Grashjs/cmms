@@ -32,7 +32,16 @@ import { useOffline } from '../offline/OfflineProvider';
 export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
   const theme = useAppTheme();
   const offline = useOffline();
+  const [checkingConnection, setCheckingConnection] = useState(false);
   const localOnly = offline.enabled && !offline.networkAvailable;
+  const retryConnection = async () => {
+    setCheckingConnection(true);
+    try {
+      await offline.retryConnection();
+    } finally {
+      setCheckingConnection(false);
+    }
+  };
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const netInfo = useNetInfo();
@@ -42,6 +51,7 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
     hasViewPermission,
     hasViewOtherPermission,
     patchUserSettings,
+    logout,
     user
   } = useAuth();
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -186,6 +196,23 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
   if (localOnly)
     return (
       <View style={{ padding: 20 }}>
+        {offline.serverConnectionIssue === 'server' && (
+          <>
+            <Text>{t('offline_server_unavailable')}</Text>
+            <Button loading={checkingConnection} disabled={checkingConnection}
+              onPress={() => void retryConnection()}>
+              {t('retry')}
+            </Button>
+          </>
+        )}
+        {offline.serverConnectionIssue === 'session' && (
+          <>
+            <Text>{t('offline_reconnect')}</Text>
+            <Button onPress={() => void logout().catch(offline.reportError)}>
+              {t('offline_unlock_logout')}
+            </Button>
+          </>
+        )}
         <Button
           onPress={() =>
             navigation.navigate('WorkOrders', { filterFields: [] })

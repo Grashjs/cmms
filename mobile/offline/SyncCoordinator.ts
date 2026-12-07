@@ -23,6 +23,7 @@ interface SyncPolicy {
   enabled: () => boolean;
   online: () => boolean;
   sessionIsCurrent: () => boolean;
+  ensureServerSession?: () => Promise<void>;
   onEligibility?: (eligibility: OfflineEligibility) => void | Promise<void>;
   onStateChanged?: (state: SyncState) => void;
   onError?: (error: unknown) => void;
@@ -138,6 +139,18 @@ export class SyncCoordinator {
     return (
       this.connected() && this.policy.enabled() && this.permissionConfirmed
     );
+  }
+
+  private async requireAuthorization() {
+    if (!this.current()) throw new OfflineError('CONTEXT_CHANGED');
+    if (!this.connected()) throw new OfflineError('SYNC_PAUSED');
+    if (!this.policy.enabled()) throw new OfflineError('OFFLINE_DISABLED');
+    if (await this.authorize()) return;
+    if (!this.current()) throw new OfflineError('CONTEXT_CHANGED');
+    if (this.lastEligibility && !this.permissionConfirmed)
+      throw new OfflineError('OFFLINE_NOT_AUTHORIZED');
+    if (!this.connected()) throw new OfflineError('SYNC_PAUSED');
+    throw new OfflineError('OFFLINE_DISABLED');
   }
   private async authorizationRevoked() {
     this.permissionConfirmed = false;
@@ -325,6 +338,8 @@ export class SyncCoordinator {
             this.policy.onError?.(new OfflineError('PREPARATION_QUEUE_FULL'));
           await this.releases();
           return;
+        } else if (code === 'SYNC_PAUSED') {
+          throw error;
         } else if (request.source === 'NOTIFICATION') {
           // A failed push preparation remains an optional manual action.
           await this.settlePreparation(request, 'FAILED');
@@ -342,17 +357,31 @@ export class SyncCoordinator {
 
   private async downloadPreparedFiles(workOrderId: number) {
     if (!this.files) return;
+    let failure: unknown;
     for (const fileId of await this.repository.getPreparedFileIds(workOrderId)) {
       this.assertConnected();
       if (this.removing.has(workOrderId)) return;
       if ((await this.repository.getServerFile(workOrderId, fileId))?.status === 'READY')
         continue;
-      const descriptor = await this.api.fileDescriptor(workOrderId, fileId);
-      this.assertConnected();
-      if (descriptor.fileId !== fileId)
-        throw new OfflineError('TARGET_MISMATCH');
-      await this.files.downloadFile(workOrderId, descriptor);
+      try {
+        const descriptor = await this.api.fileDescriptor(workOrderId, fileId);
+        this.assertConnected();
+        if (descriptor.fileId !== fileId)
+          throw new OfflineError('TARGET_MISMATCH');
+        await this.files.downloadFile(workOrderId, descriptor);
+      } catch (error) {
+        if (
+          (error instanceof OfflineError && error.code === 'SYNC_PAUSED') ||
+          (error instanceof OfflineApiError &&
+            (error.status === 401 ||
+              error.status === 0 ||
+              error.code === 'OFFLINE_NOT_AUTHORIZED'))
+        )
+          throw error;
+        failure ??= error;
+      }
     }
+    if (failure) throw failure;
   }
 
   trigger(_reason = 'manual'): Promise<void> {
@@ -369,7 +398,14 @@ export class SyncCoordinator {
             return;
           }
           this.emit({ status: 'syncing' });
-          await this.syncPass();
+          try {
+            await this.syncPass();
+          } catch (error) {
+            if (!(error instanceof OfflineError) || error.code !== 'SYNC_PAUSED')
+              throw error;
+            this.emit({ status: 'paused' });
+            if (!this.requested || !this.connected()) return;
+          }
         }
         if (this.current()) {
           this.retryIndex = 0;
@@ -396,6 +432,8 @@ export class SyncCoordinator {
   }
 
   private async syncPass() {
+    await this.policy.ensureServerSession?.();
+    if (!this.connected()) return;
     const attempted = [
       ...(await this.repository.getOperationsToSync()).filter(
         (operation) => operation.attemptCount > 0
@@ -606,6 +644,8 @@ export class SyncCoordinator {
       try {
         await this.downloadPreparedFiles(workOrder.id);
       } catch (error) {
+        if (error instanceof OfflineError && error.code === 'SYNC_PAUSED')
+          throw error;
         firstRefreshError ||= error;
       }
     }
@@ -615,8 +655,7 @@ export class SyncCoordinator {
 
   prepare(workOrderId: number): Promise<void> {
     return this.enqueue(async () => {
-      this.assertConnected();
-      if (!(await this.authorize())) throw new OfflineError('OFFLINE_DISABLED');
+      await this.requireAuthorization();
       await this.releases();
       await this.refreshOne(workOrderId);
     });
@@ -729,9 +768,8 @@ export class SyncCoordinator {
 
   downloadFile(workOrderId: number, fileId: number): Promise<void> {
     return this.enqueue(async () => {
-      this.assertConnected();
-      if (!(await this.authorize()) || !this.files)
-        throw new OfflineError('OFFLINE_DISABLED');
+      await this.requireAuthorization();
+      if (!this.files) throw new OfflineError('OFFLINE_DISABLED');
       const descriptor = await this.api.fileDescriptor(workOrderId, fileId);
       this.assertConnected();
       if (descriptor.fileId !== fileId)

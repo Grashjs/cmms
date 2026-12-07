@@ -228,8 +228,8 @@ const locale = {
   offline_disabled: 'Offlinemodus opgeschort. Het lokale werk blijft behouden.',
   offline_reconnect:
     'Maak opnieuw verbinding met dit account om wachtende verzendingen te controleren.',
-  offline_expired:
-    'Maak verbinding om de lokale toegang te vernieuwen. Uw werk blijft behouden.',
+  offline_expired: "Offline toegang is verlopen. Je werk blijft bewaard. Verbind je telefoon opnieuw met het netwerk om je toegang te vernieuwen en je werk terug te vinden.",
+  offline_server_unavailable: "Server niet beschikbaar",
   offline_load_error:
     'De lokale opslag kon niet worden geopend. Uw bestanden blijven behouden.',
   offline_limit:

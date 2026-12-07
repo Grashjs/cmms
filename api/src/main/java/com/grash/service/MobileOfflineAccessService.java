@@ -1,20 +1,56 @@
 package com.grash.service;
 
+import com.grash.model.Subscription;
 import com.grash.model.User;
 import com.grash.model.enums.PermissionEntity;
+import com.grash.model.enums.RoleType;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-/** The same work-order rules, evaluated with scalar queries instead of loading unbounded team memberships. */
 @Service
 @RequiredArgsConstructor
 public class MobileOfflineAccessService {
     private final EntityManager em;
+    private final LicenseService licenseService;
 
+    @Value("${cloud-version}")
+    private boolean cloudVersion;
+
+    public Optional<Instant> authorizationExpiry(User user, Instant now) {
+        if (!user.isEnabled() || user.getCompany() == null || user.getRole() == null
+                || user.getRole().getRoleType() != RoleType.ROLE_CLIENT) return Optional.empty();
+
+        Instant maxExpiry = now.plus(Duration.ofDays(30));
+        if (!cloudVersion) {
+            return licenseService.hasProfessionalOrBusinessLicense(now) ? Optional.of(maxExpiry) : Optional.empty();
+        }
+
+        Subscription subscription = user.getCompany().getSubscription();
+        if (subscription == null || subscription.getSubscriptionPlan() == null
+                || (subscription.getStartsOn() != null && subscription.getStartsOn().toInstant().isAfter(now)))
+            return Optional.empty();
+
+        String plan = subscription.getSubscriptionPlan().getCode();
+        boolean business = "BUSINESS".equals(plan);
+        // Paddle updates the active plan when a paid subscription changes or is paused.
+        if (subscription.isActivated() && (business || "PROFESSIONAL".equals(plan))) return Optional.of(maxExpiry);
+        if (!business || subscription.getPaddleSubscriptionId() != null || subscription.getEndsOn() == null)
+            return Optional.empty();
+
+        Instant trialExpiry = subscription.getEndsOn().toInstant();
+        if (!trialExpiry.isAfter(now)) return Optional.empty();
+        return Optional.of(trialExpiry.isBefore(maxExpiry) ? trialExpiry : maxExpiry);
+    }
+
+    /** Work-order rules evaluated without loading unbounded team memberships. */
     public boolean canView(long id, User user) {
         Object[] owner = owner(id, user);
         if (owner == null) return false;

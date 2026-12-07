@@ -10,6 +10,7 @@ type LockIssue =
   | 'authorization'
   | 'denied'
   | 'session'
+  | 'server'
   | 'preference'
   | 'storage';
 
@@ -18,12 +19,14 @@ export function OfflineLockScreen({
   unlocking,
   issue,
   onRetry,
+  networkAvailable,
   onLogout
 }: {
   waiting: boolean;
   unlocking: boolean;
   issue: LockIssue;
   onRetry(): void;
+  networkAvailable: boolean;
   onLogout(): void;
 }) {
   const { t } = useTranslation();
@@ -36,6 +39,8 @@ export function OfflineLockScreen({
       ? 'offline_disabled'
       : issue === 'session'
       ? 'offline_unlock_sign_in'
+      : issue === 'server'
+      ? 'offline_network_unavailable'
       : issue === 'preference'
       ? 'offline_preference_read_error'
       : issue === 'storage'
@@ -60,7 +65,8 @@ export function OfflineLockScreen({
             <ActivityIndicator size="large" color="#244a72" />
           ) : (
             <>
-              {issue !== 'session' && (
+              {issue !== 'session' &&
+                (networkAvailable || !['authorization', 'denied', 'server'].includes(issue)) && (
                 <Pressable
                   accessibilityRole="button"
                   style={styles.button}

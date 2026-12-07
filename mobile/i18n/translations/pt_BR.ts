@@ -226,8 +226,8 @@ const ptBRJSON = {
   offline_files_not_downloaded: 'Arquivos não baixados',
   offline_disabled: 'Modo offline suspenso. O trabalho local foi preservado.',
   offline_reconnect: 'Reconecte esta conta para verificar os envios pendentes.',
-  offline_expired:
-    'Conecte-se para renovar o acesso local. Seu trabalho foi preservado.',
+  offline_expired: "O acesso offline expirou. Seu trabalho foi preservado. Reconecte o telefone à rede para renovar o acesso e recuperar seu trabalho.",
+  offline_server_unavailable: "Servidor indisponível",
   offline_load_error:
     'Não foi possível abrir o armazenamento local. Seus arquivos foram preservados.',
   offline_limit:

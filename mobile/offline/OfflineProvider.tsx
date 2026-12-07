@@ -12,7 +12,7 @@ import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from 'react-i18next';
 import useAuth from '../hooks/useAuth';
-import { getApiUrl, OFFLINE_ENABLED } from '../config';
+import { getApiUrl } from '../config';
 import { getCredentials } from '../utils/credentialStore';
 import { refreshAccessToken } from '../utils/api';
 import { useDispatch } from '../store';
@@ -55,7 +55,8 @@ import type {
   StatusDraft,
   StatusInput,
   PreparationRequest,
-  PreparationSource
+  PreparationSource,
+  OfflineEligibility
 } from './types';
 import { OfflineError } from './types';
 import { offlineErrorKey } from './errors';
@@ -63,7 +64,8 @@ import { canVerifyDeviceOwner, verifyDeviceOwner } from './deviceOwner';
 import { OfflineLockScreen } from './OfflineLockScreen';
 import { readOfflinePreference, writeOfflinePreference } from './preference';
 
-type AccessGate = 'checking' | 'locked' | 'unlocked' | 'open';
+type AccessGate = 'checking' | 'locked' | 'unlocked' | 'open' | 'denied';
+type ServerConnectionIssue = 'server' | 'session' | null;
 const workOrderEditors = new Set([
   'Tasks',
   'EditWorkOrder',
@@ -79,6 +81,7 @@ type LockIssue =
   | 'authorization'
   | 'denied'
   | 'session'
+  | 'server'
   | 'preference'
   | 'storage';
 
@@ -181,13 +184,16 @@ interface OfflineContextValue {
     image: boolean
   ): Promise<{ localUpdateError?: unknown }>;
   enabled: boolean;
-  availableInBuild: boolean;
+  preferenceEnabled: boolean;
+  eligibilityDenied: boolean;
   preferenceChanging: boolean;
   setPreference(enabled: boolean): Promise<void>;
   initialized: boolean;
   readable: boolean;
   writable: boolean;
   networkAvailable: boolean;
+  serverConnectionIssue: ServerConnectionIssue;
+  retryConnection(): Promise<void>;
   syncing: boolean;
   error: string | null;
   errorSequence: number;
@@ -264,7 +270,8 @@ const OfflineContext = createContext<OfflineContextValue>({
   },
   abandonTimeDraft: noop,
   enabled: false,
-  availableInBuild: false,
+  preferenceEnabled: false,
+  eligibilityDenied: false,
   preferenceChanging: false,
   setPreference: async () => {
     throw new OfflineError('OFFLINE_DISABLED');
@@ -273,6 +280,8 @@ const OfflineContext = createContext<OfflineContextValue>({
   readable: false,
   writable: false,
   networkAvailable: true,
+  serverConnectionIssue: null,
+  retryConnection: noop,
   syncing: false,
   error: null,
   errorSequence: 0,
@@ -311,11 +320,13 @@ export const useOffline = () => useContext(OfflineContext);
 
 export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
+  const authRef = useRef(auth);
+  authRef.current = auth;
   const dispatch = useDispatch();
   const { t } = useTranslation();
   const authGeneration = sessionGeneration();
-  const availableInBuild = Platform.OS !== 'web' && OFFLINE_ENABLED;
-  const [initialized, setInitialized] = useState(!availableInBuild);
+  const supported = Platform.OS !== 'web';
+  const [initialized, setInitialized] = useState(!supported);
   const [preferenceOn, setPreferenceOn] = useState(false);
   const [preferenceOwner, setPreferenceOwner] = useState<string | null>(null);
   const [preferenceChanging, setPreferenceChanging] = useState(false);
@@ -324,13 +335,17 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const [preparations, setPreparations] = useState<PreparationRequest[]>([]);
   const [readable, setReadable] = useState(false);
   const [networkAvailable, setNetworkAvailable] = useState(false);
+  const [serverIssue, setServerIssue] = useState<ServerConnectionIssue>(null);
+  const [transportAvailable, setTransportAvailable] = useState(false);
+  const serverIssueRef = useRef(serverIssue);
+  serverIssueRef.current = serverIssue;
   const [syncing, setSyncing] = useState(false);
   const [transitioning, setTransitioning] = useState(false);
   const [errorSequence, setErrorSequence] = useState(0);
   const [syncSuccessSequence, setSyncSuccessSequence] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [gate, setGate] = useState<AccessGate>(
-    availableInBuild ? 'checking' : 'open'
+    supported ? 'checking' : 'open'
   );
   const [gateOwner, setGateOwner] = useState<string | null>(null);
   const [lockIssue, setLockIssue] = useState<LockIssue>('none');
@@ -341,7 +356,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const fileStore = useRef<OfflineFileStore | null>(null);
   const network = useRef(false);
   const foreground = useRef(AppState.currentState === 'active');
-  const accessGate = useRef<AccessGate>(availableInBuild ? 'checking' : 'open');
+  const accessGate = useRef<AccessGate>(supported ? 'checking' : 'open');
   const localChoice = useRef(false);
   const requestEligibleSync = useRef<(reason: string) => Promise<void>>(noop);
   const enqueuePreparations =
@@ -371,9 +386,11 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const checkAccess = useRef<() => Promise<boolean>>(async () => false);
   const revokeAccess = useRef<() => Promise<void>>(noop);
   const ownerKey = `${authGeneration}:${auth.user?.companyId ?? ''}:${auth.user?.id ?? ''}`;
-  const enabled =
-    availableInBuild && preferenceOwner === ownerKey && preferenceOn;
   const gateForOwner = gateOwner === ownerKey ? gate : 'checking';
+  const eligibilityDenied = gateForOwner === 'denied';
+  const preferenceEnabled =
+    supported && preferenceOwner === ownerKey && preferenceOn;
+  const enabled = preferenceEnabled && !eligibilityDenied;
   const canStartOfflineAction = () =>
     accessGate.current === 'unlocked' &&
     foreground.current &&
@@ -388,23 +405,39 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     gateEpoch.current += 1;
     stopPreparedObservation.current();
     stopPreparedObservation.current = noop;
-    if (protectedWork.current || accessGate.current === 'checking')
+    const denied = issue === 'denied' || accessGate.current === 'denied';
+    if (denied) changeGate('denied');
+    else if (protectedWork.current || accessGate.current === 'checking')
       changeGate('locked');
     else changeGate('open');
     setReadable(false);
-    setLockIssue(issue);
+    setLockIssue(denied ? 'denied' : issue);
     void closeOfflineDocument().catch(() => undefined);
+  };
+  const denyOfflineAccess = async () => {
+    canWrite.current = false;
+    if (accessGate.current !== 'denied') {
+      lockAccess('denied');
+      coordinator.current?.cancelTransfers();
+      if (localChoice.current && !changingChoice.current) {
+        setError(t('offline_preference_denied'));
+        setErrorSequence((previous) => previous + 1);
+      }
+    }
+    await revokeAccess.current();
   };
   const reportError = (failure: unknown) => {
     const code = (failure as { code?: string })?.code || '';
+    if (code === 'SYNC_PAUSED' || authGeneration !== sessionGeneration()) return;
     if (
       (!localChoice.current || changingChoice.current) &&
       ['OFFLINE_DISABLED', 'CONTEXT_CHANGED', 'NETWORK_UNAVAILABLE'].includes(code)
     ) return;
-    if (
-      code === 'OFFLINE_NOT_AUTHORIZED' ||
-      code === 'OFFLINE_CONTEXT_MISMATCH'
-    ) {
+    if (code === 'OFFLINE_NOT_AUTHORIZED') {
+      void denyOfflineAccess().catch(() => undefined);
+      return;
+    }
+    if (code === 'OFFLINE_CONTEXT_MISMATCH') {
       canWrite.current = false;
       setReadable(false);
       void revokeAccess.current();
@@ -419,11 +452,17 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       NetInfo.addEventListener((state) => {
         const usable =
           state.isConnected === true && state.isInternetReachable !== false;
-        network.current = usable;
+        const wasConnected = network.current;
+        network.current = state.isConnected === true;
+        if (wasConnected && !network.current && localChoice.current)
+          setServerIssue('server');
         setNetworkAvailable(usable);
-        if (usable && localChoice.current && foreground.current) {
+        setTransportAvailable(network.current);
+        if (network.current && localChoice.current && foreground.current) {
           resumeNotification.current();
-          void requestEligibleSync.current('network').catch(reportError);
+          if (accessGate.current === 'denied') {
+            if (!wasConnected) void requestRenewal.current();
+          } else void requestEligibleSync.current('network').catch(reportError);
         }
       }),
     []
@@ -437,6 +476,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       resumeNotification.current();
+      if (accessGate.current === 'denied') {
+        if (localChoice.current && network.current) void requestRenewal.current();
+        return;
+      }
       if (accessGate.current === 'locked') {
         if (localChoice.current && protectedWork.current)
           void requestUnlock.current();
@@ -484,11 +527,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     stopPreparedObservation.current();
     stopPreparedObservation.current = noop;
     startPreparedObservation.current = noop;
-    changeGate(availableInBuild ? 'checking' : 'open');
+    changeGate(supported ? 'checking' : 'open');
     setGateOwner(ownerKey);
     setPreferenceOn(false);
     setPreferenceOwner(null);
     setPreferenceChanging(false);
+    setServerIssue(null);
     setLockIssue('none');
     setUnlocking(false);
     setRenewing(false);
@@ -497,6 +541,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     setPrepared([]);
     setPreparations([]);
     setReadable(false);
+    setSyncing(false);
     canWrite.current = false;
     preparedIds.current = new Set();
     coordinator.current?.suspend();
@@ -505,7 +550,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     coordinator.current = null;
     setError(null);
     setTransitioning(false);
-    if (Platform.OS === 'web' || !auth.isAuthenticated || !auth.user) {
+    if (!supported || !auth.isAuthenticated || !auth.user) {
       setInitialized(true);
       return;
     }
@@ -524,14 +569,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         currentSequence === sequence.current &&
         generation === sessionGeneration();
       const isCurrent = () => contextIsCurrent() && !sessionChangeInProgress();
-      let selected = false;
-      if (availableInBuild) {
-        try {
-          selected = await readOfflinePreference(context);
-        } catch {
-          throw new OfflineError('OFFLINE_PREFERENCE_READ_FAILED');
-        }
-      }
+      const selected = await readOfflinePreference(context).catch(() => {
+        throw new OfflineError('OFFLINE_PREFERENCE_READ_FAILED');
+      });
       if (!isCurrent()) return;
       localChoice.current = selected;
       setPreferenceOn(selected);
@@ -542,36 +582,37 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         const expires = await localAuthorizationExpiresAt(context);
         if (expires && isCurrent())
           expiryTimer = setTimeout(() => {
-            if (!isCurrent()) return;
+            if (!isCurrent() || accessGate.current === 'denied') return;
+            if (Date.now() < expires) {
+              void scheduleExpiry().catch(reportError);
+              return;
+            }
             setReadable(false);
             canWrite.current = false;
             setError(t('offline_expired'));
             if (protectedWork.current) lockAccess('authorization');
             else void closeOfflineDocument().catch(() => undefined);
-          }, Math.max(0, expires - Date.now()));
+          }, Math.min(0x7fffffff, Math.max(0, expires - Date.now())));
       };
       checkAccess.current = async () => {
         // A context change drains already accepted local writes before changing its generation.
-        if (!availableInBuild || !contextIsCurrent()) return false;
+        const canCheck = () =>
+          contextIsCurrent() && accessGate.current !== 'denied';
+        if (!canCheck()) return false;
         const grant = await restoreLocalAuthorization(serverUrl).catch(
           () => null
         );
-        const allowed =
-          contextIsCurrent() &&
-          !!grant &&
-          serverContextKey(grant.context) === key;
-        if (contextIsCurrent()) {
-          setReadable(allowed);
-          canWrite.current = allowed;
-          if (!allowed && protectedWork.current) lockAccess('authorization');
-          else if (!allowed) void closeOfflineDocument().catch(() => undefined);
-        }
+        if (!canCheck()) return false;
+        const allowed = !!grant && serverContextKey(grant.context) === key;
+        setReadable(allowed);
+        canWrite.current = allowed;
+        if (!allowed && protectedWork.current) lockAccess('authorization');
+        else if (!allowed) void closeOfflineDocument().catch(() => undefined);
         return allowed;
       };
       const snapshot =
-        (availableInBuild ? await auth.getServerSession() : null) ||
+        (await authRef.current.getServerSession()) ||
         (await getOnlineIdentity(serverUrl));
-      // Disabled fresh installations do not create or open an offline database.
       if (!snapshot || serverContextKey(snapshot.context) !== key) {
         if (isCurrent()) changeGate('open');
         return;
@@ -579,7 +620,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       const [
         { openOfflineDatabase },
         { OfflineRepository: Repository },
-        { OfflineApi: Api },
+        { OfflineApi: Api, OfflineApiError },
         { SyncCoordinator: Coordinator }
       ] = await Promise.all([
         import('./database'),
@@ -600,7 +641,29 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       });
       fileStore.current = files;
       let lastRefresh = 0;
-      let serverDenied = false;
+      let serverSnapshot = snapshot;
+      const checkServerSession = async () => {
+        try {
+          const current = await authRef.current.resumeServerSession();
+          if (!isCurrent() || serverContextKey(current.context) !== key)
+            throw new OfflineError('CONTEXT_CHANGED');
+          serverSnapshot = current;
+          setServerIssue(null);
+          return current;
+        } catch (failure) {
+          if (!isCurrent() || (failure as { code?: string }).code === 'CONTEXT_CHANGED')
+            throw new OfflineError('CONTEXT_CHANGED');
+          const status = (failure as { status?: number }).status;
+          if (status === 401 || status === 403) {
+            setServerIssue('session');
+            throw new OfflineApiError(401, 'AUTHENTICATION_REQUIRED');
+          }
+          if ((failure as { code?: string }).code === 'OFFLINE_CONTEXT_MISMATCH')
+            throw failure;
+          setServerIssue('server');
+          throw new OfflineApiError(0, 'NETWORK_UNAVAILABLE');
+        }
+      };
       const client = new Api({
         ...context,
         deviceId: await installationId(),
@@ -628,22 +691,57 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           return credentials?.accessToken || null;
         }
       });
-      const valid = availableInBuild
-        ? await restoreLocalAuthorization(serverUrl)
-        : null;
+      const valid = await restoreLocalAuthorization(serverUrl);
       const localAllowed = !!valid && serverContextKey(valid.context) === key;
       setReadable(false);
-      canWrite.current = localAllowed && availableInBuild;
+      canWrite.current = localAllowed;
       await scheduleExpiry();
       const canPrepareCopy = () =>
         !workOrderEditors.has(navigationRef.getCurrentRoute()?.name || '');
+      const applyEligibility = async (eligibility: OfflineEligibility) => {
+        if (!isCurrent()) return;
+        if (
+          eligibility.companyId !== context.companyId ||
+          eligibility.userId !== context.userId
+        )
+          throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
+        if (eligibility.enabled && eligibility.eligible) {
+          await authorizeLocalAccess(context, eligibility, serverSnapshot);
+          if (!isCurrent() || accessGate.current === 'denied') return;
+          setServerIssue(null);
+          setReadable(true);
+          canWrite.current = true;
+          setLockIssue('none');
+          await scheduleExpiry();
+        } else {
+          await denyOfflineAccess();
+        }
+      };
+      const reportSyncError = (failure: unknown) => {
+        if (!isCurrent() || !localChoice.current || changingChoice.current) return;
+        if (failure instanceof OfflineApiError) {
+          if (failure.status === 401) {
+            setServerIssue('session');
+            return;
+          }
+          if (failure.code === 'NETWORK_UNAVAILABLE' || [502, 503, 504].includes(failure.status)) {
+            setServerIssue('server');
+            return;
+          }
+        }
+        reportError(failure);
+      };
       const sync = new Coordinator(
         repo,
         client,
         {
-          enabled: () => availableInBuild,
+          enabled: () => supported,
           online: () => network.current && canUseOfflineFeature(),
           sessionIsCurrent: isCurrent,
+          ensureServerSession: async () => {
+            if (authRef.current.localSession || serverIssueRef.current)
+              await checkServerSession();
+          },
           canPrepare: canPrepareCopy,
           canRemoveCopy: (id) => {
             const route = navigationRef.getCurrentRoute();
@@ -658,35 +756,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           onPreparationQueueChanged: (requests) => {
             if (isCurrent()) setPreparations(requests);
           },
-          onEligibility: async (eligibility) => {
-            if (!isCurrent()) return;
-            if (
-              eligibility.companyId !== context.companyId ||
-              eligibility.userId !== context.userId
-            )
-              throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
-            if (
-              availableInBuild &&
-              eligibility.enabled &&
-              eligibility.eligible
-            ) {
-              await authorizeLocalAccess(context, eligibility, snapshot);
-              if (!isCurrent()) return;
-              serverDenied = false;
-              setReadable(true);
-              canWrite.current = true;
-              setLockIssue('none');
-              await scheduleExpiry();
-            } else {
-              serverDenied = true;
-              setReadable(false);
-              canWrite.current = false;
-              if (protectedWork.current) lockAccess('authorization');
-              await revokeLocalAccess(context);
-              await closeOfflineDocument();
-              if (!isCurrent()) return;
-            }
-          },
+          onEligibility: applyEligibility,
           onStateChanged: (state) => {
             if (!isCurrent()) return;
             const finished = passRunning && state.status !== 'syncing';
@@ -695,10 +765,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             if (finished && !preparedIds.current.size && !preparingFirst)
               void reconsiderProtection().catch(reportError);
           },
-          onError: (failure) => {
-            if (isCurrent() && localChoice.current && !changingChoice.current)
-              reportError(failure);
-          }
+          onError: reportSyncError
         },
         undefined,
         files
@@ -722,7 +789,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         )
           return;
         protectedWork.current = needed;
-        if (!needed) {
+        if (!needed && accessGate.current !== 'denied') {
           changeGate('open');
           setReadable(false);
           setLockIssue('none');
@@ -731,7 +798,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       };
       const canQueue = () =>
         setupComplete &&
-        availableInBuild &&
         isCurrent() &&
         localChoice.current &&
         !changingChoice.current &&
@@ -777,10 +843,25 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
               !(await repo.getPreparationRequests()).some(
                 (request) => request.state !== 'FAILED'
               )
-            )
+            ) {
+              if (['start', 'network', 'foreground', 'connection'].includes(reason)) {
+                try {
+                  await checkServerSession();
+                  if (!ready() || accessGate.current !== 'open' || preparingFirst) return;
+                  const eligibility = await sync.checkEligibilityOnly();
+                  if (ready() && accessGate.current === 'open' && !preparingFirst)
+                    await applyEligibility(eligibility);
+                } catch (failure) {
+                  if (ready() && accessGate.current === 'open') reportSyncError(failure);
+                }
+              }
               return;
+            }
             if (!ready() || accessGate.current !== 'open' || preparingFirst)
               return;
+            if (authRef.current.localSession || serverIssueRef.current)
+              await checkServerSession();
+            if (!ready() || accessGate.current !== 'open' || preparingFirst) return;
             first = preparingFirst = true;
             const expectedEpoch = ++gateEpoch.current;
             changeGate('checking');
@@ -822,7 +903,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             (item) => item.kind === 'OPERATION' &&
               !['CONFLICT', 'REJECTED'].includes(item.status || '')
           );
-          await sync.trigger(reason);
+          try {
+            await sync.trigger(reason);
+          } catch {
+            // The coordinator has already reported the failure and scheduled any retry.
+            return;
+          }
           if (hadPending && isCurrent() && canUseOfflineFeature()) {
             const remaining = await repo.getPendingWork();
             if (!remaining.some((item) => item.kind === 'OPERATION' &&
@@ -871,7 +957,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             })
             .catch(reportError);
         const ids = items.map((item) => item.id);
-        if (availableInBuild && localChoice.current) {
+        if (localChoice.current && accessGate.current !== 'denied') {
           dispatch(removePreparedTasks(ids));
           dispatch(removePreparedLabors(ids));
           dispatch(removePreparedWorkOrders(ids));
@@ -902,10 +988,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           gateEpoch.current === expectedEpoch &&
           accessGate.current === 'locked';
         try {
-          if (serverDenied) {
-            if (stillWaiting()) setLockIssue('denied');
-            return;
-          }
           if (!(await canVerifyDeviceOwner())) {
             if (stillWaiting()) setLockIssue('unavailable');
             return;
@@ -961,12 +1043,15 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         }
       };
       requestRenewal.current = async () => {
+        const startingGate = accessGate.current;
         if (
           renewingNow.current ||
           unlockingNow.current ||
           !isCurrent() ||
           !foreground.current ||
-          accessGate.current !== 'locked'
+          !localChoice.current ||
+          changingChoice.current ||
+          (startingGate !== 'locked' && startingGate !== 'denied')
         )
           return;
         renewingNow.current = true;
@@ -975,86 +1060,81 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         const stillLocked = () =>
           isCurrent() &&
           gateEpoch.current === expectedEpoch &&
-          accessGate.current === 'locked' &&
+          accessGate.current === startingGate &&
           foreground.current &&
+          localChoice.current &&
+          !changingChoice.current &&
           coordinator.current === sync;
         let renewed = false;
         try {
           if (!network.current) {
-            setLockIssue('authorization');
+            if (startingGate === 'locked') setLockIssue('authorization');
             return;
           }
           // A local session or stored credentials alone cannot renew a grant.
           // The eligibility response must come from this authenticated server.
-          const before = await auth.getServerSession();
+          const before = await checkServerSession();
           if (!stillLocked()) return;
-          if (!before || serverContextKey(before.context) !== key) {
-            setLockIssue('session');
-            return;
-          }
           const eligibility = await sync.checkEligibilityOnly();
           if (!stillLocked()) return;
           if (!network.current) {
-            setLockIssue('authorization');
-            return;
-          }
-          if (!eligibility.enabled || !eligibility.eligible) {
-            serverDenied = true;
-            await revokeLocalAccess(context);
-            if (stillLocked()) setLockIssue('denied');
+            if (startingGate === 'locked') setLockIssue('authorization');
             return;
           }
           if (
             eligibility.companyId !== context.companyId ||
             eligibility.userId !== context.userId
           ) {
-            setLockIssue('session');
+            if (startingGate === 'locked') setLockIssue('session');
             return;
           }
-          const after = await auth.getServerSession();
-          if (!stillLocked()) return;
-          if (!after || serverContextKey(after.context) !== key) {
-            setLockIssue('session');
+          if (!eligibility.enabled || !eligibility.eligible) {
+            await denyOfflineAccess();
             return;
           }
-          await authorizeLocalAccess(context, eligibility, after);
+          await authorizeLocalAccess(context, eligibility, before);
           if (!stillLocked()) return;
-          serverDenied = false;
           await scheduleExpiry();
           if (!stillLocked()) return;
           setLockIssue('none');
           renewed = true;
         } catch (failure) {
           if (stillLocked()) {
-            const status = (failure as { status?: number })?.status;
-            if (status === 403) {
-              serverDenied = true;
-              await revokeLocalAccess(context).catch(() => undefined);
-            }
-            if (!stillLocked()) return;
-            setLockIssue(
-              status === 401
-                ? 'session'
-                : status === 403
-                ? 'denied'
-                : 'authorization'
-            );
+            const { status, code } = failure as { status?: number; code?: string };
+            if (
+              status === 403 &&
+              code !== 'CONTEXT_MISMATCH' &&
+              code !== 'OFFLINE_CONTEXT_MISMATCH'
+            )
+              await denyOfflineAccess().catch(() => undefined);
+            else if (startingGate === 'locked')
+              setLockIssue(status === 401 || status === 403 ? 'session' : 'server');
           }
         } finally {
           if (currentSequence === sequence.current) renewingNow.current = false;
           if (isCurrent()) setRenewing(false);
         }
-        if (renewed && stillLocked()) void requestUnlock.current();
+        if (renewed && stillLocked()) {
+          setError(null);
+          if (protectedWork.current) {
+            changeGate('locked');
+            void requestUnlock.current();
+          } else {
+            changeGate('open');
+            observePrepared();
+            void requestEligibleSync.current('renewal').catch(reportError);
+          }
+        }
       };
       changePreference.current = async (next) => {
         const expectedEpoch = gateEpoch.current;
         const canChange = () =>
-          availableInBuild &&
           isCurrent() &&
           foreground.current &&
           gateEpoch.current === expectedEpoch &&
           (accessGate.current === 'open' ||
             accessGate.current === 'unlocked' ||
+            accessGate.current === 'denied' ||
             (next && !localChoice.current && accessGate.current === 'locked'));
         if (!canChange()) throw new OfflineError('OFFLINE_DISABLED');
         if (changingChoice.current) throw new OfflineError('CONTEXT_BUSY');
@@ -1068,9 +1148,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             : null;
           if (
             next &&
+            !network.current &&
             savedGrant &&
             serverContextKey(savedGrant.context) === key &&
-            !serverDenied
+            accessGate.current !== 'denied'
           ) {
             if (!canChange()) throw new OfflineError('CONTEXT_CHANGED');
             if (!(await canVerifyDeviceOwner()))
@@ -1087,11 +1168,21 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             if (!(await canVerifyDeviceOwner()))
               throw new OfflineError('DEVICE_LOCK_REQUIRED');
             if (!canChange()) throw new OfflineError('CONTEXT_CHANGED');
-            const session = await auth.getServerSession();
+            const session = await authRef.current.getServerSession();
             if (!canChange()) throw new OfflineError('CONTEXT_CHANGED');
             if (!session || serverContextKey(session.context) !== key)
               throw new OfflineError('AUTHENTICATION_REQUIRED');
-            const eligibility = await sync.checkEligibilityOnly();
+            const eligibility = await sync
+              .checkEligibilityOnly()
+              .catch(async (failure) => {
+                if (
+                  canChange() &&
+                  failure instanceof OfflineApiError &&
+                  failure.code === 'OFFLINE_NOT_AUTHORIZED'
+                )
+                  await denyOfflineAccess();
+                throw failure;
+              });
             if (!canChange()) throw new OfflineError('CONTEXT_CHANGED');
             if (!network.current) throw new OfflineError('NETWORK_UNAVAILABLE');
             if (
@@ -1100,11 +1191,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             )
               throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
             if (!eligibility.enabled || !eligibility.eligible) {
-              serverDenied = true;
-              await revokeLocalAccess(context);
+              await denyOfflineAccess();
               throw new OfflineError('OFFLINE_NOT_AUTHORIZED');
             }
-            const confirmedSession = await auth.getServerSession();
+            const confirmedSession = await authRef.current.getServerSession();
             if (!canChange()) throw new OfflineError('CONTEXT_CHANGED');
             if (
               !confirmedSession ||
@@ -1141,11 +1231,16 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           setPreferenceOn(next);
           setError(null);
           if (next && protectedWork.current) {
-            serverDenied = false;
-            if (accessGate.current !== 'locked') lockAccess();
+            if (accessGate.current === 'denied') changeGate('locked');
+            else if (accessGate.current !== 'locked') lockAccess();
             setLockIssue('none');
             void requestUnlock.current();
           } else if (next) {
+            if (accessGate.current === 'denied') {
+              changeGate('open');
+              setLockIssue('none');
+              observePrepared();
+            }
             void repo
               .getPreparationRequests()
               .then((requests) => {
@@ -1169,7 +1264,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       changeGate(needsLock ? 'locked' : 'open');
       setLockIssue(needsLock && !localAllowed ? 'authorization' : 'none');
       if (!needsLock) observePrepared();
-      if (availableInBuild) {
+      if (supported) {
         const queueNotification = async ({
           date,
           request
@@ -1259,8 +1354,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       }
       setPreparedRuntime({
         hasPreparation: (id) =>
-          availableInBuild &&
           localChoice.current &&
+          accessGate.current !== 'denied' &&
           isCurrent() &&
           preparedIds.current.has(id),
         refresh: (id) =>
@@ -1358,8 +1453,11 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         setupComplete = true;
         setInitialized(true);
         resumeNotification.current();
-        if (needsLock && foreground.current && localChoice.current)
-          void requestUnlock.current();
+        if (needsLock && foreground.current && localChoice.current) {
+          if (!localAllowed && network.current && !authRef.current.localSession)
+            void requestRenewal.current();
+          else void requestUnlock.current();
+        }
         if (!needsLock && foreground.current && network.current)
           void requestEligibleSync.current('start').catch(reportError);
       }
@@ -1404,7 +1502,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     auth.isAuthenticated,
     auth.user?.id,
     auth.user?.companyId,
-    availableInBuild,
+    supported,
     authGeneration,
     setupRetry
   ]);
@@ -1477,11 +1575,18 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     [repository]
   );
   const lockVisible =
-    availableInBuild &&
+    supported &&
     auth.isAuthenticated &&
     (lockIssue === 'preference' ||
       (preferenceOwner !== ownerKey && gateForOwner === 'checking') ||
-      (enabled && (gateForOwner === 'checking' || gateForOwner === 'locked')));
+      (preferenceEnabled &&
+        (gateForOwner === 'checking' ||
+          gateForOwner === 'locked' ||
+          (eligibilityDenied && (!transportAvailable || auth.localSession)))));
+  useEffect(() => {
+    if (enabled && initialized && transportAvailable && lockIssue === 'authorization')
+      void requestRenewal.current();
+  }, [enabled, initialized, transportAvailable, lockIssue]);
   const value: OfflineContextValue = {
     saveStatusDraft: (id, input, revision) => {
       const writing = persistTime((repo) =>
@@ -1548,7 +1653,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         await repository.abandonTimeDraft(id, revision);
       }),
     enabled,
-    availableInBuild,
+    preferenceEnabled,
+    eligibilityDenied,
     preferenceChanging,
     setPreference: (next) =>
       authGeneration === sessionGeneration() && !sessionChangeInProgress()
@@ -1557,7 +1663,15 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     initialized,
     readable: projectionsOpen,
     writable: projectionsOpen,
-    networkAvailable,
+    networkAvailable: enabled
+      ? transportAvailable && !auth.localSession && !serverIssue
+      : networkAvailable,
+    serverConnectionIssue: transportAvailable ? serverIssue : null,
+    retryConnection: async () => {
+      if (!enabled || !network.current) return;
+      if (accessGate.current === 'locked') await requestRenewal.current();
+      else await requestEligibleSync.current('connection').catch(() => {});
+    },
     syncing,
     error,
     errorSequence,
@@ -1616,7 +1730,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         void requestEligibleSync.current('place-freed').catch(reportError);
     },
     refresh: async (id) => {
-      if (!canUseOfflineFeature()) throw new OfflineError('OFFLINE_DISABLED');
+      if (!canUseOfflineFeature()) throw new OfflineError('SYNC_PAUSED');
       if (coordinator.current) await coordinator.current.refresh(id);
     },
     removePreparation: async (id) => {
@@ -1788,11 +1902,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         onRequestClose={() => undefined}
       >
         <OfflineLockScreen
+          networkAvailable={transportAvailable}
           waiting={gateForOwner === 'checking'}
           unlocking={unlocking || renewing}
           issue={lockIssue}
           onRetry={() => {
-            if (lockIssue === 'authorization' || lockIssue === 'denied')
+            if (['authorization', 'denied', 'server'].includes(lockIssue))
               void requestRenewal.current();
             else if (requestUnlock.current === noop)
               setSetupRetry((value) => value + 1);

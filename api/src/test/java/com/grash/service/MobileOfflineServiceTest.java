@@ -1,7 +1,6 @@
 package com.grash.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.grash.configuration.MobileOfflineProperties;
 import com.grash.dto.TaskShowDTO;
 import com.grash.dto.offline.*;
 import com.grash.exception.CustomException;
@@ -24,7 +23,6 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MobileOfflineServiceTest {
-    @Mock MobileOfflineProperties properties;
     @Mock MobileOfflineRepository repository;
     @Mock MobileOfflineSnapshotService snapshots;
     @Mock MobileOfflineAccessService access;
@@ -44,7 +42,7 @@ class MobileOfflineServiceTest {
     Task task;
 
     @BeforeEach void setup() {
-        service = new MobileOfflineService(properties, repository, snapshots, access, tasks, mutations, mapper, json, comments, commentRepository, files, workOrders, events, labors, laborRepository);
+        service = new MobileOfflineService(repository, snapshots, access, tasks, mutations, mapper, json, comments, commentRepository, files, workOrders, events, labors, laborRepository);
         Company company = new Company(); company.setId(52L);
         user = new User(); user.setId(34L); user.setCompany(company);
         WorkOrder wo = new WorkOrder(); wo.setId(10L); wo.setCompany(company);
@@ -57,7 +55,10 @@ class MobileOfflineServiceTest {
                 3L, "B", Instant.parse("2026-11-03T12:00:00Z"));
     }
 
-    void eligible() { when(properties.isEligible(user)).thenReturn(true); }
+    void eligible() {
+        when(access.authorizationExpiry(eq(user), any())).thenAnswer(call ->
+                Optional.of(call.<Instant>getArgument(1).plus(Duration.ofDays(30))));
+    }
     void writable() {
         when(access.existsInCompany(10L, user)).thenReturn(true);
         when(access.canView(10L, user)).thenReturn(true);
@@ -150,17 +151,22 @@ class MobileOfflineServiceTest {
         verify(commentRepository, never()).delete(any(Comment.class));
     }
 
-    @Test void localGrantIsSevenDaysAndMissingEligibilityDoesNotGrantAccess() {
+    @Test void eligibilityReturnsTheAuthorizedDeadlineOnlyForAnEligibleAccount() {
         var denied = service.eligibility(user); assertNull(denied.authorizedUntil()); assertFalse(denied.eligible());
-        eligible();
+        Instant expiry = Instant.now().plus(Duration.ofDays(2));
+        when(access.authorizationExpiry(eq(user), any())).thenReturn(Optional.of(expiry));
         var allowed = service.eligibility(user);
-        assertEquals(Duration.ofDays(7), Duration.between(allowed.serverTime(), allowed.authorizedUntil()));
+        assertTrue(allowed.enabled());
+        assertTrue(allowed.eligible());
+        assertEquals(expiry, allowed.authorizedUntil());
     }
 
-    @Test void disabledFeatureNeverMutatesOrPrepares() {
+    @Test void ineligibleAccountCannotMutatePrepareOrDownload() {
         assertEquals(403, assertThrows(CustomException.class, () -> service.submit(operation(), user)).getHttpStatus().value());
         assertThrows(CustomException.class, () -> service.prepare(10, UUID.randomUUID(), user));
-        verifyNoInteractions(repository, tasks, mutations, snapshots);
+        assertEquals("OFFLINE_NOT_AUTHORIZED", assertThrows(CustomException.class,
+                () -> service.downloadFile(10, 1, user)).getMessage());
+        verifyNoInteractions(repository, tasks, mutations, snapshots, files);
     }
 
     @Test void appliedReceiptAndMutationUseStableIdAndReplayDoesNotInvokeMutationAgain() throws Exception {
@@ -222,7 +228,7 @@ class MobileOfflineServiceTest {
         when(repository.receipt(52L, 34L, id)).thenReturn(Optional.of(new MobileOfflineRepository.Receipt(id, 10, "hash", stored)));
         var receipts = service.receipts(List.of(id), user);
         assertNull(receipts.results().get(0).task()); assertEquals(APPLIED, receipts.results().get(0).status());
-        verifyNoInteractions(properties);
+        verify(access, never()).authorizationExpiry(any(), any());
     }
 
     @Test void receiptLookupIsBoundedAndAlwaysScopedToCurrentOwner() {
@@ -249,14 +255,14 @@ class MobileOfflineServiceTest {
         UUID device = UUID.randomUUID();
         service.removePreparation(10, device, user);
         verify(repository).removePreparation(52, 34, device, 10);
-        verifyNoInteractions(properties, snapshots, tasks);
+        verifyNoInteractions(access, snapshots, tasks);
     }
 
     @Test void anotherAccountCannotSubmitTheOriginalImmutableOperation() {
         var op = operation();
         user.setId(35L);
         assertEquals("OFFLINE_CONTEXT_MISMATCH", assertThrows(CustomException.class, () -> service.submit(op, user)).getMessage());
-        verifyNoInteractions(repository, properties, mutations);
+        verifyNoInteractions(repository, access, mutations);
     }
 
     @Test void ownValueAndNotesChainUsesOnlyPredecessorVersionAndDetectsInterveningWebEdit() {
@@ -371,7 +377,7 @@ class MobileOfflineServiceTest {
         Company anotherCompany = new Company(); anotherCompany.setId(53L); user.setCompany(anotherCompany);
         assertEquals("OFFLINE_CONTEXT_MISMATCH", assertThrows(CustomException.class,
                 () -> service.submit(op, user)).getMessage());
-        verifyNoInteractions(repository, properties, comments, commentRepository, access);
+        verifyNoInteractions(repository, comments, commentRepository, access);
     }
 
     @Test void commentWithoutCurrentViewAccessRecordsRejectionWithoutCreation() {
@@ -395,7 +401,8 @@ class MobileOfflineServiceTest {
         var deleted = service.receipts(List.of(id), user).results().get(0);
         assertEquals(MobileOfflineResult.Visibility.COMMENT_DELETED, deleted.visibility());
         assertEquals(99L, deleted.commentId());
-        verifyNoInteractions(properties, comments);
+        verify(access, never()).authorizationExpiry(any(), any());
+        verifyNoInteractions(comments);
     }
 
     @Test void serializedOperationAboveTwoMiBIsRejectedBeforeReservation() {
@@ -557,7 +564,8 @@ class MobileOfflineServiceTest {
         var hidden = service.receipts(List.of(start.operationId()), user).results().get(0);
         assertEquals(APPLIED, hidden.status()); assertNull(hidden.timeResult());
         assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, hidden.visibility());
-        verifyNoInteractions(labors, properties);
+        verify(access, never()).authorizationExpiry(any(), any());
+        verifyNoInteractions(labors);
     }
 
     private MobileOfflineOperation statusOperation(com.grash.model.enums.Status status, long revision, UUID predecessor,

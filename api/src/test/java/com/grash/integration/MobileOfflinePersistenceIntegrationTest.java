@@ -38,7 +38,7 @@ import static com.grash.utils.Helper.setCurrentUser;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers(disabledWithoutDocker = true)
-@TestPropertySource(properties = {"mobile-offline.enabled=true", "mobile-offline.allowed-accounts=*:*",
+@TestPropertySource(properties = {"cloud-version=true",
         "license-key=", "license-file-path=", "spring.quartz.job-store-type=jdbc",
         "spring.quartz.jdbc.initialize-schema=never", "spring.quartz.auto-startup=false",
         "spring.quartz.properties.org.quartz.jobStore.driverDelegateClass=org.quartz.impl.jdbcjobstore.PostgreSQLDelegate",
@@ -57,12 +57,17 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
     @Autowired WorkOrderService workOrderService;
     @Autowired Scheduler scheduler;
     @Autowired DataSource dataSource;
+    @Autowired SubscriptionPlanService subscriptionPlans;
     User user;
     WorkOrder workOrder;
     Task task;
 
     @BeforeEach void fixture() {
-        Company company = new Company(); company.setName("Offline isolated test"); em.persist(company);
+        Subscription subscription = Subscription.builder().activated(true).usersCount(5)
+                .subscriptionPlan(subscriptionPlans.findByCode("PROFESSIONAL").orElseThrow()).build();
+        em.persist(subscription);
+        Company company = new Company(); company.setName("Offline isolated test");
+        company.setSubscription(subscription); em.persist(company);
         Role role = new Role(); role.setName("Offline worker"); role.setRoleType(RoleType.ROLE_CLIENT);
         role.setCompanySettings(company.getCompanySettings());
         role.setViewPermissions(new HashSet<>(Set.of(PermissionEntity.WORK_ORDERS)));
@@ -84,6 +89,22 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
     MobileOfflineOperation operation(long version) {
         return new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(), workOrder.getId(), task.getId(),
                 MobileOfflineOperation.Type.SET_TASK_VALUE, version, "B", Instant.now());
+    }
+
+    @Test void changingToFreeBlocksNewWorkButKeepsReceiptsAndPreparationRelease() {
+        UUID device = UUID.randomUUID();
+        long workOrderId = workOrder.getId();
+        offline.prepare(workOrderId, device, user);
+        var submitted = operation(task.getVersion());
+        assertEquals(APPLIED, offline.submit(submitted, user).status());
+
+        user.getCompany().getSubscription().setSubscriptionPlan(subscriptionPlans.findByCode("FREE").orElseThrow());
+        assertFalse(offline.eligibility(user).eligible());
+        assertEquals("OFFLINE_NOT_AUTHORIZED", assertThrows(CustomException.class,
+                () -> offline.submit(operation(task.getVersion()), user)).getMessage());
+        assertEquals(APPLIED, offline.receipts(List.of(submitted.operationId()), user).results().get(0).status());
+        offline.removePreparation(workOrderId, device, user);
+        assertTrue(receipts.preparedIds(user.getCompany().getId(), user.getId(), device).isEmpty());
     }
 
     @Test void connectedNotesPreserveValueAndOfflineDraftBaseThenConflicts() {
@@ -571,11 +592,14 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
                 Company company = em.find(Company.class, companyId);
                 if (company != null) {
                     CompanySettings settings = company.getCompanySettings();
+                    Subscription subscription = company.getSubscription();
                     company.setCompanySettings(null);
                     if (settings != null) settings.setCompany(null);
                     em.flush();
                     if (settings != null) em.remove(settings);
                     em.remove(company);
+                    em.flush();
+                    em.remove(subscription);
                 }
             });
         }

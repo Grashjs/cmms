@@ -224,8 +224,8 @@
   offline_disabled: 'Çevrimdışı mod askıya alındı. Yerel çalışma korunuyor.',
   offline_reconnect:
     'Bekleyen gönderimleri doğrulamak için bu hesapla yeniden bağlanın.',
-  offline_expired:
-    'Yerel erişimi yenilemek için bağlanın. Çalışmanız korunuyor.',
+  offline_expired: "Çevrimdışı erişimin süresi doldu. Çalışmanız korundu. Erişimi yenilemek ve çalışmanıza yeniden ulaşmak için telefonunuzu ağa bağlayın.",
+  offline_server_unavailable: "Sunucuya ulaşılamıyor",
   offline_load_error: 'Yerel depolama açılamadı. Dosyalarınız korunuyor.',
   offline_limit:
     'Bu hazırlık çevrimdışı sınırları aşıyor. Önceki tam kopya korunuyor.',

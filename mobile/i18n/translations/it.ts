@@ -229,8 +229,8 @@ const locale = {
     'Modalità offline sospesa. Il lavoro locale viene conservato.',
   offline_reconnect:
     'Riconnetti questo account per verificare gli invii in attesa.',
-  offline_expired:
-    'Connettiti per rinnovare l’accesso locale. Il tuo lavoro viene conservato.',
+  offline_expired: "L’accesso offline è scaduto. Il tuo lavoro è stato conservato. Ricollega il telefono alla rete per rinnovare l’accesso e ritrovare il tuo lavoro.",
+  offline_server_unavailable: "Server non disponibile",
   offline_load_error:
     'Impossibile aprire l’archivio locale. I tuoi file vengono conservati.',
   offline_limit:

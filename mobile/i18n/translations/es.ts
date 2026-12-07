@@ -229,8 +229,8 @@ const locale = {
     'Modo sin conexión suspendido. Se conserva el trabajo local.',
   offline_reconnect:
     'Vuelva a conectar esta cuenta para verificar los envíos pendientes.',
-  offline_expired:
-    'Conéctese para renovar el acceso local. Se conserva su trabajo.',
+  offline_expired: "El acceso sin conexión ha caducado. Tu trabajo se ha conservado. Vuelve a conectar el teléfono a la red para renovar el acceso y recuperar tu trabajo.",
+  offline_server_unavailable: "Servidor no disponible",
   offline_load_error:
     'No se pudo abrir el almacenamiento local. Sus archivos se conservan.',
   offline_limit:
