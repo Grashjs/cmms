@@ -1544,6 +1544,7 @@ export class OfflineRepository {
       );
     // The receipt owns only this submission, never a newer signature or feedback draft.
     await this.commit(records);
+    return settled;
   }
 
   private async lastTimerOperation(
@@ -2230,7 +2231,8 @@ export class OfflineRepository {
           laborId: start.request.time.laborId,
           laborVersion: start.request.time.laborVersion,
           timerStatusRevision: start.request.time.timerStatusRevision,
-          predecessorOperationId: start.request.predecessorOperationId
+          predecessorOperationId: start.request.predecessorOperationId,
+          statusPredecessorOperationId: start.request.time.statusPredecessorOperationId
         };
         records.push(
           this.change(startRow!, {
@@ -2298,6 +2300,9 @@ export class OfflineRepository {
             periodId: draft.periodId,
             startedAt: draft.startedAt,
             timerStatusRevision: draft.timerStatusRevision,
+            ...(draft.statusPredecessorOperationId
+              ? { statusPredecessorOperationId: draft.statusPredecessorOperationId }
+              : {}),
             ...(draft.laborId == null
               ? {}
               : { laborId: draft.laborId, laborVersion: draft.laborVersion })
@@ -2978,7 +2983,8 @@ export class OfflineRepository {
       String(operation.request.workOrderId)
     );
     const snapshot = workOrder ? json<OfflineSnapshot>(workOrder) : null;
-    const records: Model[] = [];
+    const updates: { row: Model; receipt: OperationReceipt; confirmed: boolean }[] = [];
+    let draftToRemove: Model | null = null;
     let unavailable = false;
     for (const entry of entries) {
       const { operation: op } = entry;
@@ -3035,14 +3041,7 @@ export class OfflineRepository {
         result.visibility === 'LABOR_DELETED' ||
         hidden ||
         !!(time && canonical && canonical.version >= time.laborVersion);
-      records.push(
-        this.change(entry.row, {
-          status: result.status,
-          receipt: JSON.stringify(result),
-          updated_at: this.now(),
-          snapshot_confirmed: !!confirmed
-        })
-      );
+      updates.push({ row: entry.row, receipt: result, confirmed: !!confirmed });
       unavailable ||= hidden || result.code === 'TARGET_NOT_FOUND';
       if (op.request.type === 'STOP_TIMER' && result.status === 'APPLIED') {
         const draft = await this.find(
@@ -3053,9 +3052,20 @@ export class OfflineRepository {
           draft &&
           json<TimerDraft>(draft).periodId === op.request.time.periodId
         )
-          records.push(draft.prepareDestroyPermanently());
+          draftToRemove = draft;
       }
     }
+    // Preparing WatermelonDB records changes their in-memory state. Wait until
+    // both receipts are validated before preparing either change.
+    const records = updates.map((update) =>
+      this.change(update.row, {
+        status: update.receipt.status,
+        receipt: JSON.stringify(update.receipt),
+        updated_at: this.now(),
+        snapshot_confirmed: update.confirmed
+      })
+    );
+    if (draftToRemove) records.push(draftToRemove.prepareDestroyPermanently());
     if (unavailable && workOrder && raw(workOrder, 'available'))
       records.push(
         this.change(workOrder, {
@@ -3067,25 +3077,23 @@ export class OfflineRepository {
       );
     // Receipts settle identities only. The complete snapshot owns server totals.
     await this.commit(records);
+    return updates.map((update) => update.receipt);
   }
 
-  async applyReceipt(receipt: OperationReceipt): Promise<void> {
+  /** Return the receipts written by the local transaction. */
+  async applyReceipt(receipt: OperationReceipt): Promise<OperationReceipt[]> {
     this.assertStorage();
     if (!['APPLIED', 'CONFLICT', 'REJECTED'].includes(receipt.status))
       throw new OfflineError('INVALID_RECEIPT');
-    await this.database.write(async () => {
+    return this.database.write(async () => {
       const row = await this.find(OPERATIONS, receipt.operationId);
-      if (!row) return;
+      if (!row) return [];
       const operation = this.operation(row);
-      if (operation.status === 'ABANDONED') return;
-      if (isStatusOperation(operation.request)) {
-        await this.applyStatusReceipt(row, operation, receipt);
-        return;
-      }
-      if (isTimeOperation(operation.request)) {
-        await this.applyTimeReceipt(row, operation, receipt);
-        return;
-      }
+      if (operation.status === 'ABANDONED') return [];
+      if (isStatusOperation(operation.request))
+        return [await this.applyStatusReceipt(row, operation, receipt)];
+      if (isTimeOperation(operation.request))
+        return this.applyTimeReceipt(row, operation, receipt);
       if (
         operation.request.type === 'UPDATE_COMMENT' ||
         operation.request.type === 'DELETE_COMMENT'
@@ -3115,7 +3123,7 @@ export class OfflineRepository {
             availability_revision: Number(raw(workOrder, 'availability_revision')) + 1
           }));
         await this.commit(records);
-        return;
+        return [receipt];
       }
       // The result is final, but the server re-evaluates comment visibility on
       // receipt reads. This also resolves deletion before the first snapshot.
@@ -3134,19 +3142,20 @@ export class OfflineRepository {
           operation.receipt.visibility === 'FILE_DELETED' ||
           operation.receipt.visibility === receipt.visibility
         )
-          return;
-        await this.applyFileReceipt(row, operation, {
+          return [];
+        const settled = {
           ...operation.receipt,
           visibility: receipt.visibility
-        });
-        return;
+        };
+        await this.applyFileReceipt(row, operation, settled);
+        return [settled];
       }
       if (operation.receipt) {
         if (
           operation.request.type !== 'CREATE_COMMENT' ||
           operation.status !== 'APPLIED'
         )
-          return;
+          return [];
         if (
           receipt.status !== 'APPLIED' ||
           receipt.commentId !== operation.receipt.commentId ||
@@ -3157,14 +3166,14 @@ export class OfflineRepository {
           operation.receipt.visibility === 'COMMENT_DELETED' ||
           operation.receipt.visibility === receipt.visibility
         )
-          return;
+          return [];
         // Retain the original result; only visibility is mutable.
         receipt = { ...operation.receipt, visibility: receipt.visibility };
       }
       const request = operation.request;
       if (!isTaskOperation(request) && request.type !== 'CREATE_COMMENT') {
         await this.applyFileReceipt(row, operation, receipt);
-        return;
+        return [receipt];
       }
       const workOrder = await this.find(
         WORK_ORDERS,
@@ -3284,6 +3293,7 @@ export class OfflineRepository {
       }
       // Comment acknowledgements are compact. Only a complete snapshot changes the canonical thread.
       await this.commit(records);
+      return [receipt];
     });
   }
 

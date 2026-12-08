@@ -27,6 +27,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.LongPredicate;
 import static com.grash.dto.offline.MobileOfflineResult.Status.*;
 
 @Service
@@ -99,7 +100,7 @@ public class MobileOfflineService {
             return readable(previous, user);
         }
         String error = files.validationError(transfer, bytes, digest, user);
-        if (error == null) error = files.consumeUpload(user);
+        if (error == null) files.consumeUpload(user);
         var stored = error == null ? files.store(transfer, bytes, user) : null;
         var result = new MobileOfflineResult(transferId, error == null ? APPLIED : REJECTED,
                 error == null ? "APPLIED" : error, null, now, null, null, MobileOfflineResult.Visibility.VISIBLE,
@@ -213,14 +214,15 @@ public class MobileOfflineService {
         if (operation.occurredAt().isAfter(now.plusSeconds(120)))
             return result(operation, REJECTED, "INVALID_STATUS_DATE", null, now);
         long revision = change.baseRevision();
-        Set<com.grash.dto.WorkOrderTimerRun> expectedRuns = new HashSet<>(change.activeTimerRuns());
+        Set<com.grash.dto.WorkOrderTimerRun> stoppedRuns = new LinkedHashSet<>();
         if (operation.predecessorOperationId() != null) {
             var previous = acceptedDependency(operation.predecessorOperationId(), operation, user);
             if (previous == null || previous.statusResult() == null
                     || previous.statusResult().chainBaseRevision() != change.baseRevision())
                 return result(operation, REJECTED, "INVALID_STATUS_PREDECESSOR", null, now);
             revision = previous.statusResult().revision();
-            if (previous.statusResult().stoppedTimerRuns() != null) expectedRuns.removeAll(previous.statusResult().stoppedTimerRuns());
+            if (previous.statusResult().stoppedTimerRuns() != null)
+                stoppedRuns.addAll(previous.statusResult().stoppedTimerRuns());
         }
         for (UUID dependencyId : change.dependencyOperationIds()) {
             var dependency = acceptedDependency(dependencyId, operation, user);
@@ -230,17 +232,21 @@ public class MobileOfflineService {
                 return result(operation, REJECTED, "INVALID_STATUS_DEPENDENCY", null, now);
             if (dependency.timeResult() != null && "TIMER_STOPPED".equals(dependency.code())
                     && dependency.timeResult().timerRunId() != null) {
-                expectedRuns.remove(new com.grash.dto.WorkOrderTimerRun(dependency.timeResult().laborId(), dependency.timeResult().timerRunId()));
+                stoppedRuns.add(new com.grash.dto.WorkOrderTimerRun(dependency.timeResult().laborId(), dependency.timeResult().timerRunId()));
             }
             if (dependency.statusResult() != null && dependency.statusResult().stoppedTimerRuns() != null)
-                expectedRuns.removeAll(dependency.statusResult().stoppedTimerRuns());
+                stoppedRuns.addAll(dependency.statusResult().stoppedTimerRuns());
         }
+        Set<com.grash.dto.WorkOrderTimerRun> expectedRuns = new HashSet<>(change.activeTimerRuns());
+        expectedRuns.removeAll(stoppedRuns);
         var outcome = workOrders.applyOfflineStatus(operation.workOrderId(), change, revision,
                 List.copyOf(expectedRuns), user, platform, operation.operationId());
         if (outcome.error() != null) return result(operation, outcome.conflict() ? CONFLICT : REJECTED, outcome.error(), null, now);
         WorkOrder saved = outcome.workOrder();
+        // Carry accepted stops across the whole chain, including statuses which stop no timer.
+        stoppedRuns.addAll(outcome.stoppedTimerRuns());
         var details = new MobileOfflineStatusResult(saved.getStatus(), saved.getTimerStatusRevision(), change.baseRevision(),
-                operation.occurredAt(), saved.getCompletedOn() == null ? null : saved.getCompletedOn().toInstant(), outcome.stoppedTimerRuns());
+                operation.occurredAt(), saved.getCompletedOn() == null ? null : saved.getCompletedOn().toInstant(), List.copyOf(stoppedRuns));
         return new MobileOfflineResult(operation.operationId(), APPLIED, "STATUS_CHANGED", null, now,
                 null, null, MobileOfflineResult.Visibility.VISIBLE, null, null, null, null, null, null, details);
     }
@@ -412,40 +418,64 @@ public class MobileOfflineService {
     public MobileOfflineReceipts receipts(List<UUID> ids, User user) {
         if (ids == null || ids.isEmpty() || ids.size() > MobileOfflineLimits.PILOT.receiptIds() || ids.stream().anyMatch(Objects::isNull))
             throw new CustomException("RECEIPT_LIMIT_EXCEEDED", HttpStatus.BAD_REQUEST);
+        long company = user.getCompany().getId();
+        List<UUID> requested = new ArrayList<>(new LinkedHashSet<>(ids));
+        Map<UUID, MobileOfflineRepository.Receipt> saved = new HashMap<>();
+        Map<UUID, MobileOfflineResult> decoded = new HashMap<>();
+        Set<Long> taskIds = new HashSet<>();
+        Map<Long, Boolean> visible = new HashMap<>();
+        for (var receipt : repository.receipts(company, user.getId(), requested)) {
+            var result = decode(receipt);
+            saved.put(receipt.operationId(), receipt);
+            decoded.put(receipt.operationId(), result);
+            boolean allowed = visible.computeIfAbsent(receipt.workOrderId(), id -> access.canView(id, user));
+            if (allowed && result.task() != null && result.task().getId() != null)
+                taskIds.add(result.task().getId());
+        }
+        Map<Long, Long> taskWorkOrders = new HashMap<>();
+        if (!taskIds.isEmpty())
+            for (var target : taskRepository.findReceiptTargets(taskIds, company))
+                taskWorkOrders.put(target.getTaskId(), target.getWorkOrderId());
         List<MobileOfflineResult> results = new ArrayList<>();
         List<UUID> missing = new ArrayList<>();
-        for (UUID id : new LinkedHashSet<>(ids)) {
-            var receipt = repository.receipt(user.getCompany().getId(), user.getId(), id);
-            if (receipt.isPresent()) results.add(readable(receipt.get(), user));
-            else missing.add(id);
+        for (UUID id : requested) {
+            var receipt = saved.get(id);
+            if (receipt == null) missing.add(id);
+            else results.add(readable(decoded.get(id), receipt.workOrderId(), user, visible.get(receipt.workOrderId()),
+                    taskId -> Objects.equals(taskWorkOrders.get(taskId), receipt.workOrderId())));
         }
         return new MobileOfflineReceipts(results, missing);
     }
 
     private MobileOfflineResult readable(MobileOfflineRepository.Receipt receipt, User user) {
-        MobileOfflineResult result = decode(receipt);
-        boolean workOrderVisible = access.canView(receipt.workOrderId(), user);
+        return readable(decode(receipt), receipt.workOrderId(), user, access.canView(receipt.workOrderId(), user),
+                taskId -> taskRepository.existsByIdAndCompany_IdAndWorkOrder_Id(taskId,
+                        user.getCompany().getId(), receipt.workOrderId()));
+    }
+
+    private MobileOfflineResult readable(MobileOfflineResult result, long workOrderId, User user,
+                                         boolean workOrderVisible, LongPredicate taskExists) {
         if (result.statusResult() != null) return workOrderVisible ? result : result.withoutStatusDetails();
         if (result.timeResult() != null || result.startReceipt() != null) {
             if (!workOrderVisible) return result.withoutTimeDetails();
             boolean exists = result.timeResult() == null || laborRepository.existsByIdAndCompany_IdAndWorkOrder_Id(
-                    result.timeResult().laborId(), user.getCompany().getId(), receipt.workOrderId());
+                    result.timeResult().laborId(), user.getCompany().getId(), workOrderId);
             var visible = result.withVisibility(exists ? MobileOfflineResult.Visibility.VISIBLE : MobileOfflineResult.Visibility.LABOR_DELETED);
             if (result.startReceipt() != null) visible = visible.withStartReceipt(result.startReceipt().withVisibility(visible.visibility()));
             return visible;
         }
         if (result.transfer() != null || result.fileIds() != null) {
             return result.withVisibility(!workOrderVisible ? MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE
-                    : files.visibility(result, receipt.workOrderId(), user));
+                    : files.visibility(result, workOrderId, user));
         }
         if (result.commentId() != null) {
             var visibility = !workOrderVisible ? MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE
-                    : commentRepository.existsByIdAndCompany_IdAndWorkOrder_Id(result.commentId(), user.getCompany().getId(), receipt.workOrderId())
+                    : commentRepository.existsByIdAndCompany_IdAndWorkOrder_Id(result.commentId(), user.getCompany().getId(), workOrderId)
                     ? MobileOfflineResult.Visibility.VISIBLE : MobileOfflineResult.Visibility.COMMENT_DELETED;
             return result.withVisibility(visibility);
         }
-        boolean visible = workOrderVisible && (result.task() == null || taskRepository.existsByIdAndCompany_IdAndWorkOrder_Id(
-                result.task().getId(), user.getCompany().getId(), receipt.workOrderId()));
+        boolean visible = workOrderVisible && (result.task() == null
+                || (result.task().getId() != null && taskExists.test(result.task().getId())));
         return visible ? result : result.withoutTask();
     }
 

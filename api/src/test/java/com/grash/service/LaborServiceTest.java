@@ -196,6 +196,26 @@ class LaborServiceTest {
         assertEquals(3600, primary.getDuration()); verifyNoInteractions(mapper); verify(repository, never()).delete(any(Labor.class));
     }
 
+    @Test void stoppingASlightlyFutureTimerPreservesItsExistingBalance() {
+        primary.setStatus(TimeStatus.RUNNING);
+        primary.setStartedAt(Date.from(Instant.now().plusSeconds(60)));
+        primary.setTimerRunId(UUID.randomUUID());
+
+        var stopped = service.stop(primary);
+
+        assertEquals(TimeStatus.STOPPED, stopped.getStatus());
+        assertEquals(1800, stopped.getDuration());
+    }
+
+    @Test void connectedCreationAssignsARunIdToALoggedRunningLabor() {
+        when(license.hasEntitlement(LicenseEntitlement.TIME_TRACKING)).thenReturn(true);
+        var running = new Labor(user, 20, Date.from(start), wo, true, TimeStatus.RUNNING);
+
+        service.createConnected(running, user);
+
+        assertNotNull(running.getTimerRunId());
+    }
+
     @Test void invalidDatesAndDeletedTargetPreserveTheCurrentTotal() {
         var begin = start(100L, 4L, null);
         assertEquals("INVALID_TIME_RANGE", service.applyOfflineTime(stop(begin, 0), user, null, null, true, now).error());

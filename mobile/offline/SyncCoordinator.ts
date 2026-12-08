@@ -6,6 +6,7 @@ import {
   OfflineEligibility,
   OfflineError,
   OfflineTask,
+  OperationReceipt,
   operationField,
   TaskField,
   OFFLINE_LIMITS,
@@ -18,6 +19,7 @@ import {
 
 interface SyncState {
   status: 'idle' | 'syncing' | 'paused' | 'authentication_required' | 'error';
+  workSynchronized?: boolean;
 }
 interface SyncPolicy {
   enabled: () => boolean;
@@ -64,17 +66,12 @@ export class SyncCoordinator {
     if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
     this.retryTimer = null;
   }
+  private isRetryable(error: unknown) {
+    return error instanceof OfflineApiError &&
+      (error.code === 'NETWORK_UNAVAILABLE' || error.status === 429 || error.status >= 500);
+  }
   private retryAfter(error: unknown) {
-    if (
-      !(error instanceof OfflineApiError) ||
-      !this.connected() ||
-      !(
-        error.code === 'NETWORK_UNAVAILABLE' ||
-        error.status === 429 ||
-        error.status >= 500
-      )
-    )
-      return;
+    if (!this.connected() || !this.isRetryable(error)) return;
     this.clearRetry();
     const delays = [5000, 15000, 60000, 300000];
     const delay = delays[Math.min(this.retryIndex++, delays.length - 1)];
@@ -108,7 +105,7 @@ export class SyncCoordinator {
     );
   }
   private emit(state: SyncState) {
-    this.state = { ...this.state, ...state };
+    this.state = state;
     this.policy.onStateChanged?.(this.state);
   }
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
@@ -343,7 +340,7 @@ export class SyncCoordinator {
         } else if (request.source === 'NOTIFICATION') {
           // A failed push preparation remains an optional manual action.
           await this.settlePreparation(request, 'FAILED');
-        } else if (code === 'NETWORK_UNAVAILABLE') {
+        } else if (code === 'NETWORK_UNAVAILABLE' || this.isRetryable(error)) {
           throw error;
         } else {
           await this.settlePreparation(request, 'FAILED');
@@ -370,6 +367,9 @@ export class SyncCoordinator {
           throw new OfflineError('TARGET_MISMATCH');
         await this.files.downloadFile(workOrderId, descriptor);
       } catch (error) {
+        if (error instanceof OfflineApiError && error.status === 404 &&
+            error.code === 'FILE_NOT_FOUND')
+          continue;
         if (
           (error instanceof OfflineError && error.code === 'SYNC_PAUSED') ||
           (error instanceof OfflineApiError &&
@@ -390,6 +390,7 @@ export class SyncCoordinator {
     this.requested = true;
     if (this.syncPromise) return this.syncPromise;
     this.syncPromise = this.enqueue(async () => {
+      const workConfirmations = new Map<string, boolean>();
       try {
         while (this.requested && this.current()) {
           this.requested = false;
@@ -399,7 +400,7 @@ export class SyncCoordinator {
           }
           this.emit({ status: 'syncing' });
           try {
-            await this.syncPass();
+            await this.syncPass(workConfirmations);
           } catch (error) {
             if (!(error instanceof OfflineError) || error.code !== 'SYNC_PAUSED')
               throw error;
@@ -409,10 +410,16 @@ export class SyncCoordinator {
         }
         if (this.current()) {
           this.retryIndex = 0;
-          this.emit({ status: 'idle' });
+          this.emit({
+            status: 'idle',
+            workSynchronized:
+              this.connected() &&
+              this.permissionConfirmed &&
+              workConfirmations.size > 0 &&
+              [...workConfirmations.values()].every((confirmed) => confirmed)
+          });
         }
       } catch (error) {
-        this.requested = false;
         if (this.current()) {
           this.emit({
             status:
@@ -426,16 +433,40 @@ export class SyncCoordinator {
         throw error;
       } finally {
         this.syncPromise = null;
+        if (this.requested && this.retryTimer === null && this.connected())
+          void this.trigger('follow-up').catch(() => undefined);
       }
     });
     return this.syncPromise;
   }
 
-  private async syncPass() {
+  private async applyReceipt(
+    receipt: OperationReceipt,
+    workConfirmations: Map<string, boolean>
+  ) {
+    for (const saved of await this.repository.applyReceipt(receipt)) {
+      if (workConfirmations.has(saved.operationId))
+        workConfirmations.set(saved.operationId, saved.status === 'APPLIED');
+    }
+  }
+
+  private async syncPass(workConfirmations: Map<string, boolean>) {
     await this.policy.ensureServerSession?.();
     if (!this.connected()) return;
+    const readActiveOperations = async () => {
+      const operations = await this.repository.getOperationsToSync();
+      // Only submitted work can earn a confirmation, not receipt refreshes or standalone transfers.
+      for (const operation of operations) {
+        if (
+          operation.request.type !== 'UPLOAD_FILE' &&
+          !workConfirmations.has(operation.id)
+        )
+          workConfirmations.set(operation.id, false);
+      }
+      return operations;
+    };
     const attempted = [
-      ...(await this.repository.getOperationsToSync()).filter(
+      ...(await readActiveOperations()).filter(
         (operation) => operation.attemptCount > 0
       ),
       ...(await this.repository.getCommentReceiptsToRefresh()),
@@ -457,7 +488,7 @@ export class SyncCoordinator {
       );
       if (!this.current()) return;
       for (const receipt of results.results)
-        await this.repository.applyReceipt(receipt);
+        await this.applyReceipt(receipt, workConfirmations);
       for (const id of results.missingOperationIds) {
         // Missing does not undo a durable success, nor permit its replay.
         if (
@@ -490,7 +521,7 @@ export class SyncCoordinator {
       }
     }
     const commentsToRefresh = new Set<number>();
-    for (const operation of await this.repository.getOperationsToSync()) {
+    for (const operation of await readActiveOperations()) {
       if (
         !this.connected() ||
         !this.policy.enabled() ||
@@ -610,7 +641,7 @@ export class SyncCoordinator {
             ? await this.api.uploadFile(attempt.request, localFile!)
             : await this.api.sendOperation(attempt.request);
         if (!this.current()) return; // reconciled through its receipt next login
-        await this.repository.applyReceipt(result);
+        await this.applyReceipt(result, workConfirmations);
         if (
           request.type !== 'UPLOAD_FILE' &&
           !isTaskOperation(request) &&
@@ -712,7 +743,9 @@ export class SyncCoordinator {
   ): Promise<OfflineTask> {
     return this.enqueue(async () => {
       this.assertConnected();
-      const view = await this.repository.getTask(taskId);
+      const view = await this.repository.getTask(
+        taskId, Object.prototype.hasOwnProperty.call(patch, 'value') ? 'value' : 'notes'
+      );
       const workOrder = await this.repository.getWorkOrderProjection(
         workOrderId
       );

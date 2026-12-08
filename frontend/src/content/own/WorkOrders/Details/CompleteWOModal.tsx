@@ -12,7 +12,7 @@ import Labor from '../../../../models/owns/labor';
 
 interface SignatureProps {
   workOrderId: number;
-  onReviewGuard: (guard: WorkOrderStatusGuard) => void;
+  onReviewGuard: (guard: WorkOrderStatusGuard, workOrder: WorkOrder) => void;
   open: boolean;
   onClose: () => void;
   fieldsConfig: { feedback: boolean; signature: boolean };
@@ -33,7 +33,8 @@ export default function CompleteWOModal({
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const [conflict, setConflict] = useState(false);
   const [reviewed, setReviewed] = useState<{ workOrder: WorkOrder; guard: WorkOrderStatusGuard } | null>(null);
-  const inputRevision = useRef(0);
+  const [reviewedSignature, setReviewedSignature] = useState<boolean | null>(null);
+  const submitting = useRef(false);
   const session = useRef(0);
   const active = useRef(false);
   useEffect(() => {
@@ -41,6 +42,8 @@ export default function CompleteWOModal({
     session.current += 1;
     setConflict(false);
     setReviewed(null);
+    setReviewedSignature(null);
+    return () => { active.current = false; };
   }, [open, workOrderId]);
 
   const getFieldsAndShape = (): [Array<IField>, { [key: string]: any }] => {
@@ -56,7 +59,7 @@ export default function CompleteWOModal({
       });
       shape = { feedback: Yup.string().required(t('required_feedback')) };
     }
-    if (fieldsConfig.signature) {
+    if (reviewedSignature ?? fieldsConfig.signature) {
       fields.push({
         name: 'signature',
         type: 'signature',
@@ -70,7 +73,9 @@ export default function CompleteWOModal({
     return [fields, shape];
   };
   return (
-    <Dialog fullWidth maxWidth="sm" open={open} onClose={onClose}>
+    <Dialog fullWidth maxWidth="sm" open={open} onClose={() => {
+      if (!submitting.current) onClose();
+    }}>
       <DialogTitle
         sx={{
           p: 3
@@ -113,7 +118,12 @@ export default function CompleteWOModal({
                   status: t(reviewed.workOrder.status), count: reviewed.guard.activeTimerRuns.length
                 })}</Typography>
                 <Button onClick={() => {
-                  onReviewGuard(reviewed.guard);
+                  onReviewGuard(reviewed.guard, reviewed.workOrder);
+                  if (reviewed.workOrder.status === 'COMPLETE') {
+                    onClose();
+                    return;
+                  }
+                  setReviewedSignature(reviewed.workOrder.requiredSignature);
                   setReviewed(null);
                   setConflict(false);
                 }}>{t('work_order_status_review_confirm')}</Button>
@@ -127,20 +137,24 @@ export default function CompleteWOModal({
           submitText={t('close')}
           values={{}}
           isButtonEnabled={() => !conflict}
-          onChange={() => { inputRevision.current += 1; }}
-          onSignatureInput={() => { inputRevision.current += 1; }}
           onSubmit={async (values) => {
-            if (conflict) return;
-            const revision = inputRevision.current;
+            if (conflict || submitting.current) return;
+            submitting.current = true;
             const submittedSession = session.current;
-            return onComplete(values.signature, values.feedback)
+            return onComplete(
+              (reviewedSignature ?? fieldsConfig.signature) ? values.signature : undefined,
+              values.feedback
+            )
               .then(() => {
-                if (active.current && session.current === submittedSession && revision === inputRevision.current) onClose();
+                if (active.current && session.current === submittedSession) onClose();
               })
               .catch((err) => {
                 if (!active.current || session.current !== submittedSession) return;
                 if (err?.message === 'conflict_error' || err?.status === 409) setConflict(true);
                 showSnackBar(t(getErrorMessage(err)), 'error');
+              })
+              .finally(() => {
+                submitting.current = false;
               });
           }}
         />

@@ -225,7 +225,7 @@ class MobileOfflineServiceTest {
         UUID id = UUID.randomUUID();
         TaskShowDTO dto = new TaskShowDTO(); dto.setValue("private");
         String stored = json.writeValueAsString(new MobileOfflineResult(id, APPLIED, "APPLIED", dto, Instant.now()));
-        when(repository.receipt(52L, 34L, id)).thenReturn(Optional.of(new MobileOfflineRepository.Receipt(id, 10, "hash", stored)));
+        when(repository.receipts(52L, 34L, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10, "hash", stored)));
         var receipts = service.receipts(List.of(id), user);
         assertNull(receipts.results().get(0).task()); assertEquals(APPLIED, receipts.results().get(0).status());
         verify(access, never()).authorizationExpiry(any(), any());
@@ -233,11 +233,43 @@ class MobileOfflineServiceTest {
 
     @Test void receiptLookupIsBoundedAndAlwaysScopedToCurrentOwner() {
         List<UUID> ids = java.util.stream.IntStream.range(0, 100).mapToObj(i -> UUID.randomUUID()).toList();
-        when(repository.receipt(eq(52L), eq(34L), any())).thenReturn(Optional.empty());
+        when(repository.receipts(52L, 34L, ids)).thenReturn(List.of());
         assertEquals(ids, service.receipts(ids, user).missingOperationIds());
         List<UUID> over = new ArrayList<>(ids); over.add(UUID.randomUUID());
         assertThrows(CustomException.class, () -> service.receipts(over, user));
-        verify(repository, times(100)).receipt(eq(52L), eq(34L), any());
+        verify(repository).receipts(52L, 34L, ids);
+        verify(repository, never()).receipt(anyLong(), anyLong(), any());
+    }
+
+    @Test void batchChecksVisibilityOnceAndRequiresTheCurrentTaskWorkOrder() throws Exception {
+        UUID visible = UUID.randomUUID();
+        UUID moved = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        TaskShowDTO first = new TaskShowDTO(); first.setId(7L);
+        TaskShowDTO second = new TaskShowDTO(); second.setId(8L);
+        var requested = List.of(visible, missing, moved);
+        when(repository.receipts(52L, 34L, requested)).thenReturn(List.of(
+                new MobileOfflineRepository.Receipt(moved, 10, "hash", json.writeValueAsString(
+                        new MobileOfflineResult(moved, APPLIED, "APPLIED", second, Instant.now()))),
+                new MobileOfflineRepository.Receipt(visible, 10, "hash", json.writeValueAsString(
+                        new MobileOfflineResult(visible, APPLIED, "APPLIED", first, Instant.now())))));
+        when(access.canView(10L, user)).thenReturn(true);
+        var present = mock(TaskRepository.ReceiptTarget.class);
+        var otherWorkOrder = mock(TaskRepository.ReceiptTarget.class);
+        when(present.getTaskId()).thenReturn(7L);
+        when(present.getWorkOrderId()).thenReturn(10L);
+        when(otherWorkOrder.getTaskId()).thenReturn(8L);
+        when(otherWorkOrder.getWorkOrderId()).thenReturn(11L);
+        when(tasks.findReceiptTargets(Set.of(7L, 8L), 52L)).thenReturn(List.of(present, otherWorkOrder));
+
+        var results = service.receipts(List.of(visible, missing, moved, visible), user);
+
+        assertEquals(List.of(missing), results.missingOperationIds());
+        assertEquals(List.of(visible, moved), results.results().stream().map(MobileOfflineResult::operationId).toList());
+        assertEquals(7L, results.results().get(0).task().getId());
+        assertNull(results.results().get(1).task());
+        verify(access).canView(10L, user);
+        verify(tasks).findReceiptTargets(Set.of(7L, 8L), 52L);
     }
 
     @Test void preparationsQuotaAllowsRefreshAndFailedSnapshotDoesNotReserve() {
@@ -393,7 +425,7 @@ class MobileOfflineServiceTest {
     @Test void commentReceiptAlwaysKeepsIdentityAndReportsCurrentVisibilityWithoutHistoricalContent() throws Exception {
         UUID id = UUID.randomUUID();
         var result = new MobileOfflineResult(id, APPLIED, "APPLIED", null, Instant.now(), null, 99L, MobileOfflineResult.Visibility.VISIBLE);
-        when(repository.receipt(52L, 34L, id)).thenReturn(Optional.of(new MobileOfflineRepository.Receipt(id, 10L, "hash", json.writeValueAsString(result))));
+        when(repository.receipts(52L, 34L, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10L, "hash", json.writeValueAsString(result))));
         var inaccessible = service.receipts(List.of(id), user).results().get(0);
         assertEquals(99L, inaccessible.commentId()); assertEquals(APPLIED, inaccessible.status());
         assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, inaccessible.visibility());
@@ -555,7 +587,7 @@ class MobileOfflineServiceTest {
         var result = new MobileOfflineResult(start.operationId(), APPLIED, "TIMER_STARTED", null, Instant.now(),
                 null, null, MobileOfflineResult.Visibility.VISIBLE, null, null, null, null,
                 new MobileOfflineTimeResult(start.time().periodId(), 100L, 5L, labor.getTimerRunId(), start.time().startedAt(), null, 0, false), null);
-        when(repository.receipt(52L, 34L, start.operationId())).thenReturn(Optional.of(
+        when(repository.receipts(52L, 34L, List.of(start.operationId()))).thenReturn(List.of(
                 new MobileOfflineRepository.Receipt(start.operationId(), 10L, "hash", json.writeValueAsString(result))));
         when(access.canView(10L, user)).thenReturn(true);
         var deleted = service.receipts(List.of(start.operationId()), user).results().get(0);
@@ -637,7 +669,7 @@ class MobileOfflineServiceTest {
         var accepted = new MobileOfflineResult(id, APPLIED, "STATUS_CHANGED", null, Instant.now(), null, null,
                 MobileOfflineResult.Visibility.VISIBLE, null, null, null, null, null, null,
                 new MobileOfflineStatusResult(com.grash.model.enums.Status.COMPLETE, 4, 3, Instant.now(), Instant.now(), List.of()));
-        when(repository.receipt(52, 34, id)).thenReturn(Optional.of(new MobileOfflineRepository.Receipt(id, 10, "test", json.writeValueAsString(accepted))));
+        when(repository.receipts(52, 34, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10, "test", json.writeValueAsString(accepted))));
         var result = service.receipts(List.of(id), user).results().get(0);
         assertEquals(APPLIED, result.status()); assertNull(result.statusResult());
         assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, result.visibility());

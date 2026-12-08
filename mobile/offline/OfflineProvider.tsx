@@ -362,7 +362,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const enqueuePreparations =
     useRef<(ids: number[], source: PreparationSource) => Promise<void>>(noop);
   const resumeNotification = useRef<() => void>(() => {});
-  const completionNoticePending = useRef(false);
   const changingChoice = useRef(false);
   const changePreference = useRef<(value: boolean) => Promise<void>>(
     async () => {
@@ -515,7 +514,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     requestEligibleSync.current = noop;
     enqueuePreparations.current = noop;
     resumeNotification.current = () => {};
-    completionNoticePending.current = false;
     changingChoice.current = false;
     changePreference.current = async () => {
       throw new OfflineError('OFFLINE_DISABLED');
@@ -762,6 +760,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             const finished = passRunning && state.status !== 'syncing';
             passRunning = state.status === 'syncing';
             setSyncing(passRunning);
+            if (
+              state.status === 'idle' &&
+              state.workSynchronized &&
+              canUseOfflineFeature()
+            )
+              setSyncSuccessSequence((current) => current + 1);
             if (finished && !preparedIds.current.size && !preparingFirst)
               void reconsiderProtection().catch(reportError);
           },
@@ -777,13 +781,16 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         (await repo.getPendingWork()).length > 0 ||
         (await repo.getPendingReleases()).length > 0 ||
         (await repo.allFiles()).length > 0;
+      let preparedRevision = 0;
       const reconsiderProtection = async () => {
         if (!isCurrent() || preparingFirst || passRunning) return;
+        const revision = preparedRevision;
         const items = await repo.getPreparedWorkOrderSummaries();
         const needed = await hasProtectedWork(items);
         if (
           !isCurrent() ||
           coordinator.current !== sync ||
+          revision !== preparedRevision ||
           preparingFirst ||
           passRunning
         )
@@ -829,7 +836,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         if (!ready()) return;
         let first = false;
         let hadRelease = false;
-        let notifyCompletion = false;
         try {
           if (accessGate.current === 'open') {
             if (
@@ -897,26 +903,13 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           }
           if (!ready() || !canUseOfflineFeature()) return;
           hadRelease = (await repo.getPendingReleases()).length > 0;
-          notifyCompletion = !completionNoticePending.current;
-          completionNoticePending.current = true;
-          const hadPending = notifyCompletion && (await repo.getPendingWork()).some(
-            (item) => item.kind === 'OPERATION' &&
-              !['CONFLICT', 'REJECTED'].includes(item.status || '')
-          );
           try {
             await sync.trigger(reason);
           } catch {
             // The coordinator has already reported the failure and scheduled any retry.
             return;
           }
-          if (hadPending && isCurrent() && canUseOfflineFeature()) {
-            const remaining = await repo.getPendingWork();
-            if (!remaining.some((item) => item.kind === 'OPERATION' &&
-              !['CONFLICT', 'REJECTED'].includes(item.status || '')))
-              setSyncSuccessSequence((current) => current + 1);
-          }
         } finally {
-          if (notifyCompletion) completionNoticePending.current = false;
           if (first) preparingFirst = false;
           if (
             (first ||
@@ -937,6 +930,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       };
       const acceptPrepared = (items: PreparedWorkOrderSummary[]) => {
         if (!isCurrent()) return;
+        const revision = ++preparedRevision;
         preparedIds.current = new Set(items.map((item) => item.id));
         setPrepared(items);
         if (items.length) {
@@ -945,7 +939,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         } else if (!preparingFirst && !passRunning)
           void hasProtectedWork(items)
             .then((needed) => {
-              if (!isCurrent()) return;
+              if (!isCurrent() || revision !== preparedRevision || preparingFirst || passRunning)
+                return;
               protectedWork.current = needed;
               if (
                 !needed &&
@@ -972,7 +967,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         stopPreparedObservation.current = () => observed.unsubscribe();
       };
       startPreparedObservation.current = observePrepared;
-      requestUnlock.current = async () => {
+      const unlock = async () => {
         if (
           unlockingNow.current ||
           !isCurrent() ||
@@ -1042,7 +1037,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           if (isCurrent()) setUnlocking(false);
         }
       };
-      requestRenewal.current = async () => {
+      const renew = async () => {
         const startingGate = accessGate.current;
         if (
           renewingNow.current ||
@@ -1261,9 +1256,6 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       if (!isCurrent()) return;
       protectedWork.current = needsLock;
       acceptPrepared(initialItems);
-      changeGate(needsLock ? 'locked' : 'open');
-      setLockIssue(needsLock && !localAllowed ? 'authorization' : 'none');
-      if (!needsLock) observePrepared();
       if (supported) {
         const queueNotification = async ({
           date,
@@ -1421,27 +1413,38 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         }
       });
       unregister = registerOfflineLifecycle({
-        beforeContextChange: async () => {
+        beforeContextChange: async (reason) => {
           setTransitioning(true);
           lockAccess();
           sync.cancelTransfers();
           try {
-            await Promise.all([...writes.current]);
+            await Promise.allSettled([...writes.current]);
             if (failedWrites.current.size)
               throw new OfflineError('STORAGE_FAILED');
           } catch (failure) {
-            setTransitioning(false);
-            throw failure;
+            if (reason !== 'logout') {
+              setTransitioning(false);
+              throw failure;
+            }
           }
           sync.suspend();
-          await closeOfflineDocument();
           canWrite.current = false;
-          await database.write(async () => {});
-          if (
-            (await repo.hasUnresolved()) ||
-            (await repo.getPendingReleases()).length > 0
-          )
+          try {
+            await closeOfflineDocument();
+            await database.write(async () => {});
+            if (
+              failedWrites.current.size ||
+              (await repo.hasUnresolved()) ||
+              (await repo.getPendingReleases()).length > 0
+            )
+              Alert.alert(t('offline_pending'), t('offline_leave_context'));
+          } catch (failure) {
+            if (reason !== 'logout') {
+              setTransitioning(false);
+              throw failure;
+            }
             Alert.alert(t('offline_pending'), t('offline_leave_context'));
+          }
           setPreparedRuntime(null);
           setReadable(false);
           setPrepared([]);
@@ -1450,7 +1453,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         }
       });
       if (isCurrent()) {
+        if (!needsLock) observePrepared();
         setupComplete = true;
+        requestUnlock.current = unlock;
+        requestRenewal.current = renew;
+        changeGate(needsLock ? 'locked' : 'open');
+        setLockIssue(needsLock && !localAllowed ? 'authorization' : 'none');
         setInitialized(true);
         resumeNotification.current();
         if (needsLock && foreground.current && localChoice.current) {
@@ -1907,10 +1915,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           unlocking={unlocking || renewing}
           issue={lockIssue}
           onRetry={() => {
-            if (['authorization', 'denied', 'server'].includes(lockIssue))
-              void requestRenewal.current();
-            else if (requestUnlock.current === noop)
+            if (requestUnlock.current === noop)
               setSetupRetry((value) => value + 1);
+            else if (['authorization', 'denied', 'server'].includes(lockIssue))
+              void requestRenewal.current();
             else void requestUnlock.current();
           }}
           onLogout={() => void auth.logout().catch(reportError)}

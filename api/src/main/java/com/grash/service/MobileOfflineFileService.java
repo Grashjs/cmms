@@ -62,9 +62,14 @@ public class MobileOfflineFileService {
         return null;
     }
 
-    public String consumeUpload(User user) {
-        try { files.consumeUpload(user, false); return null; }
-        catch (CustomException limited) { return "FILE_UPLOAD_RATE_LIMIT"; }
+    public void consumeUpload(User user) {
+        try {
+            files.consumeUpload(user, false);
+        } catch (CustomException failure) {
+            if (failure.getHttpStatus() == HttpStatus.TOO_MANY_REQUESTS)
+                throw new CustomException("FILE_UPLOAD_RATE_LIMIT", HttpStatus.TOO_MANY_REQUESTS);
+            throw failure;
+        }
     }
 
     public File store(MobileOfflineFileUpload transfer, byte[] bytes, User user) {

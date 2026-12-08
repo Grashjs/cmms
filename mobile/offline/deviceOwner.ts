@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 
 export type DeviceOwnerResult =
@@ -26,6 +26,16 @@ export async function verifyDeviceOwner(labels: {
 }): Promise<DeviceOwnerResult> {
   try {
     if (!(await canVerifyDeviceOwner())) return 'unavailable';
+
+    const androidVersion = Number(Platform.Version);
+    if (Platform.OS === 'android' && androidVersion >= 28 && androidVersion <= 29) {
+      return (
+        await NativeModules.AtlasOfflineStorage?.verifyLegacyDeviceOwner?.(
+          labels.prompt,
+          labels.fallback
+        )
+      ) ?? 'unavailable';
+    }
 
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: labels.prompt,

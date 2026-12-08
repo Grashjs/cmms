@@ -422,23 +422,23 @@ export default function WODetailsScreen({
               SheetManager.show('work-order-details-sheet', {
                 payload: {
                   onEdit: async () => {
-                    // Editing the task definitions must never serialize display drafts.
-                    const canonicalTasks =
-                      isPrepared && offline.repository
-                        ? (
-                            await Promise.all(
-                              tasks.map((task) =>
-                                offline.repository.getTask(task.id)
-                              )
-                            )
-                          )
-                            .map((view) => view.serverTask)
-                            .filter(Boolean)
+                    const generation = generationAtOpen.current;
+                    try {
+                      assertSessionGeneration(generation);
+                      // A missing canonical task must not become an accidental deletion.
+                      const canonicalTasks = isPrepared
+                        ? await Promise.all(tasks.map(async (task) => {
+                            const view = await offline.repository?.getTask(task.id);
+                            if (!view?.serverTask || !view.available)
+                              throw new OfflineError('TARGET_UNAVAILABLE');
+                            return view.serverTask;
+                          }))
                         : tasks;
-                    navigation.navigate('EditWorkOrder', {
-                      workOrder,
-                      tasks: canonicalTasks
-                    });
+                      assertSessionGeneration(generation);
+                      navigation.navigate('EditWorkOrder', { workOrder, tasks: canonicalTasks });
+                    } catch (error) {
+                      offline.reportError(error);
+                    }
                   },
                   onOpenArchive: () => {
                     setOpenArchive(true);
@@ -457,7 +457,7 @@ export default function WODetailsScreen({
         )
     });
     //LogBox.ignoreLogs(['VirtualizedLists should never be nested']);
-  }, [loadingTasks, workOrder, tasks, connectedAvailable]);
+  }, [loadingTasks, workOrder, tasks, connectedAvailable, isPrepared, offline.repository]);
 
   const previousCopy = useRef({ id, isPrepared });
   useEffect(() => {
@@ -533,7 +533,11 @@ export default function WODetailsScreen({
   const onArchive = () => {
     const { image, files, ...values } = workOrder;
     dispatch(editWorkOrder(id, { ...values, archived: true }))
-      .then(onArchiveSuccess)
+      .then((result) => {
+        if (result?.localUpdateError)
+          showSnackBar(t('offline_refresh_pending'), 'error');
+        else onArchiveSuccess();
+      })
       .catch(onArchiveFailure);
   };
   const onGenerateReport = () => {

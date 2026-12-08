@@ -207,6 +207,7 @@ export default function TasksScreen({
 
   function handleChange(value: string | number, id: number) {
     const task = serverTasks.find((task) => task.id === id);
+    if (!task) return;
     const revision = captureInput('value', value, id);
     setSavingTasks((current) => ({ ...current, [id]: true }));
     return (isPrepared
@@ -227,10 +228,13 @@ export default function TasksScreen({
           showSnackBar(t(isPrepared ? 'offline_queued' : 'task_update_success'), 'success');
         return isPrepared && latest;
       })
-      .catch((error) => {
-        isPrepared
-          ? offline.reportError(error)
-          : showSnackBar(t('task_update_failure'), 'error');
+      .catch(async (error) => {
+        if (isPrepared) offline.reportError(error);
+        else {
+          showSnackBar(t('task_update_failure'), 'error');
+          if (error?.message === 'conflict_error')
+            await dispatch(getTasks(workOrderId));
+        }
         return false;
       })
       .finally(() =>
@@ -248,6 +252,7 @@ export default function TasksScreen({
 
   function handleSaveNotes(value: string, id: number) {
     const task = serverTasks.find((task) => task.id === id);
+    if (!task) return Promise.resolve();
     const input = latestInputs.current[id]?.notes;
     const revision =
       input?.value === value
@@ -266,11 +271,14 @@ export default function TasksScreen({
           setNotes((current) => new Map(current).set(id, false));
         }
       })
-      .catch((error) =>
-        isPrepared
-          ? offline.reportError(error)
-          : showSnackBar(t('task_update_failure'), 'error')
-      );
+      .catch(async (error) => {
+        if (isPrepared) offline.reportError(error);
+        else {
+          showSnackBar(t('task_update_failure'), 'error');
+          if (error?.message === 'conflict_error')
+            await dispatch(getTasks(workOrderId));
+        }
+      });
   }
 
   const onImageUploadSuccess = () => {

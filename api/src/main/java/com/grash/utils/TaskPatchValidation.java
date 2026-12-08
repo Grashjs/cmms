@@ -16,6 +16,10 @@ public final class TaskPatchValidation {
     private TaskPatchValidation() {}
 
     public static String error(Task task, TaskPatchDTO patch) {
+        return error(task, patch, false);
+    }
+
+    public static String error(Task task, TaskPatchDTO patch, boolean allowEmptyNumber) {
         if (patch.hasNotes() && patch.getNotes() != null && patch.getNotes().length() > 255) return "NOTES_TOO_LONG";
         if (!patch.hasValue()) return null;
         String value = patch.getValue();
@@ -23,7 +27,8 @@ public final class TaskPatchValidation {
         if (task.getTaskBase().getTaskType() == null) return "TYPE_NOT_SUPPORTED";
         return switch (task.getTaskBase().getTaskType()) {
             case TEXT -> null;
-            case NUMBER, METER -> finiteDecimal(value) ? null : "INVALID_NUMBER";
+            case NUMBER, METER -> (allowEmptyNumber && "".equals(value)) || finiteDecimal(value)
+                    ? null : "INVALID_NUMBER";
             case SUBTASK -> value != null && SUBTASK.contains(value) ? null : "INVALID_TASK_OPTION";
             case INSPECTION -> value != null && INSPECTION.contains(value) ? null : "INVALID_TASK_OPTION";
             case MULTIPLE -> value != null && task.getTaskBase().getOptions().stream()

@@ -42,17 +42,21 @@ public class TaskService {
     public Task update(Long id, TaskPatchDTO patch, User user) {
         Task task = taskRepository.findForUpdate(id, user.getCompany().getId())
                 .orElseThrow(() -> new CustomException("Task not found", HttpStatus.NOT_FOUND));
-        return applyPatch(task, patch, user);
+        return applyPatch(task, patch, user, true);
     }
 
     /** Shared by connected PATCH and the offline transaction; absent fields are never changed. */
     @Transactional
     public Task applyPatch(Task task, TaskPatchDTO patch, User user) {
+        return applyPatch(task, patch, user, false);
+    }
+
+    private Task applyPatch(Task task, TaskPatchDTO patch, User user, boolean allowEmptyNumber) {
         checkEditAccess(task, user, patch.hasValue());
         if (patch.getVersion() != null && patch.getVersion() != task.getVersion()) {
             throw new CustomException("Task changed. Refresh and review your changes before retrying.", HttpStatus.CONFLICT);
         }
-        String validationError = TaskPatchValidation.error(task, patch);
+        String validationError = TaskPatchValidation.error(task, patch, allowEmptyNumber);
         if (validationError != null) throw new CustomException(validationError, HttpStatus.BAD_REQUEST);
         taskMapper.updateTask(task, patch);
         if (patch.hasNotes()) task.setNotes(Sanitizer.cleanText(task.getNotes()));

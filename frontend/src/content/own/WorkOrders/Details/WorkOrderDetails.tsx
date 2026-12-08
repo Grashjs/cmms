@@ -49,7 +49,8 @@ import TimerTwoToneIcon from '@mui/icons-material/TimerTwoTone';
 import {
   changeWorkOrderStatus,
   editWorkOrder,
-  removeFileFromWorkOrder
+  removeFileFromWorkOrder,
+  updateWorkOrderInContent
 } from '../../../../slices/workOrder';
 import { useDispatch, useSelector } from '../../../../store';
 import MoreVertTwoToneIcon from '@mui/icons-material/MoreVertTwoTone';
@@ -674,7 +675,8 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                             ...statusGuard.current,
                             status: event.target.value
                           })
-                        ).catch((error) => showSnackBar(t(getErrorMessage(error)), 'error'))
+                        ).then(() => dispatch(getLabors(workOrder.id)))
+                          .catch((error) => showSnackBar(t(getErrorMessage(error)), 'error'))
                           .finally(() => setChangingStatus(false));
                       }}
                       disabled={
@@ -1311,7 +1313,13 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
       />
       <CompleteWOModal
         workOrderId={workOrder.id}
-        onReviewGuard={(guard) => { statusGuard.current = guard; }}
+        onReviewGuard={(guard, reviewed) => {
+          statusGuard.current = guard;
+          if (reviewed.status === 'COMPLETE') {
+            dispatch(updateWorkOrderInContent({ workOrder: reviewed }));
+            void dispatch(getLabors(reviewed.id));
+          }
+        }}
         open={openCompleteModal}
         onClose={() => setOpenCompleteModal(false)}
         fieldsConfig={{

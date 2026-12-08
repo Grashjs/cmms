@@ -193,7 +193,15 @@ function TaskEditor({
         if (draft.notes) { fields.notes = draft.notes.value; revisions.notes = draft.notes.revision; }
         await saveFields(id, fields, revisions);
       }
-    } catch {
+    } catch (error) {
+      if (discard && error?.status === 404 && issuesRef.current.get(id) === reviewing
+          && drafts.current.get(id) === draft) {
+        drafts.current.delete(id);
+        canonical.current.delete(id);
+        setTaskIssue(id);
+        renderDrafts();
+        return;
+      }
       if (issuesRef.current.get(id) === reviewing) setTaskIssue(id, issue);
       showSnackBar(t('task_update_failure'), 'error');
     }

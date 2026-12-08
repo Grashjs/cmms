@@ -16,6 +16,7 @@ import { PermissionEntity } from '../models/role';
 import { PlanFeature } from '../models/subscriptionPlan';
 import { Image, TouchableOpacity } from 'react-native';
 import type { ReactNode } from 'react';
+import { sessionChangeInProgress, sessionGeneration } from '../offline/sessionBridge';
 
 interface SingleTaskProps {
   task: Task;
@@ -86,19 +87,21 @@ export default function SingleTask({
   const editingText = useRef(false);
   const changeHandlerRef = useRef((value: string) => handleChange?.(value, task.id));
   changeHandlerRef.current = (value: string) => handleChange?.(value, task.id);
+  const generation = sessionGeneration();
   const debouncedChangeHandler = useMemo(
     () =>
       debounce((value: string, revision: number) => {
+        if (generation !== sessionGeneration() || sessionChangeInProgress()) return;
         editingText.current = false;
         void Promise.resolve(changeHandlerRef.current(value)).then((saved) => {
           if (localCommitOnSave && saved && revision === inputRevision.current)
             valueInput.current?.blur();
         });
       }, 1000),
-    []
+    [generation, task.id, localCommitOnSave]
   );
   useEffect(
-    () => () => debouncedChangeHandler.cancel(),
+    () => () => debouncedChangeHandler.flush(),
     [debouncedChangeHandler]
   );
 

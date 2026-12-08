@@ -394,6 +394,7 @@ export interface TimerDraft {
   updatedAt: number;
   reviewOperationId?: string;
   predecessorOperationId?: string;
+  statusPredecessorOperationId?: string;
   timerStatusRevision?: number;
   preserveStatus?: boolean;
 }

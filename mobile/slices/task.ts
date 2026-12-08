@@ -127,8 +127,13 @@ export const patchTasks =
       assertSessionGeneration(generation);
       const prepared = getPreparedRuntime(workOrderId);
       if (prepared) {
-        await prepared.refresh(workOrderId);
-        return tasks;
+        try {
+          await prepared.refresh(workOrderId);
+        } catch (localUpdateError) {
+          assertSessionGeneration(generation);
+          return { localUpdateError };
+        }
+        return {};
       }
       dispatch(
         slice.actions.patchTasks({
@@ -136,6 +141,7 @@ export const patchTasks =
           tasks
         })
       );
+      return {};
     }
   };
 

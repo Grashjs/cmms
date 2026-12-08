@@ -94,26 +94,32 @@ async function performRefresh(
       }
     );
     assertSessionGeneration(generation);
-    const current = await getCredentials(serverUrl);
-    if (current?.refreshToken !== credentials.refreshToken) return false;
     // A timeout, 5xx, malformed response or unavailable network is not a logout.
     if (!response.ok) {
       if (response.status === 401 || response.status === 403)
-        await setCredentials(null, serverUrl, generation);
+        await setCredentials(
+          (current) => current?.refreshToken === credentials.refreshToken ? null : undefined,
+          serverUrl,
+          generation
+        );
       return false;
     }
-    assertSessionGeneration(generation);
     if (!data?.accessToken) return false;
+    let refreshed = false;
     await setCredentials(
-      {
-        ...credentials,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken || credentials.refreshToken
+      (current) => {
+        if (current?.refreshToken !== credentials.refreshToken) return;
+        refreshed = true;
+        return {
+          ...current,
+          accessToken: data.accessToken,
+          refreshToken: data.refreshToken || current.refreshToken
+        };
       },
       serverUrl,
       generation
     );
-    return true;
+    return refreshed;
   } catch {
     return false;
   }

@@ -837,6 +837,19 @@ class ScheduleServiceTest {
         }
 
         @Test
+        void offlineCompletionPropagatesAQuartzFailureForRetry() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
+            when(scheduleRepository.findById(SCHEDULE_ID)).thenReturn(Optional.of(schedule));
+            when(scheduler.scheduleJob(any(JobDetail.class), any(Trigger.class)))
+                    .thenThrow(new SchedulerException("quartz down"));
+
+            CustomException failure = assertThrows(CustomException.class, () ->
+                    scheduleService.scheduleNextWorkOrderJobForOfflineCompletion(SCHEDULE_ID, Date.from(MONDAY_0915)));
+            assertEquals("MAINTENANCE_SCHEDULING_UNAVAILABLE", failure.getMessage());
+        }
+
+        @Test
         void notificationsEnabled_alsoChainsNotificationJob() throws SchedulerException {
             setDaysBeforeNotification(2);
             Schedule schedule = buildSchedule();

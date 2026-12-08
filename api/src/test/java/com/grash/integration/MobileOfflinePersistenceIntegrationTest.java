@@ -15,10 +15,14 @@ import com.grash.service.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,9 +40,14 @@ import java.util.*;
 import static com.grash.dto.offline.MobileOfflineResult.Status.*;
 import static com.grash.utils.Helper.setCurrentUser;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 @Testcontainers(disabledWithoutDocker = true)
+@AutoConfigureMockMvc(addFilters = false)
 @TestPropertySource(properties = {"cloud-version=true",
+        "spring.jackson.serialization.fail-on-empty-beans=false",
         "license-key=", "license-file-path=", "spring.quartz.job-store-type=jdbc",
         "spring.quartz.jdbc.initialize-schema=never", "spring.quartz.auto-startup=false",
         "spring.quartz.properties.org.quartz.jobStore.driverDelegateClass=org.quartz.impl.jdbcjobstore.PostgreSQLDelegate",
@@ -58,6 +67,7 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
     @Autowired Scheduler scheduler;
     @Autowired DataSource dataSource;
     @Autowired SubscriptionPlanService subscriptionPlans;
+    @Autowired MockMvc mockMvc;
     User user;
     WorkOrder workOrder;
     Task task;
@@ -91,6 +101,38 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
                 MobileOfflineOperation.Type.SET_TASK_VALUE, version, "B", Instant.now());
     }
 
+    @Test void preparedAssetVisibilityChecksTeamAssignmentAndPermission() {
+        Asset asset = new Asset(); asset.setCompany(user.getCompany()); asset.setName("Assigned equipment");
+        Team team = new Team(); team.setCompany(user.getCompany()); team.setName("Technicians");
+        em.persist(team);
+        asset.getTeams().add(team);
+        em.persist(asset);
+        workOrder.setAsset(asset);
+        user.getRole().getViewPermissions().add(PermissionEntity.ASSETS);
+        em.flush();
+        UUID device = UUID.randomUUID();
+        assertTrue(offline.prepare(workOrder.getId(), device, user).assets().isEmpty());
+
+        team.getUsers().add(user);
+        em.flush();
+        var visible = offline.prepare(workOrder.getId(), device, user).assets();
+        assertEquals(1, visible.size());
+        assertEquals(asset.getId(), visible.get(0).id());
+
+        user.getRole().getViewPermissions().remove(PermissionEntity.ASSETS);
+        assertTrue(offline.prepare(workOrder.getId(), device, user).assets().isEmpty());
+    }
+
+    @Test void importLocksOnlyExistingWorkOrdersInTheRequestedCompanyAndInIdOrder() {
+        WorkOrder second = new WorkOrder(); second.setCompany(user.getCompany()); second.setTitle("Second order");
+        em.persist(second);
+        em.flush();
+        var locked = workOrderService.findByIdsAndCompanyForUpdate(
+                List.of(second.getId(), Long.MAX_VALUE, workOrder.getId(), second.getId()), user.getCompany().getId());
+        assertEquals(List.of(workOrder.getId(), second.getId()), locked.stream().map(WorkOrder::getId).toList());
+        assertTrue(workOrderService.findByIdsAndCompanyForUpdate(List.of(second.getId()), Long.MAX_VALUE).isEmpty());
+    }
+
     @Test void changingToFreeBlocksNewWorkButKeepsReceiptsAndPreparationRelease() {
         UUID device = UUID.randomUUID();
         long workOrderId = workOrder.getId();
@@ -105,6 +147,49 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         assertEquals(APPLIED, offline.receipts(List.of(submitted.operationId()), user).results().get(0).status());
         offline.removePreparation(workOrderId, device, user);
         assertTrue(receipts.preparedIds(user.getCompany().getId(), user.getId(), device).isEmpty());
+    }
+
+    @Test void legacyConnectedWritesRemainAvailableWithoutOfflineEligibility() throws Exception {
+        user.getCompany().getSubscription().setSubscriptionPlan(subscriptionPlans.findByCode("FREE").orElseThrow());
+        assertFalse(offline.eligibility(user).eligible());
+        long workOrderId = workOrder.getId();
+        Labor labor = timer(user, 300);
+        long laborId = labor.getId();
+        labor.setStatus(TimeStatus.RUNNING);
+        labor.setTimerRunId(UUID.randomUUID());
+        em.flush();
+
+        mockMvc.perform(post("/labors/work-order/{id}", workOrderId).param("start", "false"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        assertEquals(TimeStatus.STOPPED, em.find(Labor.class, laborId).getStatus());
+
+        mockMvc.perform(patch("/labors/{id}", laborId).contentType(MediaType.APPLICATION_JSON).content("""
+                {"duration":1800,"hourlyRate":120,"includeToTotalTime":true,"startedAt":"2026-11-05T10:00:00Z"}
+                """))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        assertEquals(1800, em.find(Labor.class, laborId).getDuration());
+
+        mockMvc.perform(patch("/work-orders/{id}/change-status", workOrderId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ON_HOLD\"}"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        WorkOrder paused = em.find(WorkOrder.class, workOrderId);
+        assertEquals(Status.ON_HOLD, paused.getStatus());
+
+        File file = new File("test.txt", "compat/test.txt", FileType.OTHER, null, false);
+        file.setCompany(user.getCompany());
+        em.persist(file);
+        paused.setImage(file);
+        paused.getFiles().add(file);
+        em.flush();
+        mockMvc.perform(patch("/work-orders/{id}", workOrderId).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Offline test\",\"image\":null,\"files\":[]}"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        WorkOrder updated = em.find(WorkOrder.class, workOrderId);
+        assertNull(updated.getImage());
+        assertTrue(updated.getFiles().isEmpty());
+
+        mockMvc.perform(delete("/labors/{id}", laborId)).andExpect(MockMvcResultMatchers.status().isOk());
+        assertNull(em.find(Labor.class, laborId));
     }
 
     @Test void connectedNotesPreserveValueAndOfflineDraftBaseThenConflicts() {
@@ -508,8 +593,26 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         assertEquals(Status.ON_HOLD, em.find(WorkOrder.class, workOrder.getId()).getStatus());
     }
 
-    /** Unlike a mocked callback, this checks the real Spring proxy and Quartz JDBC commit boundary. */
-    @Test void offlineCompletionPersistsQuartzJobAndTriggerAfterTheReceiptCommit() throws Exception {
+    @Test void openingAfterAnIntermediateStatusDoesNotConflictWithAnEarlierAcceptedTimerStop() {
+        Labor labor = timer(user, 60);
+        labor.setStatus(TimeStatus.RUNNING);
+        labor.setTimerRunId(UUID.randomUUID());
+        em.flush();
+        var runs = List.of(new com.grash.dto.WorkOrderTimerRun(labor.getId(), labor.getTimerRunId()));
+        var pause = status(Status.ON_HOLD, 0, null, List.of(), runs);
+        var resume = status(Status.IN_PROGRESS, 0, pause.operationId(), List.of(), runs);
+        var reopen = status(Status.OPEN, 0, resume.operationId(), List.of(), runs);
+        assertEquals(APPLIED, offline.submit(pause, user).status());
+        assertEquals(runs, offline.submit(resume, user).statusResult().stoppedTimerRuns());
+
+        var applied = offline.submit(reopen, user);
+
+        assertEquals(APPLIED, applied.status(), applied.code());
+        assertEquals(Status.OPEN, applied.statusResult().status());
+        assertEquals(TimeStatus.STOPPED, em.find(Labor.class, labor.getId()).getStatus());
+    }
+
+    @Test void offlineCompletionAndQuartzTriggerRollBackAndCommitTogether() throws Exception {
         assertTrue(scheduler.getMetaData().isJobStoreSupportsPersistence());
         assertFalse(scheduler.isStarted(), "The test stores jobs without executing them");
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
@@ -531,17 +634,33 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         JobKey scheduledJob = null;
         try {
             var close = status(Status.COMPLETE, workOrder.getTimerStatusRevision(), null, List.of(), List.of());
-            var accepted = offline.submit(close, user);
+            TestTransaction.flagForCommit(); TestTransaction.end();
+            freshTransaction.executeWithoutResult(transaction -> {
+                User current = em.find(User.class, userId); setCurrentUser(current);
+                assertEquals(APPLIED, offline.submit(close, current).status());
+                assertEquals(1L, jdbc.queryForObject("""
+                        select count(*) from qrtz_job_details
+                        where sched_name=? and job_name like ? and job_group='wo-group'
+                        """, Long.class, schedulerName, "wo-job-chained-" + pm.getSchedule().getId() + "-%"));
+                transaction.setRollbackOnly();
+            });
+            freshTransaction.executeWithoutResult(transaction -> {
+                assertEquals(Status.OPEN, em.find(WorkOrder.class, workOrderId).getStatus());
+                assertTrue(receipts.receipt(companyId, userId, close.operationId()).isEmpty());
+                assertEquals(0L, jdbc.queryForObject("""
+                        select count(*) from qrtz_job_details
+                        where sched_name=? and job_name like ? and job_group='wo-group'
+                        """, Long.class, schedulerName, "wo-job-chained-" + pm.getSchedule().getId() + "-%"));
+            });
+            var accepted = freshTransaction.execute(transaction -> {
+                User current = em.find(User.class, userId); setCurrentUser(current);
+                return offline.submit(close, current);
+            });
             assertEquals(APPLIED, accepted.status(), accepted.code());
             Calendar nextDate = Calendar.getInstance(TimeZone.getTimeZone(timeZone));
             nextDate.setTime(Date.from(accepted.statusResult().completedOn())); nextDate.add(Calendar.DAY_OF_YEAR, 1);
             scheduledJob = new JobKey("wo-job-chained-" + pm.getSchedule().getId() + "-" + nextDate.getTimeInMillis(), "wo-group");
             String jobName = scheduledJob.getName();
-            assertEquals(0L, jdbc.queryForObject("select count(*) from qrtz_job_details where sched_name=? and job_name=? and job_group='wo-group'",
-                    Long.class, schedulerName, jobName), "Nothing is scheduled before the receipt transaction commits");
-
-            // Commit the actual closure and fixture. Its afterCommit callback must enter ScheduleService through the proxy.
-            TestTransaction.flagForCommit(); TestTransaction.end();
             freshTransaction.executeWithoutResult(transaction -> {
                 em.clear();
                 assertEquals(Status.COMPLETE, em.find(WorkOrder.class, workOrderId).getStatus());

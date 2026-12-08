@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -67,6 +68,23 @@ public class MobileOfflineAccessService {
     }
 
     public boolean existsInCompany(long id, User user) { return owner(id, user) != null; }
+
+    public Set<Long> visibleAssetIds(Set<Long> ids, User user) {
+        if (ids.isEmpty() || !user.getRole().getViewPermissions().contains(PermissionEntity.ASSETS))
+            return Set.of();
+        return Set.copyOf(em.createQuery("""
+                select a.id from Asset a left join a.primaryUser primaryUser
+                where a.id in :ids and a.company.id = :company
+                and (:viewOthers = true or a.createdBy = :user or primaryUser.id = :user
+                or exists (select 1 from Asset direct join direct.assignedTo u where direct.id = a.id and u.id = :user)
+                or exists (select 1 from Asset byTeam join byTeam.teams team join team.users u
+                           where byTeam.id = a.id and u.id = :user))
+                """, Long.class)
+                .setParameter("ids", ids).setParameter("company", user.getCompany().getId())
+                .setParameter("user", user.getId())
+                .setParameter("viewOthers", user.getRole().getViewOtherPermissions().contains(PermissionEntity.ASSETS))
+                .getResultList());
+    }
 
     private Object[] owner(long id, User user) {
         List<Object[]> rows = em.createQuery("""

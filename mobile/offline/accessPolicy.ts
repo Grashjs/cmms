@@ -130,21 +130,25 @@ function withGrantLock<T>(
 export async function rememberOnlineIdentity(
   snapshot: BootstrapSnapshot
 ): Promise<void> {
+  const generation = sessionGeneration();
   const context = {
     ...snapshot.context,
     serverUrl: canonicalizeServerUrl(snapshot.context.serverUrl)
   };
   const serialized = JSON.stringify({ ...snapshot, context });
   await FileSystem.writeAsStringAsync(await snapshotPath(context), serialized);
+  const key = `atlas.identity.${await serverId(context.serverUrl)}`;
+  const installation = await installationId();
+  assertSessionGeneration(generation);
   await SecureStore.setItemAsync(
-    `atlas.identity.${await serverId(context.serverUrl)}`,
-    JSON.stringify({ context, installationId: await installationId() }),
+    key,
+    JSON.stringify({ context, installationId: installation }),
     secureOptions
   );
 }
-export async function getOnlineIdentity(
+async function getOnlineIdentityPointer(
   serverUrl: string
-): Promise<BootstrapSnapshot | null> {
+): Promise<{ context: OfflineContext; installationId: string } | null> {
   const encoded = await SecureStore.getItemAsync(
     `atlas.identity.${await serverId(serverUrl)}`
   );
@@ -152,16 +156,36 @@ export async function getOnlineIdentity(
   try {
     const identity = JSON.parse(encoded);
     if (
-      identity.installationId !== (await installationId()) ||
+      typeof identity.installationId !== 'string' ||
       canonicalizeServerUrl(identity.context.serverUrl) !==
         canonicalizeServerUrl(serverUrl)
     )
       return null;
+    serverContextKey(identity.context);
+    return identity;
+  } catch {
+    return null;
+  }
+}
+
+async function getOnlineIdentityContext(serverUrl: string): Promise<OfflineContext | null> {
+  const identity = await getOnlineIdentityPointer(serverUrl);
+  return identity && identity.installationId === await installationId()
+    ? identity.context
+    : null;
+}
+
+export async function getOnlineIdentity(
+  serverUrl: string
+): Promise<BootstrapSnapshot | null> {
+  const context = await getOnlineIdentityContext(serverUrl);
+  if (!context) return null;
+  try {
     const result = JSON.parse(
-      await FileSystem.readAsStringAsync(await snapshotPath(identity.context))
+      await FileSystem.readAsStringAsync(await snapshotPath(context))
     );
     if (
-      serverContextKey(result.context) !== serverContextKey(identity.context) ||
+      serverContextKey(result.context) !== serverContextKey(context) ||
       result.user.id !== result.context.userId ||
       result.user.companyId !== result.context.companyId
     )
@@ -242,23 +266,8 @@ export async function restoreLocalAuthorization(
 ): Promise<BootstrapSnapshot | null> {
   // The secure identity pointer can survive online bootstrap changes; its
   // authorized snapshot is loaded from the hash protected by SecureStore.
-  const identityEncoded = await SecureStore.getItemAsync(
-    `atlas.identity.${await serverId(serverUrl)}`
-  );
-  if (!identityEncoded) return null;
-  let context: OfflineContext;
-  try {
-    const identity = JSON.parse(identityEncoded);
-    if (
-      identity.installationId !== (await installationId()) ||
-      canonicalizeServerUrl(identity.context.serverUrl) !==
-        canonicalizeServerUrl(serverUrl)
-    )
-      return null;
-    context = identity.context;
-  } catch {
-    return null;
-  }
+  const context = await getOnlineIdentityContext(serverUrl);
+  if (!context) return null;
   return withGrantLock(context, async () => {
     const key = `atlas.grant.${await contextStorageId(context)}`;
     const encoded = await SecureStore.getItemAsync(key);
@@ -315,6 +324,11 @@ export function revokeLocalAccess(context: OfflineContext): Promise<void> {
       `atlas.grant.${await contextStorageId(context)}`
     );
   });
+}
+
+export async function revokeServerLocalAccess(serverUrl: string): Promise<void> {
+  const identity = await getOnlineIdentityPointer(serverUrl);
+  if (identity) await revokeLocalAccess(identity.context);
 }
 
 /** Timer scheduling only; callers must still validate the authorization before access. */

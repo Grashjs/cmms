@@ -38,12 +38,21 @@ async function migrateLegacy(serverUrl: string): Promise<void> {
       key,
       (async () => {
         const existing = await SecureStore.getItemAsync(key);
+        if (existing !== null) {
+          // A secure record, including a cleared session, takes precedence.
+          await AsyncStorage.multiRemove([
+            'accessToken',
+            'refreshToken',
+            'companyId'
+          ]).catch(() => undefined);
+          return;
+        }
         const [accessToken, refreshToken, companyId] = await Promise.all([
           AsyncStorage.getItem('accessToken'),
           AsyncStorage.getItem('refreshToken'),
           AsyncStorage.getItem('companyId')
         ]);
-        if (accessToken && !existing) {
+        if (accessToken) {
           await SecureStore.setItemAsync(
             key,
             JSON.stringify({
@@ -85,17 +94,24 @@ export async function getCredentials(
   await migrateLegacy(url);
   const encoded = await SecureStore.getItemAsync(await storageKey(url));
   if (!encoded) return null;
-  const parsed: StoredCredentials = JSON.parse(encoded);
-  if (parsed.installationId !== (await installationId())) return null;
+  const parsed: StoredCredentials | null = JSON.parse(encoded);
+  if (!parsed || parsed.installationId !== (await installationId())) return null;
   return parsed;
 }
 export async function setCredentials(
-  credentials: Credentials | null,
+  credentials:
+    | Credentials
+    | null
+    | ((current: Credentials | null) => Credentials | null | undefined),
   serverUrl?: string,
   expectedGeneration?: number
 ): Promise<void> {
   if (Platform.OS === 'web') {
-    if (!credentials) {
+    const next = typeof credentials === 'function'
+      ? credentials(await getCredentials())
+      : credentials;
+    if (next === undefined) return;
+    if (!next) {
       await AsyncStorage.multiRemove([
         'accessToken',
         'refreshToken',
@@ -103,34 +119,39 @@ export async function setCredentials(
       ]);
       return;
     }
-    await AsyncStorage.setItem('accessToken', credentials.accessToken);
-    if (credentials.refreshToken)
-      await AsyncStorage.setItem('refreshToken', credentials.refreshToken);
+    await AsyncStorage.setItem('accessToken', next.accessToken);
+    if (next.refreshToken)
+      await AsyncStorage.setItem('refreshToken', next.refreshToken);
     else await AsyncStorage.removeItem('refreshToken');
-    if (credentials.companyId)
-      await AsyncStorage.setItem('companyId', String(credentials.companyId));
+    if (next.companyId)
+      await AsyncStorage.setItem('companyId', String(next.companyId));
     return;
   }
   const url = serverUrl || (await getApiUrl());
   const key = await storageKey(url);
-  const marker = credentials ? await installationId() : null;
   const write = (writes.get(key) || Promise.resolve())
     .catch(() => {})
     .then(async () => {
+      await migrationPromises.get(key)?.catch(() => undefined);
+      const next = typeof credentials === 'function'
+        ? credentials(await getCredentials(url))
+        : credentials;
+      if (next === undefined) return;
+      const marker = next ? await installationId() : null;
       if (expectedGeneration !== undefined)
         assertSessionGeneration(expectedGeneration);
-      if (!credentials) await SecureStore.deleteItemAsync(key);
-      else
-        await SecureStore.setItemAsync(
-          key,
-          JSON.stringify({ ...credentials, installationId: marker }),
-          options
-        );
+      // A cleared secure record prevents a failed legacy cleanup from
+      // restoring credentials at the next launch.
+      await SecureStore.setItemAsync(
+        key,
+        JSON.stringify(next ? { ...next, installationId: marker } : null),
+        options
+      );
       await AsyncStorage.multiRemove([
         'accessToken',
         'refreshToken',
         'companyId'
-      ]);
+      ]).catch(() => undefined);
     });
   writes.set(key, write);
   await write;

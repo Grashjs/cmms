@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import SignatureCanvas from 'react-signature-canvas';
 import { Button, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
@@ -7,27 +7,27 @@ interface SignaturePadProps {
   label: string;
   onChange: (base64Data: string) => void;
   value?: string;
-  onInputStart?: () => void;
+  disabled?: boolean;
 }
 
 const SignaturePad: React.FC<SignaturePadProps> = ({
   label,
   onChange,
   value,
-  onInputStart
+  disabled
 }) => {
   const sigCanvas = useRef<SignatureCanvas>(null);
   const { t } = useTranslation();
 
   const handleEnd = () => {
-    if (sigCanvas.current) {
+    if (sigCanvas.current && !disabled) {
       const signature = sigCanvas.current.toDataURL();
       onChange(signature);
     }
   };
 
   const handleClear = () => {
-    if (sigCanvas.current) {
+    if (sigCanvas.current && !disabled) {
       sigCanvas.current.clear();
       onChange('');
     }
@@ -40,6 +40,11 @@ const SignaturePad: React.FC<SignaturePadProps> = ({
     }
   }, [value]);
 
+  React.useEffect(() => {
+    if (disabled) sigCanvas.current?.off();
+    else sigCanvas.current?.on();
+  }, [disabled]);
+
   return (
     <div style={styles.container}>
       <Typography variant="h6" fontWeight="bold" sx={{ mb: 0.5 }}>
@@ -47,7 +52,6 @@ const SignaturePad: React.FC<SignaturePadProps> = ({
       </Typography>
       <div style={styles.signatureContainer}>
         <SignatureCanvas
-          onBegin={onInputStart}
           ref={sigCanvas}
           penColor="black"
           canvasProps={{
@@ -57,7 +61,7 @@ const SignaturePad: React.FC<SignaturePadProps> = ({
         />
       </div>
       <div style={styles.buttonContainer}>
-        <Button variant={'outlined'} onClick={handleClear}>
+        <Button variant={'outlined'} onClick={handleClear} disabled={disabled}>
           {t('clear')}
         </Button>
       </div>

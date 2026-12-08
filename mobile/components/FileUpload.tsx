@@ -76,11 +76,12 @@ export default function FileUpload({
     setInAppCameraVisible(true);
   };
   const handleInAppCapture = async (uri: string) => {
+    const generation = cameraGeneration.current;
     setInAppCameraVisible(false);
     try {
-      assertSessionGeneration(cameraGeneration.current);
+      assertSessionGeneration(generation);
       await checkSize(uri);
-      assertSessionGeneration(cameraGeneration.current);
+      assertSessionGeneration(generation);
       const fileName = uri.split('/').pop() || 'photo.jpg';
       onChangeInternal(
         [

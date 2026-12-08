@@ -64,11 +64,10 @@ class LaborControllerTest extends AbstractControllerTest {
         verify(labors).update(eq(100L), argThat(patch -> patch.getVersion() == 3 && patch.getDuration() == 1800), eq(user));
     }
 
-    @Test void deletionCarriesItsObservedVersionAndMissingVersionIsNotSilentlyFilled() throws Exception {
+    @Test void deletionPreservesBothVersionedAndLegacyRequests() throws Exception {
         mvc.perform(delete("/labors/100").param("version", "4")).andExpect(status().isOk());
         verify(labors).delete(100L, 4L, user);
-        doThrow(new CustomException("LABOR_VERSION_REQUIRED", HttpStatus.CONFLICT)).when(labors).delete(100L, null, user);
-        mvc.perform(delete("/labors/100")).andExpect(status().isConflict());
+        mvc.perform(delete("/labors/100")).andExpect(status().isOk());
         verify(labors).delete(100L, null, user);
     }
 

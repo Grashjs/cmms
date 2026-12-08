@@ -61,8 +61,9 @@ public class MobileOfflineSnapshotService {
             Asset asset = task.getTaskBase().getAsset();
             if (asset != null) availableAssets.put(asset.getId(), asset);
         });
-        var assets = availableAssets.values().stream().filter(asset -> asset.getCompany().getId().equals(user.getCompany().getId())
-                && asset.canBeViewedBy(user)).map(asset -> new MobileOfflineAsset(asset.getId(), asset.getName(),
+        var visibleAssets = access.visibleAssetIds(availableAssets.keySet(), user);
+        var assets = availableAssets.values().stream().filter(asset -> visibleAssets.contains(asset.getId()))
+                .map(asset -> new MobileOfflineAsset(asset.getId(), asset.getName(),
                 asset.getCustomId(), asset.getDescription(), canScan ? asset.getBarCode() : null,
                 canScan ? asset.getNfcId() : null, asset.getStatus() == null ? null : asset.getStatus().name(),
                 asset.getModel(), asset.getSerialNumber(), asset.getManufacturer(), asset.getPower(), asset.getArea())).toList();

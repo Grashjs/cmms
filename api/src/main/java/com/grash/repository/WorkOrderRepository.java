@@ -19,6 +19,10 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, Long>, Jpa
     @Query("select w from WorkOrder w where w.id = :id and w.company.id = :companyId")
     Optional<WorkOrder> findForUpdate(@Param("id") Long id, @Param("companyId") Long companyId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select w from WorkOrder w where w.id in :ids and w.company.id = :companyId order by w.id")
+    List<WorkOrder> findAllForUpdate(@Param("ids") List<Long> ids, @Param("companyId") Long companyId);
+
     interface ClosurePresence {
         boolean getHasFiles();
         boolean getHasUnansweredTasks();

@@ -5,6 +5,7 @@ import com.grash.advancedsearch.SearchCriteria;
 import com.grash.dto.CalendarEvent;
 import com.grash.dto.DateRange;
 import com.grash.dto.WorkOrderChangeStatusDTO;
+import com.grash.dto.WorkOrderTimerRun;
 import com.grash.dto.WorkOrderBaseMiniDTO;
 import com.grash.dto.cutomField.CustomFieldValuePostDTO;
 import com.grash.dto.license.LicenseEntitlement;
@@ -1105,11 +1106,10 @@ class WorkOrderServiceTest {
         }
 
         private void stubBasic() {
-            lenient().when(workOrderRepository.findById(1L)).thenReturn(Optional.of(wo));
             lenient().when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
             lenient().when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             lenient().doNothing().when(em).refresh(any());
-            lenient().when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            lenient().when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
             lenient().when(licenseService.hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE)).thenReturn(true);
             lenient().when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
         }
@@ -1124,14 +1124,43 @@ class WorkOrderServiceTest {
         }
 
         @Test
+        void partialConnectedStatusGuardDoesNotUseLegacyBehavior() {
+            dto.setStatus(Status.ON_HOLD);
+            dto.setActiveTimerRuns(null);
+
+            var failure = assertThrows(CustomException.class, () -> workOrderService.changeStatus(dto, 1L, user, "web"));
+            assertEquals("STATUS_TIMER_RUNS_REQUIRED", failure.getMessage());
+            assertEquals(Status.OPEN, wo.getStatus());
+            verify(workOrderRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
         void unknownRunningGenerationIsNotStoppedByAnOldPauseRequest() {
             stubBasic(); dto.setStatus(Status.ON_HOLD);
             Labor running = new Labor(); running.setId(71L); running.setLogged(true);
             running.setStatus(com.grash.model.enums.TimeStatus.RUNNING); running.setTimerRunId(UUID.randomUUID());
-            when(laborService.findByWorkOrder(1L)).thenReturn(List.of(running));
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(List.of(running));
             assertEquals("STATUS_TIMER_RUNS_CHANGED", assertThrows(CustomException.class,
                     () -> workOrderService.changeStatus(dto, 1L, user, "web")).getMessage());
-            verify(laborService, never()).stop(any());
+            verify(laborService, never()).stopUnderWorkOrderLock(any());
+        }
+
+        @Test
+        void pauseReusesItsLockedWorkOrderAndInspectedRunningTimers() {
+            stubBasic();
+            dto.setStatus(Status.ON_HOLD);
+            Labor running = new Labor(); running.setId(71L); running.setLogged(true);
+            running.setStatus(com.grash.model.enums.TimeStatus.RUNNING);
+            running.setTimerRunId(UUID.randomUUID());
+            dto.setActiveTimerRuns(List.of(new WorkOrderTimerRun(71L, running.getTimerRunId())));
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(List.of(running));
+
+            workOrderService.changeStatus(dto, 1L, user, "web");
+
+            verify(workOrderRepository).findForUpdate(1L, company.getId());
+            verify(workOrderRepository, never()).findById(1L);
+            verify(laborService).findRunningByWorkOrder(1L);
+            verify(laborService).stopUnderWorkOrderLock(running);
         }
 
         @Test
@@ -1159,7 +1188,7 @@ class WorkOrderServiceTest {
         }
 
         @Test
-        void offlineCompletionDefersEachExternalEffectAndIsolatesItsFailure() {
+        void offlineCompletionSchedulesMaintenanceAndDefersExternalEffects() {
             stubBasic(); wo.setAsset(null);
             Schedule schedule = new Schedule(); schedule.setId(42L);
             PreventiveMaintenance pm = new PreventiveMaintenance(); pm.setSchedule(schedule); wo.setParentPreventiveMaintenance(pm);
@@ -1168,12 +1197,12 @@ class WorkOrderServiceTest {
             try {
                 var outcome = workOrderService.applyOfflineStatus(1L, change, 0, List.of(), user, "android", UUID.randomUUID());
                 assertNull(outcome.error()); assertEquals(Status.COMPLETE, outcome.workOrder().getStatus());
-                verifyNoInteractions(scheduleService, notificationService);
+                verify(scheduleService).scheduleNextWorkOrderJobForOfflineCompletion(eq(42L), any());
+                verifyNoInteractions(notificationService);
                 verify(webhookDispatchService, never()).dispatchWebhook(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
-                doThrow(new IllegalStateException("Quartz unavailable")).when(scheduleService).scheduleNextWorkOrderJobAfterOfflineCompletion(eq(42L), any());
                 for (var callback : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations())
                     assertDoesNotThrow(callback::afterCommit);
-                verify(scheduleService).scheduleNextWorkOrderJobAfterOfflineCompletion(eq(42L), any());
+                verifyNoMoreInteractions(scheduleService);
                 verify(scheduleService, never()).scheduleNextWorkOrderJobAfterCompletion(anyLong(), any());
                 verify(notificationService).createMultiple(anyList(), eq(true), any());
                 verify(webhookDispatchService).dispatchWebhook(any(), eq(com.grash.model.enums.webhook.WebhookEvent.WORK_ORDER_CHANGE), any(), any(), any(), any(), any(), any(), any(), any());
@@ -1354,7 +1383,7 @@ class WorkOrderServiceTest {
             dto.setStatus(Status.IN_PROGRESS);
             stubBasic();
             workOrderService.changeStatus(dto, 1L, user, "ios");
-            verify(laborService, never()).stop(any());
+            verify(laborService, never()).stopUnderWorkOrderLock(any());
         }
 
         @Test
@@ -1454,17 +1483,6 @@ class WorkOrderServiceTest {
 
         @Test
         void statusChange_firesWorkOrderStatusChangeWebhook() {
-            WorkOrder originalSnapshot = buildWorkOrder(1L);
-            originalSnapshot.setAsset(buildAsset(10L));
-            originalSnapshot.setStatus(Status.OPEN);
-
-            WorkOrder mutableCopy = buildWorkOrder(1L);
-            mutableCopy.setAsset(buildAsset(10L));
-            mutableCopy.setStatus(Status.OPEN);
-
-            when(workOrderRepository.findById(1L))
-                    .thenReturn(Optional.of(originalSnapshot))
-                    .thenReturn(Optional.of(mutableCopy));
             when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
                 WorkOrder saved = inv.getArgument(0);
                 saved.setId(1L);
@@ -1472,7 +1490,7 @@ class WorkOrderServiceTest {
             });
             when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             doNothing().when(em).refresh(any());
-            when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
             doNothing().when(assetService).stopDownTime(anyLong(), any());
             when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
 
@@ -1486,17 +1504,6 @@ class WorkOrderServiceTest {
 
         @Test
         void statusUnchanged_doesNotFireWorkOrderStatusChangeWebhook() {
-            WorkOrder originalSnapshot = buildWorkOrder(1L);
-            originalSnapshot.setAsset(buildAsset(10L));
-            originalSnapshot.setStatus(Status.OPEN);
-
-            WorkOrder mutableCopy = buildWorkOrder(1L);
-            mutableCopy.setAsset(buildAsset(10L));
-            mutableCopy.setStatus(Status.OPEN);
-
-            when(workOrderRepository.findById(1L))
-                    .thenReturn(Optional.of(originalSnapshot))
-                    .thenReturn(Optional.of(mutableCopy));
             when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
                 WorkOrder saved = inv.getArgument(0);
                 saved.setId(1L);
@@ -1504,7 +1511,7 @@ class WorkOrderServiceTest {
             });
             when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             doNothing().when(em).refresh(any());
-            when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
 
             dto.setStatus(Status.OPEN);
             workOrderService.changeStatus(dto, 1L, user, "ios");
@@ -3046,11 +3053,13 @@ class WorkOrderServiceTest {
             assertSame(b, wo.getImage()); verifyNoInteractions(fileRepository);
         }
 
-        @Test void explicitReplacementWithoutABaseIsRejected() {
-            WorkOrder wo = buildWorkOrder(1L); wo.setImage(attachment(10));
-            WorkOrderPatchDTO patch = new WorkOrderPatchDTO(); patch.setImage(null);
+        @Test void partialAttachmentsBaseDoesNotUseLegacyBehavior() {
+            WorkOrder wo = buildWorkOrder(1L); wo.getFiles().add(attachment(10));
+            WorkOrderPatchDTO patch = new WorkOrderPatchDTO(); patch.setFiles(List.of());
+            patch.setAttachmentsBase(new WorkOrderPatchDTO.AttachmentsBase(null, null));
             assertEquals("ATTACHMENTS_BASE_REQUIRED", assertThrows(CustomException.class,
                     () -> workOrderService.applyAttachmentPatch(wo, patch, user)).getMessage());
+            assertEquals(1, wo.getFiles().size());
         }
 
         @Test void repeatedOfflineAdditionIsASetAndAnImageConflictWritesNothing() {
@@ -3380,7 +3389,6 @@ class WorkOrderServiceTest {
             dto.setBaseRevision(0L); dto.setActiveTimerRuns(List.of()); dto.setFeedback("Completed on site");
             dto.setStatus(Status.COMPLETE);
 
-            when(workOrderRepository.findById(1L)).thenReturn(Optional.of(wo));
             when(workOrderRepository.findForUpdate(1L, user.getCompany().getId())).thenReturn(Optional.of(wo));
             when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
                 WorkOrder saved = inv.getArgument(0);
@@ -3390,7 +3398,7 @@ class WorkOrderServiceTest {
             });
             when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             doNothing().when(em).refresh(any());
-            when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
             when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
             when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
 
@@ -3418,7 +3426,6 @@ class WorkOrderServiceTest {
             dto.setBaseRevision(0L); dto.setActiveTimerRuns(List.of()); dto.setFeedback("Completed on site");
             dto.setStatus(Status.COMPLETE);
 
-            when(workOrderRepository.findById(1L)).thenReturn(Optional.of(wo));
             when(workOrderRepository.findForUpdate(1L, user.getCompany().getId())).thenReturn(Optional.of(wo));
             when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
                 WorkOrder saved = inv.getArgument(0);
@@ -3428,7 +3435,7 @@ class WorkOrderServiceTest {
             });
             when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             doNothing().when(em).refresh(any());
-            when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
             when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
             when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
             when(mailServiceFactory.getMailService()).thenReturn(mailService);
@@ -3519,6 +3526,23 @@ class WorkOrderServiceTest {
 
     @Nested
     class ImportWorkOrderTests {
+
+        @Test
+        void loadsExistingWorkOrdersInOrderedBatchesWithoutPerRowRefresh() {
+            List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 1001).boxed().toList();
+            var reversed = new ArrayList<>(ids);
+            Collections.reverse(reversed);
+            reversed.add(1L);
+
+            workOrderService.findByIdsAndCompanyForUpdate(reversed, company.getId());
+
+            var calls = inOrder(workOrderRepository);
+            calls.verify(workOrderRepository).findAllForUpdate(ids.subList(0, 500), company.getId());
+            calls.verify(workOrderRepository).findAllForUpdate(ids.subList(500, 1000), company.getId());
+            calls.verify(workOrderRepository).findAllForUpdate(List.of(1001L), company.getId());
+            calls.verifyNoMoreInteractions();
+            verifyNoInteractions(em);
+        }
 
         private WorkOrder givenWorkOrder() {
             return new WorkOrder();

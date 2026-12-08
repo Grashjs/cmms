@@ -57,7 +57,7 @@ class MobileOfflineControllerTest extends AbstractControllerTest {
 
     @Test void missingOperationVersionAndInvalidUuidAreRejectedBeforeMutation() throws Exception {
         mvc.perform(post("/mobile-offline/operations").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"operationId\":\"" + UUID.randomUUID() + "\",\"workOrderId\":10,\"taskId\":7,\"type\":\"SET_TASK_VALUE\",\"value\":\"B\",\"occurredAt\":\"2026-11-03T12:00:00Z\"}"))
+                .content("{\"operationId\":\"" + UUID.randomUUID() + "\",\"companyId\":52,\"userId\":34,\"workOrderId\":10,\"taskId\":7,\"type\":\"SET_TASK_VALUE\",\"value\":\"B\",\"occurredAt\":\"2026-11-03T12:00:00Z\"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/mobile-offline/preparations/10").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"deviceId\":\"not-a-uuid\"}")).andExpect(status().isBadRequest());

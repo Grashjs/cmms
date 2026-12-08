@@ -2,10 +2,12 @@ package com.grash.repository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +32,14 @@ public class MobileOfflineRepository {
                 where company_id = ? and user_id = ? and operation_id = ?
                 """, (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3), rs.getString(4)),
                 companyId, userId, id).stream().findFirst();
+    }
+
+    public List<Receipt> receipts(long companyId, long userId, List<UUID> ids) {
+        return new NamedParameterJdbcTemplate(jdbc).query("""
+                select operation_id, work_order_id, payload_hash, result_json from mobile_offline_receipt
+                where company_id = :company and user_id = :user and operation_id in (:ids)
+                """, Map.of("company", companyId, "user", userId, "ids", ids),
+                (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3), rs.getString(4)));
     }
 
     public void finishOperation(long companyId, long userId, UUID id, String resultJson) {

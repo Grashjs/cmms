@@ -1,11 +1,24 @@
 package com.grash.integration;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.grash.dto.offline.MobileOfflineFileUpload;
+import com.grash.dto.offline.MobileOfflineResult;
+import com.grash.exception.CustomException;
+import com.grash.model.Company;
+import com.grash.model.File;
+import com.grash.model.User;
+import com.grash.model.enums.FileType;
 import com.grash.repository.MobileOfflineRepository;
+import com.grash.service.MobileOfflineAccessService;
+import com.grash.service.MobileOfflineFileService;
+import com.grash.service.MobileOfflineService;
 import liquibase.Liquibase;
 import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -17,9 +30,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** Real PostgreSQL transactions, independent connections and the production Liquibase changeset. */
 @Testcontainers(disabledWithoutDocker = true)
@@ -40,17 +55,17 @@ class MobileOfflineReceiptPostgresTest {
         new JdbcTemplate(datasource).execute("insert into work_order(id) values (10)");
         new JdbcTemplate(datasource).execute("insert into labor(id,duration,status,started_at) values (1000,1800,1,'2026-11-01 10:00:00+00')");
         try (var connection = datasource.getConnection();
-             var liquibase = new Liquibase("db/changelog/2026_11_03_00000000001_mobile_offline_foundation.xml",
+             var liquibase = new Liquibase("db/changelog/2026_10_29_00000000001_mobile_offline_foundation.xml",
                      new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
             liquibase.update("");
         }
         try (var connection = datasource.getConnection();
-             var liquibase = new Liquibase("db/changelog/2026_11_04_00000000001_mobile_offline_comments.xml",
+             var liquibase = new Liquibase("db/changelog/2026_10_31_00000000001_mobile_offline_comments.xml",
                      new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
             liquibase.update("");
         }
         try (var connection = datasource.getConnection();
-             var liquibase = new Liquibase("db/changelog/2026_11_05_00000000001_mobile_offline_time.xml",
+             var liquibase = new Liquibase("db/changelog/2026_11_03_00000000001_mobile_offline_time.xml",
                      new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
             liquibase.update("");
         }
@@ -100,6 +115,38 @@ class MobileOfflineReceiptPostgresTest {
             assertTrue(repository.reserveOperation(52, 34, id, 10, "hash", Instant.now()));
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\"}");
         });
+    }
+
+    @Test void throttledUploadRollsBackItsReservationAndTheSameTransferCanSucceed() {
+        Company company = new Company(); company.setId(52L);
+        User user = new User(); user.setId(34L); user.setCompany(company);
+        var access = mock(MobileOfflineAccessService.class);
+        var files = mock(MobileOfflineFileService.class);
+        when(access.authorizationExpiry(eq(user), any())).thenReturn(Optional.of(Instant.now().plusSeconds(60)));
+        when(access.canView(10L, user)).thenReturn(true);
+        var offline = new MobileOfflineService(repository, null, access, null, null, null,
+                new ObjectMapper().findAndRegisterModules(), null, null, files, null, null, null, null);
+        UUID id = UUID.randomUUID();
+        var transfer = new MobileOfflineFileUpload(id, 52L, 34L, 10L, MobileOfflineFileUpload.Target.WORK_ORDER,
+                null, "field.pdf", "application/pdf", 2L, "hash", FileType.OTHER);
+        var upload = new MockMultipartFile("file", new byte[]{1, 2});
+        doThrow(new CustomException("FILE_UPLOAD_RATE_LIMIT", HttpStatus.TOO_MANY_REQUESTS))
+                .doNothing().when(files).consumeUpload(user);
+
+        var limited = assertThrows(CustomException.class, () -> transaction.execute(
+                tx -> offline.uploadFile(id, transfer, upload, user)));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, limited.getHttpStatus());
+        assertTrue(repository.receipt(52, 34, id).isEmpty());
+        verify(files, never()).store(any(), any(), any());
+
+        File file = new File(); file.setId(123L);
+        when(files.store(eq(transfer), any(), eq(user))).thenReturn(file);
+        when(files.visibility(any(), eq(10L), eq(user))).thenReturn(MobileOfflineResult.Visibility.VISIBLE);
+        var applied = transaction.execute(tx -> offline.uploadFile(id, transfer, upload, user));
+        assertEquals(MobileOfflineResult.Status.APPLIED, applied.status());
+        assertEquals(123L, applied.fileId());
+        assertEquals(applied, transaction.execute(tx -> offline.uploadFile(id, transfer, upload, user)));
+        verify(files, times(1)).store(eq(transfer), any(), eq(user));
     }
 
     @Test void commentAndReceiptCommitTogetherAndLostResponseNeverCreatesADuplicate() {

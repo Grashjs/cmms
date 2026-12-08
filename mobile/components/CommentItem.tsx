@@ -31,6 +31,7 @@ import { TriggersConfig } from 'react-native-controlled-mentions/dist/types/type
 
 import { useOffline } from '../offline/OfflineProvider';
 import type { LocalFile } from '../offline/types';
+import { sessionChangeInProgress, sessionGeneration } from '../offline/sessionBridge';
 
 interface CommentItemProps {
   connectedDisabled?: boolean;
@@ -84,6 +85,7 @@ export default function CommentItem({
   const [editContent, setEditContent] = useState(comment.content);
   const [saving, setSaving] = useState(false);
   const editRevision = useRef(0);
+  const editTarget = useRef<{ generation: number; updatedAt: string } | null>(null);
   const [localUpdateFailed, setLocalUpdateFailed] = useState(false);
   const expectedLocalComment = useRef<Comment | null>(null);
   const [deletionConfirmed, setDeletionConfirmed] = useState(false);
@@ -152,13 +154,15 @@ export default function CommentItem({
     : users;
 
   const handleDelete = () => {
+    const generation = sessionGeneration();
     Alert.alert(t('confirmation'), t('confirm_delete_comment'), [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('to_delete'),
         style: 'destructive',
         onPress: () => {
-          if (deletionConfirmed) return;
+          if (deletionConfirmed || generation !== sessionGeneration() ||
+              sessionChangeInProgress()) return;
           setSaving(true);
           if (isPrepared && connectedDisabled) {
             void offline.changeComment(workOrderId, comment.id, comment.updatedAt)
@@ -180,12 +184,15 @@ export default function CommentItem({
   };
 
   const handleUpdate = () => {
+    const target = editTarget.current;
+    if (!canMutate || !target || target.generation !== sessionGeneration() ||
+        sessionChangeInProgress()) return;
     if (editContent && editContent.trim() && !saving) {
       const revision = editRevision.current;
       setSaving(true);
       if (isPrepared && connectedDisabled) {
         void offline.changeComment(workOrderId, comment.id,
-          comment.updatedAt, editContent)
+          target.updatedAt, editContent)
           .then(() => {
             if (editRevision.current === revision) setIsEditing(false);
           })
@@ -333,7 +340,14 @@ export default function CommentItem({
                     icon="pencil"
                     size={20}
                     disabled={saving}
-                    onPress={() => setIsEditing(true)}
+                    onPress={() => {
+                      editTarget.current = {
+                        generation: sessionGeneration(),
+                        updatedAt: comment.updatedAt
+                      };
+                      setEditContent(comment.content);
+                      setIsEditing(true);
+                    }}
                   />
                   <IconButton
                     icon="delete"
@@ -405,7 +419,7 @@ export default function CommentItem({
                 <Button
                   mode="contained"
                   onPress={handleUpdate}
-                  disabled={!editContent?.trim() || saving}
+                  disabled={!canMutate || !editContent?.trim() || saving}
                   style={{ maxWidth: '40%' }}
                 >
                   {saving ? (

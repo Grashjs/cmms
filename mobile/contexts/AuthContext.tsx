@@ -21,16 +21,16 @@ import { OfflineError } from '../offline/types';
 import { getCredentials, setCredentials } from '../utils/credentialStore';
 import {
   BootstrapSnapshot,
-  getOnlineIdentity,
   rememberOnlineIdentity,
   restoreLocalAuthorization,
-  revokeLocalAccess
+  revokeServerLocalAccess
 } from '../offline/accessPolicy';
 import { readOfflinePreference } from '../offline/preference';
 import {
   assertSessionGeneration,
   beforeSessionChange,
   finishSessionChange,
+  sessionChangeInProgress,
   sessionGeneration
 } from '../offline/sessionBridge';
 import {
@@ -571,11 +571,13 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   const { children } = props;
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(reducer, initialAuthState);
-  const serverSessionCheck = useRef<Promise<BootstrapSnapshot> | null>(null);
+  const serverSessionCheck = useRef<{
+    generation: number;
+    request: Promise<BootstrapSnapshot>;
+  } | null>(null);
   const appState = useRef(AppState.currentState);
   const [openedSettings, setOpenedSettings] = useState<boolean>(false);
   const globalDispatch = useDispatch();
-  const [stompClient, setStompClient] = useState(null);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (
@@ -598,51 +600,41 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     };
   }, [openedSettings]);
   useEffect(() => {
-    const disconnect = () => {
-      if (stompClient) {
-        stompClient.disconnect();
-        setStompClient(null);
-      }
-    };
+    if (!state.user || state.localSession) return;
+    const email = state.user.email;
+    const statsForAssignedWorkOrders = state.userSettings?.statsForAssignedWorkOrders;
+    const generation = sessionGeneration();
+    let active = true;
+    let client: ReturnType<typeof Stomp.over>;
+    const isCurrent = () =>
+      active && generation === sessionGeneration() && !sessionChangeInProgress();
     const registerStompClient = async () => {
-      if (state?.user && !state.localSession) {
-        if (!stompClient) {
-          // Get the current API URL
-          const currentApiUrl = await getApiUrl();
-          const socket = new SockJS(`${currentApiUrl}ws`);
-          const client = Stomp.over(socket);
-          client.connect(
-            { token: (await getCredentials())?.accessToken },
-            function (frame) {
-              const subscription = client.subscribe(
-                `/user/${state.user.email}/notifications`,
-                function (message) {
-                  const notification: Notification = JSON.parse(message.body);
-                  globalDispatch(newReceivedNotification(notification));
-                  if (notification.notificationType === 'WORK_ORDER') {
-                    if (
-                      state.userSettings?.statsForAssignedWorkOrders !==
-                      undefined
-                    )
-                      globalDispatch(
-                        getMobileOverviewStats(
-                          state.userSettings.statsForAssignedWorkOrders
-                        )
-                      );
-                  }
-                }
-              );
-              setStompClient(client);
-            }
-          );
+      const currentApiUrl = await getApiUrl();
+      if (!isCurrent()) return;
+      const credentials = await getCredentials(currentApiUrl);
+      if (!isCurrent() || !credentials?.accessToken) return;
+      client = Stomp.over(new SockJS(`${currentApiUrl}ws`));
+      client.connect({ token: credentials.accessToken }, () => {
+        if (!isCurrent()) {
+          void client.deactivate();
+          return;
         }
-      } else {
-        disconnect();
-      }
+        client.subscribe(`/user/${email}/notifications`, (message) => {
+          if (!isCurrent()) return;
+          const notification: Notification = JSON.parse(message.body);
+          globalDispatch(newReceivedNotification(notification));
+          if (notification.notificationType === 'WORK_ORDER' &&
+              statsForAssignedWorkOrders !== undefined)
+            globalDispatch(getMobileOverviewStats(statsForAssignedWorkOrders));
+        });
+      });
     };
-    registerStompClient();
-    return disconnect;
-  }, [state?.user?.id, state?.userSettings, state.localSession, stompClient]);
+    void registerStompClient().catch(() => undefined);
+    return () => {
+      active = false;
+      void client?.deactivate();
+    };
+  }, [state.user?.id, state.user?.email, state.userSettings?.statsForAssignedWorkOrders, state.localSession]);
   const switchLanguage = ({ lng }: { lng: any }) => {
     internationalization.changeLanguage(lng);
   };
@@ -652,14 +644,11 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     assertSessionGeneration(generation);
     const user = await getUserInfos(options);
     assertSessionGeneration(generation);
-    const credentials = await getCredentials(serverUrl);
-    assertSessionGeneration(generation);
-    if (credentials)
-      await setCredentials(
-        { ...credentials, companyId: user.companyId, userId: user.id },
-        serverUrl,
-        generation
-      );
+    await setCredentials(
+      (current) => current ? { ...current, companyId: user.companyId, userId: user.id } : undefined,
+      serverUrl,
+      generation
+    );
     return user;
   };
 
@@ -929,9 +918,11 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       });
   };
   const switchAccount = async (id: number): Promise<void> => {
+    const generation = sessionGeneration();
     const response = await api.get<AuthResponse>(
       `auth/switch-account?id=${id}`
     );
+    assertSessionGeneration(generation);
     await loginInternal(response.accessToken, response.refreshToken, 'account');
   };
   const loginInternal = async (
@@ -941,11 +932,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   ) => {
     await beforeSessionChange(reason);
     try {
-      const previous =
-        Platform.OS === 'web'
-          ? null
-          : await getOnlineIdentity(await getApiUrl());
-      if (previous) await revokeLocalAccess(previous.context);
+      if (Platform.OS !== 'web') await revokeServerLocalAccess(await getApiUrl());
       globalDispatch(revertAll());
       dispatch({ type: 'LOGOUT' });
       await setSession(accessToken, refreshToken);
@@ -974,6 +961,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     password: string,
     ldap?: boolean
   ): Promise<void> => {
+    const generation = sessionGeneration();
     const response = await api.post<AuthResponse>(
       `auth/signin${ldap ? '-ldap' : ''}`,
       ldap
@@ -988,13 +976,15 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
           },
       { publicRoute: true, headers: await authHeader(true) }
     );
+    assertSessionGeneration(generation);
     const { accessToken, refreshToken } = response;
     return loginInternal(accessToken, refreshToken);
   };
 
   const resumeServerSession = (): Promise<BootstrapSnapshot> => {
-    if (serverSessionCheck.current) return serverSessionCheck.current;
     const generation = sessionGeneration();
+    if (serverSessionCheck.current?.generation === generation)
+      return serverSessionCheck.current.request;
     const request = (async () => {
       if (!state.user || !state.company)
         throw new OfflineError('AUTHENTICATION_REQUIRED');
@@ -1028,9 +1018,9 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
         });
       return snapshot;
     })().finally(() => {
-      if (serverSessionCheck.current === request) serverSessionCheck.current = null;
+      if (serverSessionCheck.current?.request === request) serverSessionCheck.current = null;
     });
-    serverSessionCheck.current = request;
+    serverSessionCheck.current = { generation, request };
     return request;
   };
 
@@ -1038,10 +1028,12 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     await beforeSessionChange('logout');
     try {
       const url = await getApiUrl();
-      const credentials = await getCredentials(url);
-      const previous =
-        Platform.OS === 'web' ? null : await getOnlineIdentity(url);
-      if (previous) await revokeLocalAccess(previous.context);
+      const credentials = await getCredentials(url).catch(() => null);
+      if (Platform.OS !== 'web') await revokeServerLocalAccess(url);
+      await setCredentials(null, url);
+      globalDispatch(revertAll());
+      Sentry.setUser(null);
+      dispatch({ type: 'LOGOUT' });
       // The existing backend invalidates every session for this user. Await the
       // bounded best-effort request before allowing a new login on this device.
       if (credentials?.accessToken) {
@@ -1063,10 +1055,6 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
           clearTimeout(timeout);
         }
       }
-      await setCredentials(null, url);
-      globalDispatch(revertAll());
-      Sentry.setUser(null);
-      dispatch({ type: 'LOGOUT' });
     } finally {
       finishSessionChange();
     }

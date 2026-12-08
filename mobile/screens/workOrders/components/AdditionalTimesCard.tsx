@@ -101,7 +101,8 @@ export default function AdditionalTimesCard({
                   disabled={!connectedAvailable}
                   icon="delete"
                   size={20}
-                  onPress={() =>
+                  onPress={() => {
+                    const generation = sessionGeneration();
                     Alert.alert(
                       t('confirmation'),
                       t('confirm_delete_additional_time'),
@@ -111,8 +112,8 @@ export default function AdditionalTimesCard({
                           text: t('to_delete'),
                           style: 'destructive',
                           onPress: async () => {
-                            const generation = sessionGeneration();
                             try {
+                              assertSessionGeneration(generation);
                               const result = await dispatch(
                                 deleteLabor(
                                   workOrder.id,
@@ -144,8 +145,8 @@ export default function AdditionalTimesCard({
                           }
                         }
                       ]
-                    )
-                  }
+                    );
+                  }}
                 />
               </View>
             )}

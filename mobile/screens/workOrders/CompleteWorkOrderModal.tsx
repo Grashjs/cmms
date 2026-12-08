@@ -196,7 +196,7 @@ function PreparedClosureEditor({
   const missingRequirements = closureChecks.some((check) => check.state === 'missing');
   const writable = offline.writable && status.view.available && !!requirements?.canChangeStatus;
 
-  const save = (next: StatusInput) => {
+  const save = async (next: StatusInput) => {
     assertSessionGeneration(generation);
     current.current = next;
     setInput(next);
@@ -354,8 +354,7 @@ function PreparedClosureEditor({
               value={input.feedback ?? ''}
               disabled={!writable || submitting}
               onChangeText={(feedback) => {
-                current.current = { ...current.current, feedback };
-                setInput(current.current);
+                void save({ ...current.current, feedback }).catch(() => undefined);
               }}
             />
           ),

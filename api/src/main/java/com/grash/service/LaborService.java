@@ -50,6 +50,7 @@ public class LaborService {
     public Labor create(Labor labor) {
         if (!licenseService.hasEntitlement(LicenseEntitlement.TIME_TRACKING))
             throw new CustomException("You need a license to create a labor", HttpStatus.FORBIDDEN);
+        if (labor.isLogged() && labor.getStatus() == TimeStatus.RUNNING) ensureRunId(labor);
         updateHourlyRateIfNeeded(labor);
         Labor savedLabor = laborRepository.saveAndFlush(labor);
         em.refresh(savedLabor);
@@ -77,7 +78,7 @@ public class LaborService {
             WorkOrder wo = lockTarget(savedLabor.getWorkOrder().getId(), savedLabor.getCompany().getId());
             if (user != null && !wo.canBeEditedBy(user)) throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
             em.refresh(savedLabor);
-            checkVersion(savedLabor, labor.getVersion());
+            if (labor.getVersion() != null) checkVersion(savedLabor, labor.getVersion());
             Labor labor1 = laborMapper.updateLabor(savedLabor, labor);
             updateHourlyRateIfNeeded(labor1);
             Labor updatedLabor = laborRepository.saveAndFlush(labor1);
@@ -104,7 +105,7 @@ public class LaborService {
         WorkOrder wo = lockTarget(labor.getWorkOrder().getId(), user.getCompany().getId());
         if (!wo.canBeEditedBy(user)) throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
         em.refresh(labor);
-        checkVersion(labor, version);
+        if (version != null) checkVersion(labor, version);
         laborRepository.delete(labor);
     }
 
@@ -116,18 +117,27 @@ public class LaborService {
         return laborRepository.findByWorkOrder_Id(id);
     }
 
+    public List<Labor> findRunningByWorkOrder(Long id) {
+        return laborRepository.findByWorkOrder_IdAndLoggedTrueAndStatus(id, TimeStatus.RUNNING);
+    }
+
     @Transactional
     public Labor stop(Labor labor) {
         // System status changes use this path too; the work-order lock is shared
         // with offline writes and connected corrections.
         lockTarget(labor.getWorkOrder().getId(), labor.getCompany().getId());
         em.refresh(labor);
-        if (labor.getStatus() != null && labor.getStatus().equals(TimeStatus.STOPPED))
-            return labor;
+        if (labor.getStatus() == TimeStatus.STOPPED) return labor;
+        stopUnderWorkOrderLock(labor);
+        return laborRepository.saveAndFlush(labor);
+    }
+
+    // Status changes have already locked the parent before reading the active runs.
+    void stopUnderWorkOrderLock(Labor labor) {
         ensureRunId(labor);
         labor.setStatus(TimeStatus.STOPPED);
-        labor.setDuration(labor.getDuration() + Helper.getDateDiff(labor.getStartedAt(), new Date(), TimeUnit.SECONDS));
-        return laborRepository.saveAndFlush(labor);
+        long elapsed = Helper.getDateDiff(labor.getStartedAt(), new Date(), TimeUnit.SECONDS);
+        labor.setDuration(labor.getDuration() + Math.max(0, elapsed));
     }
 
     @Transactional
@@ -152,6 +162,11 @@ public class LaborService {
             labor.setStatus(TimeStatus.RUNNING);
             labor.setTimerRunId(UUID.randomUUID());
             return laborRepository.saveAndFlush(labor);
+        }
+        if (laborId == null && timerRunId == null && version == null) {
+            Labor labor = primary(wo.getId(), user).stream().findFirst()
+                    .orElseThrow(() -> new CustomException("No timer to stop", HttpStatus.NOT_FOUND));
+            return stop(labor);
         }
         if (laborId == null || timerRunId == null) throw new CustomException("TIMER_RUN_CHANGED", HttpStatus.CONFLICT);
         Labor labor = ownedPrimary(laborId, wo, user);

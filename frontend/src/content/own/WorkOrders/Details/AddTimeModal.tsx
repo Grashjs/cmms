@@ -9,7 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import Form from '../../components/form';
 import * as Yup from 'yup';
-import { IField } from '../../type';
+import { IField, IHash } from '../../type';
 import {
   formatSelect,
   getHoursAndMinutesAndSeconds
@@ -45,12 +45,14 @@ export default function AddTimeModal({
   const [conflict, setConflict] = useState(false);
   const [reviewed, setReviewed] = useState<Labor | null>(null);
   const wasOpen = useRef(false);
-  const inputRevision = useRef(0);
+  const edits = useRef<IHash<any>>({});
+  const submitting = useRef(false);
   const activeFormSession = useRef(0);
   const [formSession, setFormSession] = useState(0);
   useEffect(() => {
     if (open && !wasOpen.current) {
       activeFormSession.current += 1;
+      edits.current = {};
       setBaseLabor(labor ? { ...labor } : null);
       setFormSession((value) => value + 1);
       setConflict(false);
@@ -135,11 +137,14 @@ export default function AddTimeModal({
             }
           : null,
         hours: editHours,
-        minutes: editMinutes
+        minutes: editMinutes,
+        ...edits.current
       }
     : { includeToTotalTime: true };
   return (
-    <Dialog fullWidth maxWidth="sm" open={open} onClose={onClose}>
+    <Dialog fullWidth maxWidth="sm" open={open} onClose={() => {
+      if (!submitting.current) onClose();
+    }}>
       <DialogTitle
         sx={{
           p: 3
@@ -204,6 +209,7 @@ export default function AddTimeModal({
                 <Button
                   onClick={() => {
                     setBaseLabor(reviewed);
+                    setFormSession((value) => value + 1);
                     setReviewed(null);
                     setConflict(false);
                   }}
@@ -223,12 +229,12 @@ export default function AddTimeModal({
               submitText={isEdit ? t('edit') : t('add')}
               values={defaultValues}
               enableReinitialize={false}
-              onChange={() => {
-                inputRevision.current += 1;
+              isButtonEnabled={() => !conflict}
+              onChange={({ field, e }) => {
+                edits.current[field] = e;
               }}
               onSubmit={async (values) => {
-                if (conflict) return;
-                const submittedRevision = inputRevision.current;
+                if (conflict || submitting.current) return;
                 const submittedSession = activeFormSession.current;
                 const formattedValues: any = {
                   ...values,
@@ -241,23 +247,20 @@ export default function AddTimeModal({
                   formattedValues.timeCategory
                 );
                 formattedValues.duration =
-                  values.hours * 3600 + values.minutes * 60;
+                  isEdit && edits.current.hours === undefined && edits.current.minutes === undefined
+                    ? baseLabor.duration
+                    : values.hours * 3600 + values.minutes * 60;
+                submitting.current = true;
                 try {
-                  if (isEdit) {
-                    const result = await dispatch(
+                  if (isEdit)
+                    await dispatch(
                       editLabor(baseLabor.id, workOrderId, formattedValues)
                     );
-                    if (
-                      wasOpen.current &&
-                      submittedSession === activeFormSession.current
-                    )
-                      setBaseLabor(result);
-                  } else
+                  else
                     await dispatch(createLabor(workOrderId, formattedValues));
                   if (
                     wasOpen.current &&
-                    submittedSession === activeFormSession.current &&
-                    submittedRevision === inputRevision.current
+                    submittedSession === activeFormSession.current
                   )
                     onClose();
                 } catch (error) {
@@ -268,6 +271,8 @@ export default function AddTimeModal({
                     return;
                   setConflict(isEdit && error?.message === 'conflict_error');
                   showSnackBar(getErrorMessage(error), 'error');
+                } finally {
+                  submitting.current = false;
                 }
               }}
             />

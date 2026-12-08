@@ -69,6 +69,22 @@ class TaskServiceOfflineTest {
         verify(workflows).findByMainConditionAndCompany(any(), eq(52L));
     }
 
+    @Test void connectedEditorCanClearANumberWithoutChangingNotes() {
+        task.getTaskBase().setTaskType(TaskType.NUMBER);
+        task.setValue("12");
+        when(repository.findForUpdate(7L, 52L)).thenReturn(Optional.of(task));
+        successfulWrite();
+        var patch = new TaskPatchDTO();
+        patch.setVersion(3L);
+        patch.setValue("");
+
+        service.update(7L, patch, user);
+
+        assertEquals("", task.getValue());
+        assertEquals("old notes", task.getNotes());
+        assertEquals(4, task.getVersion());
+    }
+
     @Test void explicitNullClearsNotesButAbsentNotesDoNot() throws Exception {
         var patch = new ObjectMapper().readValue("{\"notes\":null}", TaskPatchDTO.class);
         assertTrue(patch.hasNotes()); assertFalse(patch.hasValue());

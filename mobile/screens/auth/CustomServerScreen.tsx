@@ -24,11 +24,10 @@ import {
 } from '../../offline/sessionBridge';
 import {
   canonicalizeServerUrl,
-  getOnlineIdentity,
-  revokeLocalAccess
+  revokeServerLocalAccess
 } from '../../offline/accessPolicy';
 import { getCredentials, setCredentials } from '../../utils/credentialStore';
-import { getApiUrl } from '../../config';
+import { defaultApiUrl } from '../../config';
 import { Platform } from 'react-native';
 import { revertAll } from '../../utils/redux';
 
@@ -43,17 +42,40 @@ export default function CustomServerScreen({
 
   const changeServer = async (url: string | null) => {
     const canonical = url ? canonicalizeServerUrl(url) : null;
+    const selectedServer = canonical || canonicalizeServerUrl(defaultApiUrl);
+    const previousUrl = await AsyncStorage.getItem('customApiUrl');
+    let previousServer: string | null = null;
+    try {
+      previousServer = canonicalizeServerUrl(previousUrl || defaultApiUrl);
+    } catch {
+      // An invalid legacy URL has no valid secure context.
+    }
+    const saveUrl = (value: string | null) =>
+      value === null
+        ? AsyncStorage.removeItem('customApiUrl')
+        : AsyncStorage.setItem('customApiUrl', value);
+    if (previousServer === selectedServer) {
+      await saveUrl(canonical);
+      return;
+    }
+
     await beforeSessionChange('server');
     try {
-      const previousUrl = await getApiUrl();
-      // Finish any legacy migration against the OLD server, before changing the URL.
-      await getCredentials(previousUrl);
-      const previous =
-        Platform.OS === 'web' ? null : await getOnlineIdentity(previousUrl);
-      if (previous) await revokeLocalAccess(previous.context);
-      await setCredentials(null, previousUrl);
-      if (canonical) await AsyncStorage.setItem('customApiUrl', canonical);
-      else await AsyncStorage.removeItem('customApiUrl');
+      // Do not let legacy credentials follow the user to the new server.
+      if (Platform.OS !== 'web') {
+        if (previousServer) await getCredentials(previousServer);
+        await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'companyId']);
+      }
+      await saveUrl(canonical);
+      try {
+        if (previousServer) {
+          if (Platform.OS !== 'web') await revokeServerLocalAccess(previousServer);
+          await setCredentials(null, previousServer);
+        }
+      } catch (error) {
+        await saveUrl(previousUrl);
+        throw error;
+      }
       dispatch(revertAll());
     } finally {
       finishSessionChange();

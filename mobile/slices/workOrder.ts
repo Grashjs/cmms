@@ -401,11 +401,17 @@ export const editWorkOrder =
     assertSessionGeneration(generation);
     const prepared = getPreparedRuntime(id);
     if (prepared) {
-      await prepared.ingestWorkOrder(workOrderResponse);
-      return;
+      try {
+        await prepared.ingestWorkOrder(workOrderResponse);
+      } catch (localUpdateError) {
+        assertSessionGeneration(generation);
+        return { localUpdateError };
+      }
+      return {};
     }
     dispatch(slice.actions.editWorkOrder({ workOrder: workOrderResponse }));
     if (workOrder.archived) dispatch(slice.actions.deleteWorkOrder({ id }));
+    return {};
   };
 export const deleteWorkOrder =
   (id: number): AppThunk =>

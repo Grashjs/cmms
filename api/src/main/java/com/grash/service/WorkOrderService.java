@@ -327,11 +327,12 @@ public class WorkOrderService {
 
     /** Import already owns a transaction; lock in ID order before changing shared status decisions. */
     public Collection<WorkOrder> findByIdsAndCompanyForUpdate(List<Long> ids, Long companyId) {
+        List<Long> ordered = ids.stream().distinct().sorted().toList();
         List<WorkOrder> result = new ArrayList<>();
-        ids.stream().distinct().sorted().forEach(id -> workOrderRepository.findForUpdate(id, companyId).ifPresent(wo -> {
-            em.refresh(wo);
-            result.add(wo);
-        }));
+        int batchSize = 500;
+        for (int start = 0; start < ordered.size(); start += batchSize)
+            result.addAll(workOrderRepository.findAllForUpdate(
+                    ordered.subList(start, Math.min(start + batchSize, ordered.size())), companyId));
         return result;
     }
 
@@ -445,10 +446,16 @@ public class WorkOrderService {
 
     private WorkOrder saveAndFlushWithWebhook(WorkOrder workOrder, Company company, WorkOrder originalWorkOrder,
                                              BiConsumer<String, Runnable> effects) {
-        Collection<WOField> changedFields = detectChangedFieldsFromEntity(originalWorkOrder, workOrder);
-        boolean statusChanged = !Objects.equals(originalWorkOrder.getStatus(), workOrder.getStatus());
         Long originalCategoryId = originalWorkOrder.getCategory() != null ? originalWorkOrder.getCategory().getId() :
                 null;
+        return saveAndFlushWithWebhook(workOrder, company, originalWorkOrder.getStatus(), originalCategoryId,
+                detectChangedFieldsFromEntity(originalWorkOrder, workOrder), effects);
+    }
+
+    private WorkOrder saveAndFlushWithWebhook(WorkOrder workOrder, Company company, Status originalStatus,
+                                             Long originalCategoryId, Collection<WOField> changedFields,
+                                             BiConsumer<String, Runnable> effects) {
+        boolean statusChanged = !Objects.equals(originalStatus, workOrder.getStatus());
         Long newCategoryId = workOrder.getCategory() != null ? workOrder.getCategory().getId() : null;
         boolean categoryChanged = !Objects.equals(originalCategoryId, newCategoryId);
         WorkOrder updatedWorkOrder = workOrderRepository.saveAndFlush(workOrder);
@@ -457,7 +464,7 @@ public class WorkOrderService {
         Map<String, Object> webhookPayload = new HashMap<>();
         webhookPayload.put("workOrderId", updatedWorkOrder.getId());
         webhookPayload.put("workOrderTitle", updatedWorkOrder.getTitle());
-        webhookPayload.put("previousStatus", originalWorkOrder.getStatus());
+        webhookPayload.put("previousStatus", originalStatus);
         webhookPayload.put("newStatus", updatedWorkOrder.getStatus());
 
         Map<String, Object> changePayload = new HashMap<>(webhookPayload);
@@ -886,20 +893,27 @@ public class WorkOrderService {
     }
 
     public List<WorkOrderTimerRun> activeTimerRuns(long id) {
-        return laborService.findByWorkOrder(id).stream().filter(labor -> labor.isLogged() && labor.getStatus() == TimeStatus.RUNNING)
+        return timerRuns(laborService.findRunningByWorkOrder(id));
+    }
+
+    private List<WorkOrderTimerRun> timerRuns(List<Labor> running) {
+        return running.stream()
                 .map(labor -> new WorkOrderTimerRun(labor.getId(), labor.getTimerRunId())).toList();
     }
 
     /** Every expected refusal is checked before the shared mutation, so offline can persist a refusal receipt. */
-    private String statusError(WorkOrder wo, WorkOrderChangeStatusDTO dto, User user) {
+    private String statusError(WorkOrder wo, WorkOrderChangeStatusDTO dto, User user, boolean requireGuards,
+                               List<WorkOrderTimerRun> running) {
         if (dto.getStatus() == null) return "INVALID_STATUS";
         if (!wo.canBeEditedBy(user)) return "ACCESS_REVOKED";
-        if (dto.getBaseRevision() == null) return "STATUS_REVISION_REQUIRED";
-        if (dto.getBaseRevision() != wo.getTimerStatusRevision()) return "STATUS_REVISION_CONFLICT";
-        if (dto.getActiveTimerRuns() == null || dto.getActiveTimerRuns().stream().anyMatch(run -> run == null
-                || run.laborId() == null || run.timerRunId() == null)) return "STATUS_TIMER_RUNS_REQUIRED";
-        if (dto.getStatus() != Status.IN_PROGRESS && !new HashSet<>(dto.getActiveTimerRuns()).equals(new HashSet<>(activeTimerRuns(wo.getId()))))
-            return "STATUS_TIMER_RUNS_CHANGED";
+        if (requireGuards || dto.getBaseRevision() != null || dto.getActiveTimerRuns() != null) {
+            if (dto.getBaseRevision() == null) return "STATUS_REVISION_REQUIRED";
+            if (dto.getBaseRevision() != wo.getTimerStatusRevision()) return "STATUS_REVISION_CONFLICT";
+            if (dto.getActiveTimerRuns() == null || dto.getActiveTimerRuns().stream().anyMatch(run -> run == null
+                    || run.laborId() == null || run.timerRunId() == null)) return "STATUS_TIMER_RUNS_REQUIRED";
+            if (dto.getStatus() != Status.IN_PROGRESS && !new HashSet<>(dto.getActiveTimerRuns()).equals(new HashSet<>(running)))
+                return "STATUS_TIMER_RUNS_CHANGED";
+        }
         if (dto.getSignature() != null && (!licenseService.hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE)
                 || !user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.SIGNATURE)))
             return "SIGNATURE_CAPTURE_REQUIRED";
@@ -930,10 +944,12 @@ public class WorkOrderService {
         WorkOrder wo = workOrderRepository.findForUpdate(id, user.getCompany().getId())
                 .orElseThrow(() -> new CustomException("Not found", HttpStatus.NOT_FOUND));
         em.refresh(wo);
-        String error = statusError(wo, dto, user);
+        List<Labor> running = dto.getStatus() == null || dto.getStatus() == Status.IN_PROGRESS
+                ? List.of() : laborService.findRunningByWorkOrder(id);
+        String error = statusError(wo, dto, user, false, timerRuns(running));
         if (error != null) throw new CustomException(error, error.equals("INVALID_STATUS") ? HttpStatus.NOT_ACCEPTABLE
                 : error.startsWith("STATUS_") ? HttpStatus.CONFLICT : error.equals("ACCESS_REVOKED") || error.equals("SIGNATURE_CAPTURE_REQUIRED") ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST);
-        return mutateStatus(dto, id, user, platform, null);
+        return mutateStatus(dto, wo, running, user, platform, null);
     }
 
     public record OfflineStatusOutcome(WorkOrder workOrder, List<WorkOrderTimerRun> stoppedTimerRuns, String error, boolean conflict) {}
@@ -947,12 +963,13 @@ public class WorkOrderService {
         WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
         dto.setStatus(change.status()); dto.setFeedback(change.feedback()); dto.setSignature(change.signature());
         dto.setBaseRevision(revision); dto.setActiveTimerRuns(expectedRuns);
-        String error = statusError(wo, dto, user);
+        List<Labor> running = dto.getStatus() == Status.IN_PROGRESS ? List.of() : laborService.findRunningByWorkOrder(id);
+        var stopped = timerRuns(running);
+        String error = statusError(wo, dto, user, true, stopped);
         if (error != null) return new OfflineStatusOutcome(wo, List.of(), error, error.startsWith("STATUS_"));
         if (wo.getStatus() == Status.COMPLETE && change.status() == Status.COMPLETE)
             return new OfflineStatusOutcome(wo, List.of(), "ALREADY_COMPLETED", true);
-        List<WorkOrderTimerRun> stopped = dto.getStatus() == Status.IN_PROGRESS ? List.of() : activeTimerRuns(id);
-        WorkOrder result = mutateStatus(dto, id, user, platform, operationId);
+        WorkOrder result = mutateStatus(dto, wo, running, user, platform, operationId);
         return new OfflineStatusOutcome(result, stopped, null, false);
     }
 
@@ -972,30 +989,14 @@ public class WorkOrderService {
                 });
     }
 
-    private WorkOrder mutateStatus(WorkOrderChangeStatusDTO dto, Long id, User user, String platform, UUID operationId) {
+    private WorkOrder mutateStatus(WorkOrderChangeStatusDTO dto, WorkOrder mutableWO, List<Labor> running,
+                                   User user, String platform, UUID operationId) {
+        Long id = mutableWO.getId();
         BiConsumer<String, Runnable> effects = (name, action) -> statusEffect(operationId, id, name, action);
-        Optional<WorkOrder> optionalWorkOrder = workOrderRepository.findForUpdate(id, user.getCompany().getId());
-        WorkOrder savedWorkOrder = optionalWorkOrder.get();
-        em.refresh(savedWorkOrder);
-        em.detach(savedWorkOrder); // detach FIRST
-        WorkOrder originalWorkOrder = savedWorkOrder;
-        WorkOrder mutableWO = findById(id).get(); // fresh managed copy
-
-        if (dto.getStatus() == null) throw new CustomException("Status can't be null", HttpStatus.NOT_ACCEPTABLE);
         if (mutableWO.getFirstTimeToReact() == null && !dto.getStatus().equals(Status.ON_HOLD))
             mutableWO.setFirstTimeToReact(new Date());
         Status savedWorkOrderStatusBefore = mutableWO.getStatus();
-        if (dto.getSignature() != null && !licenseService.hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE))
-            throw new CustomException("You need a license to add signature to work order",
-                    HttpStatus.FORBIDDEN);
-        if (dto.getSignature() != null && !dto.getSignature().trim().isEmpty()
-                && !dto.getSignature().trim().startsWith("data:image/"))
-            throw new CustomException("Invalid signature format",
-                    HttpStatus.BAD_REQUEST);
-        if (dto.getStatus() == Status.COMPLETE && mutableWO.isRequiredSignature()
-                && (dto.getSignature() == null || dto.getSignature().trim().isEmpty()))
-            throw new CustomException("Signature is required to complete this work order",
-                    HttpStatus.BAD_REQUEST);
+        Long categoryId = mutableWO.getCategory() == null ? null : mutableWO.getCategory().getId();
         mutableWO.setSignature(dto.getSignature());
         mutableWO.setStatus(dto.getStatus());
         mutableWO.setFeedback(Sanitizer.cleanText(dto.getFeedback()));
@@ -1004,95 +1005,92 @@ public class WorkOrderService {
             mutableWO.setCompletedOn(null);
             mutableWO.setCompletedBy(null);
         }
-        if (mutableWO.canBeEditedBy(user) && (dto.getSignature() == null ||
-                user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.SIGNATURE))) {
-            // Reaffirming a pause is still an explicit decision that a delayed start must respect.
-            mutableWO.setTimerStatusRevision(Math.addExact(mutableWO.getTimerStatusRevision(), 1));
-            if (!dto.getStatus().equals(Status.IN_PROGRESS)) {
-                if (dto.getStatus().equals(Status.COMPLETE)) {
-                    mutableWO.setCompletedBy(user);
-                    mutableWO.setCompletedOn(new Date());
-                    if (mutableWO.getAsset() != null) {
-                        Asset asset = mutableWO.getAsset();
-                        Collection<WorkOrder> workOrdersOfSameAsset = findByAsset(asset.getId());
-                        if (workOrdersOfSameAsset.stream().noneMatch(workOrder1 -> !workOrder1.getId().equals(id) && !workOrder1.getStatus().equals(Status.COMPLETE))) {
-                            if (operationId == null) assetService.stopDownTime(asset.getId(), Helper.getLocale(user));
-                            else assetService.stopDownTime(asset.getId(), Helper.getLocale(user), effects);
-                        }
-                    }
-                    if (mutableWO.getParentPreventiveMaintenance() != null) {
-                        Long scheduleId = mutableWO.getParentPreventiveMaintenance().getSchedule().getId();
-                        Date completedDate = new Date(mutableWO.getCompletedOn().getTime());
-                        effects.accept("next-maintenance", () -> {
-                            if (operationId == null) scheduleService.scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate);
-                            else scheduleService.scheduleNextWorkOrderJobAfterOfflineCompletion(scheduleId, completedDate);
-                        });
+        // Reaffirming a pause is still an explicit decision that a delayed start must respect.
+        mutableWO.setTimerStatusRevision(Math.addExact(mutableWO.getTimerStatusRevision(), 1));
+        if (!dto.getStatus().equals(Status.IN_PROGRESS)) {
+            if (dto.getStatus().equals(Status.COMPLETE)) {
+                mutableWO.setCompletedBy(user);
+                mutableWO.setCompletedOn(new Date());
+                if (mutableWO.getAsset() != null) {
+                    Asset asset = mutableWO.getAsset();
+                    Collection<WorkOrder> workOrdersOfSameAsset = findByAsset(asset.getId());
+                    if (workOrdersOfSameAsset.stream().noneMatch(workOrder1 -> !workOrder1.getId().equals(id) && !workOrder1.getStatus().equals(Status.COMPLETE))) {
+                        if (operationId == null) assetService.stopDownTime(asset.getId(), Helper.getLocale(user));
+                        else assetService.stopDownTime(asset.getId(), Helper.getLocale(user), effects);
                     }
                 }
-                Collection<Labor> labors = laborService.findByWorkOrder(id);
-                Collection<Labor> primaryTimes = labors.stream().filter(Labor::isLogged).toList();
-                primaryTimes.forEach(laborService::stop);
+                if (mutableWO.getParentPreventiveMaintenance() != null) {
+                    Long scheduleId = mutableWO.getParentPreventiveMaintenance().getSchedule().getId();
+                    Date completedDate = new Date(mutableWO.getCompletedOn().getTime());
+                    if (operationId == null)
+                        scheduleService.scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate);
+                    else
+                        scheduleService.scheduleNextWorkOrderJobForOfflineCompletion(scheduleId, completedDate);
+                }
             }
-            WorkOrder patchedWorkOrder = saveAndFlushWithWebhook(mutableWO, user.getCompany(),
-                    originalWorkOrder, effects);
+            running.forEach(laborService::stopUnderWorkOrderLock);
+        }
+        List<WOField> changed = savedWorkOrderStatusBefore == mutableWO.getStatus()
+                ? List.of() : List.of(WOField.STATUS);
+        WorkOrder patchedWorkOrder = saveAndFlushWithWebhook(mutableWO, user.getCompany(),
+                savedWorkOrderStatusBefore, categoryId, changed, effects);
 
-            if (patchedWorkOrder.getStatus().equals(Status.COMPLETE) && !savedWorkOrderStatusBefore.equals(Status.COMPLETE)) {
-                List<User> admins =
-                        userService.findWorkersByCompany(user.getCompany().getId()).stream().filter(ownUser -> ownUser.getRole().getViewPermissions().contains(PermissionEntity.SETTINGS) && ownUser.isEnabled() && ownUser.getUserSettings().shouldEmailUpdatesForWorkOrders()).collect(Collectors.toList());
-                List<Notification> completionNotifications = admins.stream().map(admin -> new Notification(messageSource.getMessage("complete_work_order_content", new String[]{patchedWorkOrder.getTitle(), user.getFullName()}, Helper.getLocale(admin)), admin,
-                        NotificationType.WORK_ORDER, id)).collect(Collectors.toList());
-                String completionTitle = messageSource.getMessage("complete_work_order", null, Helper.getLocale(user));
-                effects.accept("completion-notifications", () -> notificationService.createMultiple(completionNotifications, true, completionTitle));
-                Collection<Workflow> workflows =
-                        workflowService.findByMainConditionAndCompany(WFMainCondition.WORK_ORDER_CLOSED,
-                                user.getCompany().getId());
-                workflows.forEach(workflow -> workflowService.runWorkOrder(workflow, patchedWorkOrder));
+        if (patchedWorkOrder.getStatus().equals(Status.COMPLETE) && !savedWorkOrderStatusBefore.equals(Status.COMPLETE)) {
+            List<User> admins =
+                    userService.findWorkersByCompany(user.getCompany().getId()).stream().filter(ownUser -> ownUser.getRole().getViewPermissions().contains(PermissionEntity.SETTINGS) && ownUser.isEnabled() && ownUser.getUserSettings().shouldEmailUpdatesForWorkOrders()).collect(Collectors.toList());
+            List<Notification> completionNotifications = admins.stream().map(admin -> new Notification(messageSource.getMessage("complete_work_order_content", new String[]{patchedWorkOrder.getTitle(), user.getFullName()}, Helper.getLocale(admin)), admin,
+                    NotificationType.WORK_ORDER, id)).collect(Collectors.toList());
+            String completionTitle = messageSource.getMessage("complete_work_order", null, Helper.getLocale(user));
+            effects.accept("completion-notifications", () -> notificationService.createMultiple(completionNotifications, true, completionTitle));
+            Collection<Workflow> workflows =
+                    workflowService.findByMainConditionAndCompany(WFMainCondition.WORK_ORDER_CLOSED,
+                            user.getCompany().getId());
+            workflows.forEach(workflow -> workflowService.runWorkOrder(workflow, patchedWorkOrder));
 
-                if ("ios".equalsIgnoreCase(platform) || "android".equalsIgnoreCase(platform)) {
-                    reviewEligibilityService.incrementWorkOrder(reviewEligibilityService.getOrCreate(user));
-                }
+            if ("ios".equalsIgnoreCase(platform) || "android".equalsIgnoreCase(platform)) {
+                reviewEligibilityService.incrementWorkOrder(reviewEligibilityService.getOrCreate(user));
             }
-            if (user.getCompany().getCompanySettings().getGeneralPreferences().isWoUpdateForRequesters()
-                    && savedWorkOrderStatusBefore != patchedWorkOrder.getStatus()
-                    && patchedWorkOrder.getParentRequest() != null) {
-                Long requesterId = patchedWorkOrder.getParentRequest().getCreatedBy();
-                String requesterEmail = null;
-                User requester = null;
-                if (requesterId == null) {
-                    String contact = patchedWorkOrder.getParentRequest().getContact();
-                    if (contact != null && Helper.isValidEmailAddress(contact)) {
-                        requesterEmail = contact;
-                    }
-                } else {
-                    requester = userService.findById(requesterId).get();
-                    requesterEmail = requester.getEmail();
+        }
+        if (user.getCompany().getCompanySettings().getGeneralPreferences().isWoUpdateForRequesters()
+                && savedWorkOrderStatusBefore != patchedWorkOrder.getStatus()
+                && patchedWorkOrder.getParentRequest() != null) {
+            Long requesterId = patchedWorkOrder.getParentRequest().getCreatedBy();
+            String requesterEmail = null;
+            User requester = null;
+            if (requesterId == null) {
+                String contact = patchedWorkOrder.getParentRequest().getContact();
+                if (contact != null && Helper.isValidEmailAddress(contact)) {
+                    requesterEmail = contact;
                 }
-                Locale locale = Helper.getLocale(user);
-                String message = messageSource.getMessage("notification_wo_request",
-                        new Object[]{patchedWorkOrder.getTitle(),
-                                messageSource.getMessage(patchedWorkOrder.getStatus().toString(), null, locale)},
-                        locale);
-                if (requester != null) {
-                    Notification requesterNotification = new Notification(message, requester, NotificationType.WORK_ORDER, id);
-                    effects.accept("requester-notification", () -> notificationService.create(requesterNotification));
-                }
-                if ((requester != null && requester.getUserSettings().shouldEmailUpdatesForRequests() && requester.isEnabled()) || requesterEmail != null) {
-                    Map<String, Object> mailVariables = new HashMap<String, Object>() {{
-                        put("workOrderLink", frontendUrl + "/app/work-orders/" + id);
-                        put("message", message);
-                    }};
-                    if (operationId != null) {
-                        mailVariables.put("offlineOperationId", operationId.toString());
-                        mailVariables.put("workOrderId", id);
-                    }
-                    String email = requesterEmail;
-                    String subject = messageSource.getMessage("request_update", null, locale);
-                    effects.accept("requester-email", () -> mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{email},
-                            subject, mailVariables, "requester-update.html", locale, null));
-                }
+            } else {
+                requester = userService.findById(requesterId).get();
+                requesterEmail = requester.getEmail();
             }
-            return patchedWorkOrder;
-        } else throw new CustomException("Forbidden", HttpStatus.FORBIDDEN);
+            Locale locale = Helper.getLocale(user);
+            String message = messageSource.getMessage("notification_wo_request",
+                    new Object[]{patchedWorkOrder.getTitle(),
+                            messageSource.getMessage(patchedWorkOrder.getStatus().toString(), null, locale)},
+                    locale);
+            if (requester != null) {
+                Notification requesterNotification = new Notification(message, requester, NotificationType.WORK_ORDER, id);
+                effects.accept("requester-notification", () -> notificationService.create(requesterNotification));
+            }
+            if ((requester != null && requester.getUserSettings().shouldEmailUpdatesForRequests() && requester.isEnabled()) || requesterEmail != null) {
+                Map<String, Object> mailVariables = new HashMap<String, Object>() {{
+                    put("workOrderLink", frontendUrl + "/app/work-orders/" + id);
+                    put("message", message);
+                }};
+                if (operationId != null) {
+                    mailVariables.put("offlineOperationId", operationId.toString());
+                    mailVariables.put("workOrderId", id);
+                }
+                String email = requesterEmail;
+                String subject = messageSource.getMessage("request_update", null, locale);
+                effects.accept("requester-email", () -> mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{email},
+                        subject, mailVariables, "requester-update.html", locale, null));
+            }
+        }
+        return patchedWorkOrder;
     }
 
     public void generatePdfStream(Long id, User user, ReportConfig config, OutputStream outputStream) {
@@ -1475,8 +1473,6 @@ public class WorkOrderService {
         if (patch.isImagePresent()) {
             Long current = workOrder.getImage() == null ? null : workOrder.getImage().getId();
             Long requestedImage = patch.getImage() == null ? null : patch.getImage().getId();
-            if (base == null && !Objects.equals(current, requestedImage))
-                throw new CustomException("ATTACHMENTS_BASE_REQUIRED", HttpStatus.CONFLICT);
             if (base != null && !Objects.equals(current, base.imageId()))
                 throw new CustomException("ATTACHMENTS_CONFLICT", HttpStatus.CONFLICT);
             // Keeping the intervention's current image is not a catalogue lookup.
@@ -1492,11 +1488,12 @@ public class WorkOrderService {
                 requestedIds.add(file.getId());
             }
             Set<Long> current = workOrder.getFiles().stream().map(File::getId).collect(Collectors.toSet());
-            if (base == null || base.fileIds() == null) {
+            if (base != null && base.fileIds() == null) {
                 if (!current.equals(requestedIds))
                     throw new CustomException("ATTACHMENTS_BASE_REQUIRED", HttpStatus.CONFLICT);
             } else {
-                Set<Long> initial = new HashSet<>(base.fileIds());
+                // Older connected clients submit a replacement list. Guarded clients submit a delta from their baseline.
+                Set<Long> initial = base == null ? current : new HashSet<>(base.fileIds());
                 List<File> additions = new ArrayList<>();
                 for (Long id : requestedIds) {
                     // Current associations need no catalogue permission. An old baseline

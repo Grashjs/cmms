@@ -10,7 +10,7 @@ import {
   getCustomFieldsRequiredShape,
   getCustomFieldsValues
 } from '../../models/form';
-import { useContext, useEffect } from 'react';
+import { useContext, useRef } from 'react';
 import { CompanySettingsContext } from '../../contexts/CompanySettingsContext';
 import { getImageAndFiles, handleFileUpload } from '../../utils/overall';
 import { useDispatch, useSelector } from '../../store';
@@ -34,6 +34,7 @@ import useAuth from '../../hooks/useAuth';
 import { PermissionEntity } from '../../models/role';
 import { PlanFeature } from '../../models/subscriptionPlan';
 import { OfflineError } from '../../offline/types';
+import { assertSessionGeneration, sessionGeneration } from '../../offline/sessionBridge';
 
 export default function EditWorkOrderScreen({
   navigation,
@@ -41,6 +42,12 @@ export default function EditWorkOrderScreen({
 }: RootStackScreenProps<'EditWorkOrder'>) {
   const { t } = useTranslation();
   const { workOrder, tasks } = route.params;
+  const generation = useRef(sessionGeneration()).current;
+  const savedTasks = useRef<string | null>(null);
+  const uploadedFiles = useRef<{
+    selection: string;
+    result: Awaited<ReturnType<typeof handleFileUpload>>;
+  } | null>(null);
   const offline = useOffline();
   const prepared = useOfflineWorkOrder(workOrder.id);
   const isPrepared =
@@ -68,11 +75,6 @@ export default function EditWorkOrderScreen({
     )
   };
 
-  const onEditSuccess = () => {
-    showSnackBar(t('changes_saved_success'), 'success');
-    navigation.goBack();
-  };
-  const onEditFailure = (err) => showSnackBar(t('wo_update_failure'), 'error');
   const getFieldsAndShapes = (): [Array<IField>, { [key: string]: any }] => {
     const fields = [
       ...getWorkOrderFields(t),
@@ -90,7 +92,7 @@ export default function EditWorkOrderScreen({
     );
   return (
     <View style={styles.container}>
-      {isPrepared && !connectedAvailable && (
+      {!connectedAvailable && (
         <Text>{t('offline_other_fields_read_only')}</Text>
       )}
       <Form
@@ -99,8 +101,8 @@ export default function EditWorkOrderScreen({
         navigation={navigation}
         preserveFileIds
         submitText={t(isPrepared ? 'offline_save_other_changes' : 'save')}
-        readOnly={isPrepared && !connectedAvailable}
-        submitDisabled={isPrepared && !connectedAvailable}
+        readOnly={!connectedAvailable}
+        submitDisabled={!connectedAvailable}
         fieldOverrides={
           isPrepared
             ? {
@@ -153,24 +155,34 @@ export default function EditWorkOrderScreen({
           ...getWOBaseValues(t, workOrder),
           ...getCustomFieldsValues(workOrder)
         }}
-        onChange={({ field, e }) => {}}
         onSubmit={async (values) => {
           let formattedValues = formatWorkOrderValues(values);
           formattedValues = formatCustomFields(formattedValues);
+          let refreshPending = false;
           try {
+            assertSessionGeneration(generation);
             if (!connectedAvailable)
               throw new OfflineError('NETWORK_UNAVAILABLE');
+            const taskBases = formattedValues.tasks.map((task) => ({
+              ...task.taskBase,
+              options: task.taskBase.options.map((option) => option.label)
+            }));
+            const taskSelection = JSON.stringify(taskBases);
             if (isPrepared) {
               delete formattedValues.image;
               delete formattedValues.files;
             } else {
-              const imageAndFiles = await handleFileUpload(
-                {
-                  files: formattedValues.files.filter((file) => !file.id),
-                  image: formattedValues.image
-                },
-                uploadFiles
-              );
+              const filesToUpload = {
+                files: formattedValues.files.filter((file) => !file.id),
+                image: formattedValues.image
+              };
+              const selection = JSON.stringify(filesToUpload);
+              if (uploadedFiles.current?.selection !== selection) {
+                const result = await handleFileUpload(filesToUpload, uploadFiles);
+                assertSessionGeneration(generation);
+                uploadedFiles.current = { selection, result };
+              }
+              const imageAndFiles = uploadedFiles.current.result;
               formattedValues = workOrderAttachmentChanges(
                 {
                   ...formattedValues,
@@ -185,22 +197,29 @@ export default function EditWorkOrderScreen({
                 workOrder
               );
             }
-            await dispatch(
-              patchTasks(
-                workOrder?.id,
-                formattedValues.tasks.map((task) => {
-                  return {
-                    ...task.taskBase,
-                    options: task.taskBase.options.map((option) => option.label)
-                  };
-                })
-              )
+            if (taskBases.length && taskSelection !== savedTasks.current) {
+              const result = await dispatch(patchTasks(workOrder.id, taskBases));
+              assertSessionGeneration(generation);
+              savedTasks.current = taskSelection;
+              refreshPending = !!result?.localUpdateError;
+            }
+            const result = await dispatch(editWorkOrder(workOrder.id, formattedValues));
+            assertSessionGeneration(generation);
+            refreshPending ||= !!result?.localUpdateError;
+            showSnackBar(
+              t(refreshPending ? 'offline_refresh_pending' : 'changes_saved_success'),
+              refreshPending ? 'error' : 'success'
             );
-            await dispatch(editWorkOrder(workOrder?.id, formattedValues));
-            onEditSuccess();
+            navigation.goBack();
           } catch (err) {
-            onEditFailure(err);
-            throw err;
+            if (generation !== sessionGeneration()) return;
+            const message = t('wo_update_failure');
+            showSnackBar(
+              savedTasks.current !== null
+                ? `${t('tasks')} — ${t('changes_saved_success')}. ${message}`
+                : message,
+              'error'
+            );
           }
         }}
       />

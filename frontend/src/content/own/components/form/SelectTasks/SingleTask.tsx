@@ -65,7 +65,7 @@ export default function SingleTask({
   changeHandler.current = handleChange;
   const debouncedChangeHandler = useMemo(() => debounce((value: string, revision?: number) =>
     changeHandler.current?.(value, task.id, revision), 1500), [task.id]);
-  useEffect(() => () => debouncedChangeHandler.cancel(), [debouncedChangeHandler]);
+  useEffect(() => () => debouncedChangeHandler.flush(), [debouncedChangeHandler]);
 
   const subtaskOptions = [
     { label: t('OPEN'), value: 'OPEN' },

@@ -30,8 +30,10 @@ export default function EditAdditionalTime({
   const offline = useOffline();
   const connected = !offline.enabled || offline.networkAvailable;
   const [baseLabor, setBaseLabor] = useState<Labor>(() => ({ ...labor }));
+  const [formVersion, setFormVersion] = useState(0);
   const [conflict, setConflict] = useState(false);
   const inputRevision = useRef(0);
+  const edits = useRef<Record<string, any>>({});
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -41,8 +43,8 @@ export default function EditAdditionalTime({
   );
   const [reviewed, setReviewed] = useState<Labor | null>(null);
 
-  const hours = Math.floor(labor.duration / 3600);
-  const minutes = Math.floor((labor.duration % 3600) / 60);
+  const hours = Math.floor(baseLabor.duration / 3600);
+  const minutes = Math.floor((baseLabor.duration % 3600) / 60);
 
   const fields: Array<IField> = [
     {
@@ -144,6 +146,7 @@ export default function EditAdditionalTime({
               <Button
                 onPress={() => {
                   setBaseLabor(reviewed);
+                  setFormVersion((value) => value + 1);
                   setReviewed(null);
                   setConflict(false);
                 }}
@@ -155,6 +158,7 @@ export default function EditAdditionalTime({
         </View>
       )}
       <Form
+        key={formVersion}
         readOnly={!connected}
         submitDisabled={!connected || conflict}
         fields={fields}
@@ -162,25 +166,27 @@ export default function EditAdditionalTime({
         validation={Yup.object().shape(shape)}
         submitText={t('save')}
         values={{
-          assignedTo: labor.assignedTo
+          assignedTo: baseLabor.assignedTo
             ? {
-                label: `${labor.assignedTo.firstName} ${labor.assignedTo.lastName}`,
-                value: labor.assignedTo.id
+                label: `${baseLabor.assignedTo.firstName} ${baseLabor.assignedTo.lastName}`,
+                value: baseLabor.assignedTo.id
               }
             : null,
-          hourlyRate: labor.hourlyRate?.toString(),
-          includeToTotalTime: labor.includeToTotalTime,
-          startedAt: labor.startedAt ? new Date(labor.startedAt) : null,
-          timeCategory: labor.timeCategory
+          hourlyRate: baseLabor.hourlyRate?.toString(),
+          includeToTotalTime: baseLabor.includeToTotalTime,
+          startedAt: baseLabor.startedAt ? new Date(baseLabor.startedAt) : null,
+          timeCategory: baseLabor.timeCategory
             ? {
-                label: labor.timeCategory.name,
-                value: labor.timeCategory.id
+                label: baseLabor.timeCategory.name,
+                value: baseLabor.timeCategory.id
               }
             : null,
           hours: hours.toString(),
-          minutes: minutes.toString()
+          minutes: minutes.toString(),
+          ...edits.current
         }}
-        onChange={() => {
+        onChange={({ field, e }) => {
+          edits.current[field] = e;
           inputRevision.current += 1;
         }}
         onSubmit={async (values) => {
@@ -195,7 +201,10 @@ export default function EditAdditionalTime({
           formattedValues.timeCategory = formatSelect(
             formattedValues.timeCategory
           );
-          formattedValues.duration = values.hours * 3600 + values.minutes * 60;
+          formattedValues.duration =
+            edits.current.hours === undefined && edits.current.minutes === undefined
+              ? baseLabor.duration
+              : values.hours * 3600 + values.minutes * 60;
           try {
             const result = await dispatch(
               editLabor(baseLabor.id, workOrderId, formattedValues)
