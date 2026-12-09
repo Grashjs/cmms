@@ -23,10 +23,15 @@ import * as Updates from 'expo-updates';
 import { CustomSnackBarContext } from '../contexts/CustomSnackBarContext';
 import { getErrorMessage } from '../utils/api';
 import { useOffline } from '../offline/OfflineProvider';
+import {
+  OfflineSettingsGuide,
+  useOfflineSettingsGuide
+} from '../offline/components/OfflineSettingsGuide';
 import { offlineErrorKey } from '../offline/errors';
 
 export default function SettingsScreen({
-  navigation
+  navigation,
+  route
 }: RootStackScreenProps<'Settings'>) {
   const theme = useTheme();
   const { user, switchAccount, logout } = useAuth();
@@ -39,6 +44,13 @@ export default function SettingsScreen({
   const [openDevInfo, setOpenDevInfo] = useState<boolean>(false);
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const [devMode, setDevMode] = useState<boolean>(false);
+  const { highlighted, dismiss } = useOfflineSettingsGuide({
+    navigation,
+    route
+  });
+  const guideVisible = highlighted && !offline.lockVisible;
+  const offlineSettingRef =
+    React.useRef<React.ElementRef<typeof List.Item>>(null);
   const changeOffline = async (next: boolean) => {
     if (updatingOffline || offline.preferenceChanging) return;
     setUpdatingOffline(true);
@@ -120,9 +132,15 @@ export default function SettingsScreen({
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
       {renderConfirmLogout()}
       {renderDevInfo()}
-      <View>
+      <View
+        pointerEvents={guideVisible ? 'none' : 'auto'}
+        accessibilityElementsHidden={guideVisible}
+        importantForAccessibility={
+          guideVisible ? 'no-hide-descendants' : 'auto'
+        }
+      >
         <List.Item
-          style={{ paddingHorizontal: 20 }}
+          style={styles.setting}
           left={(props) =>
             user.image ? (
               <Avatar.Image source={{ uri: user.image.url }} />
@@ -136,7 +154,9 @@ export default function SettingsScreen({
         />
         {Platform.OS !== 'web' && (
           <List.Item
-            style={{ paddingHorizontal: 20 }}
+            ref={offlineSettingRef}
+            collapsable={false}
+            style={styles.setting}
             title={t('offline_preference_title')}
             description={t(
               offline.eligibilityDenied
@@ -150,6 +170,7 @@ export default function SettingsScreen({
                 <ActivityIndicator />
               ) : (
                 <Switch
+                  accessibilityLabel={t('offline_preference_title')}
                   value={offline.preferenceEnabled}
                   onValueChange={(next) => void changeOffline(next)}
                 />
@@ -159,7 +180,7 @@ export default function SettingsScreen({
         )}
         {user.parentSuperAccount && (
           <List.Item
-            style={{ paddingHorizontal: 20 }}
+            style={styles.setting}
             left={(props) => <IconButton icon={'swap-horizontal'} />}
             title={t('switch_to_super_user')}
             right={(props) => switchingAccount && <ActivityIndicator />}
@@ -172,7 +193,7 @@ export default function SettingsScreen({
           />
         )}
         <List.Item
-          style={{ paddingHorizontal: 20 }}
+          style={styles.setting}
           left={(props) => (
             <IconButton iconColor={theme.colors.error} icon={'logout'} />
           )}
@@ -181,6 +202,7 @@ export default function SettingsScreen({
           onPress={() => setOpenLogout(true)}
         />
         <List.Item
+          style={styles.setting}
           onPress={() => {
             if (devMode) {
               setOpenDevInfo(true);
@@ -188,17 +210,24 @@ export default function SettingsScreen({
               setVersionPressCount((state) => state + 1);
             }
           }}
-          style={{ paddingHorizontal: 20 }}
           left={(props) => <IconButton icon={'information-outline'} />}
           title={t('Version')}
           description={Constants.expoConfig.version}
         />
       </View>
+      {guideVisible && (
+        <OfflineSettingsGuide
+          settingRef={offlineSettingRef}
+          enabled={offline.preferenceEnabled}
+          onDismiss={dismiss}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  setting: { paddingHorizontal: 20 },
   container: {
     flex: 1,
     alignItems: 'center',

@@ -1,5 +1,10 @@
 ﻿const trJSON = {
   offline_manage_preparations: "Çevrimdışı kopyaları yönet",
+  offline_intro_title: "Bağlantı olmadan da çalışın",
+  offline_intro_description: "Bağlantınız kesilmeden önce iş emirlerini hazırlayın. Cihazınızda çalışmaya devam edin ve bağlantı geri geldiğinde değişikliklerinizi eşitleyin.",
+  offline_intro_plan: "Professional veya Business planında kullanılabilir.",
+  offline_intro_prepare_hint: "Hazırlamak istediğiniz iş emirlerini seçmek için “{{workOrders}}” bölümünde “{{manage}}” seçeneğini açın.",
+  offline_intro_done: "Anladım",
   offline_all_interventions: "Tümü",
   offline_incomplete_interventions: "Tamamlanmamış",
   offline_completed_interventions: "Tamamlanmış",

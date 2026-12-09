@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "管理离线副本",
+  offline_intro_title: "没有网络也能工作",
+  offline_intro_description: "在网络断开前准备好工单。您可以在此设备上继续工作，并在网络恢复后同步更改。",
+  offline_intro_plan: "适用于 Professional 或 Business 套餐。",
+  offline_intro_prepare_hint: "在“{{workOrders}}”中打开“{{manage}}”，选择要准备的工单。",
+  offline_intro_done: "知道了",
   offline_all_interventions: "全部",
   offline_incomplete_interventions: "未完成",
   offline_completed_interventions: "已完成",

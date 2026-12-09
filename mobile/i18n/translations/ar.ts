@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "إدارة النسخ دون اتصال",
+  offline_intro_title: "اعمل حتى دون اتصال",
+  offline_intro_description: "جهّز أوامر العمل قبل انقطاع الاتصال. واصل العمل على جهازك وزامن التغييرات عند عودة الاتصال.",
+  offline_intro_plan: "متاح مع خطة Professional أو Business.",
+  offline_intro_prepare_hint: "في «{{workOrders}}»، افتح «{{manage}}» لاختيار أوامر العمل التي تريد تجهيزها.",
+  offline_intro_done: "فهمت",
   offline_all_interventions: "الكل",
   offline_incomplete_interventions: "غير مكتملة",
   offline_completed_interventions: "مكتملة",

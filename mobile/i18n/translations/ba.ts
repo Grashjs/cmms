@@ -1,5 +1,11 @@
 const locale = {
   offline_manage_preparations: "Upravljaj kopijama van mreže",
+  offline_intro_title: "Radite i bez veze",
+  offline_intro_description: "Pripremite intervencije prije nego što izgubite vezu. Nastavite raditi na uređaju i sinhronizujte promjene kada se veza vrati.",
+  offline_intro_plan: "Dostupno uz paket Professional ili Business.",
+  offline_intro_prepare_hint: "U odjeljku „{{workOrders}}” otvorite „{{manage}}” i odaberite intervencije koje želite pripremiti.",
+  offline_intro_done: "Razumijem",
+  open_settings: "Otvori postavke",
   offline_all_interventions: "Sve",
   offline_incomplete_interventions: "Nezavršene",
   offline_completed_interventions: "Završene",

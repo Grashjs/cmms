@@ -107,6 +107,7 @@ import RequestsScreen from '../screens/requests/RequestsScreen';
 import SwitchAccountScreen from '../screens/superUser/SwitchAccountScreen';
 import { FontAwesome, Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useOffline } from '../offline/OfflineProvider';
+import { OfflineIntro } from '../offline/components/OfflineIntro';
 import { Fragment, ReactElement, ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -116,18 +117,23 @@ export default function Navigation({
   colorScheme: ColorSchemeName;
 }) {
   const { isAuthenticated, isInitialized, user } = useAuth();
+  const [navigationReady, setNavigationReady] = React.useState(false);
   return (
     <NavigationContainer
       ref={navigationRef}
       linking={LinkingConfiguration}
       theme={DefaultTheme}
+      onReady={() => setNavigationReady(true)}
     >
       {isInitialized ? (
         isAuthenticated ? (
           user.superAccountRelations.length ? (
             <SuperUserNavigator />
           ) : (
-            <RootNavigator />
+            <>
+              <RootNavigator />
+              {navigationReady && Platform.OS !== 'web' && <OfflineIntro />}
+            </>
           )
         ) : (
           <AuthNavigator />

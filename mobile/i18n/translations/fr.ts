@@ -1,5 +1,10 @@
 const frJSON = {
   offline_manage_preparations: "Gérer le hors ligne",
+  offline_intro_title: "Travaillez même sans connexion",
+  offline_intro_description: "Préparez vos interventions avant de perdre le réseau. Retrouvez-les sur cet appareil, puis synchronisez votre travail au retour de la connexion.",
+  offline_intro_plan: "Disponible avec une offre Professionnel ou Business.",
+  offline_intro_prepare_hint: "Dans « {{workOrders}} », ouvrez « {{manage}} » pour choisir les interventions à préparer.",
+  offline_intro_done: "Compris",
   offline_all_interventions: "Toutes",
   offline_incomplete_interventions: "Non terminées",
   offline_completed_interventions: "Terminées",

@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "Gestisci copie offline",
+  offline_intro_title: "Lavora anche senza connessione",
+  offline_intro_description: "Prepara gli ordini di lavoro prima di perdere la connessione. Continua a lavorare sul dispositivo e sincronizza le modifiche quando torni online.",
+  offline_intro_plan: "Disponibile con il piano Professional o Business.",
+  offline_intro_prepare_hint: "In «{{workOrders}}», apri «{{manage}}» per scegliere gli ordini da preparare.",
+  offline_intro_done: "Ho capito",
   offline_all_interventions: "Tutti",
   offline_incomplete_interventions: "Non completati",
   offline_completed_interventions: "Completati",

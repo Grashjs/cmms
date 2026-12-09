@@ -162,7 +162,7 @@ export type RootStackParamList = {
   PeopleTeams: undefined;
   VendorsCustomers: undefined;
   Notifications: undefined;
-  Settings: undefined;
+  Settings: { highlightOffline?: boolean } | undefined;
   WorkOrderFilters: {
     filterFields: FilterField[];
     onFilterChange: (filterFields: FilterField[]) => void;

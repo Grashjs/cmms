@@ -1,5 +1,10 @@
 const ruJSON = {
   offline_manage_preparations: "Управление автономными копиями",
+  offline_intro_title: "Работайте даже без подключения",
+  offline_intro_description: "Подготовьте наряд-заказы заранее. Продолжайте работать на устройстве без подключения и синхронизируйте изменения, когда связь восстановится.",
+  offline_intro_plan: "Доступно на тарифах Professional и Business.",
+  offline_intro_prepare_hint: "Откройте «{{manage}}» в разделе «{{workOrders}}» и выберите наряд-заказы для подготовки.",
+  offline_intro_done: "Понятно",
   offline_all_interventions: "Все",
   offline_incomplete_interventions: "Незавершённые",
   offline_completed_interventions: "Завершённые",

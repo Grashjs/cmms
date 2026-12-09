@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "Manage offline copies",
+  offline_intro_title: "Work even when you're offline",
+  offline_intro_description: "Prepare work orders before you lose your connection. Keep working on this device and sync your changes when you're back online.",
+  offline_intro_plan: "Available with Professional or Business.",
+  offline_intro_prepare_hint: "In {{workOrders}}, open {{manage}} to choose which work orders to prepare.",
+  offline_intro_done: "Got it",
   offline_all_interventions: "All",
   offline_incomplete_interventions: "Not completed",
   offline_completed_interventions: "Completed",

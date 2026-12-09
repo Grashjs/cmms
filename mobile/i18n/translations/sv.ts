@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "Hantera offlinekopior",
+  offline_intro_title: "Arbeta även utan uppkoppling",
+  offline_intro_description: "Förbered arbetsorder innan anslutningen försvinner. Fortsätt arbeta på enheten och synkronisera dina ändringar när du är online igen.",
+  offline_intro_plan: "Tillgängligt med Professional eller Business.",
+  offline_intro_prepare_hint: "Öppna ”{{manage}}” under ”{{workOrders}}” för att välja vilka arbetsorder du vill förbereda.",
+  offline_intro_done: "Jag förstår",
   offline_all_interventions: "Alla",
   offline_incomplete_interventions: "Inte slutförda",
   offline_completed_interventions: "Slutförda",

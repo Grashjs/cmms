@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "Offline másolatok kezelése",
+  offline_intro_title: "Dolgozzon internetkapcsolat nélkül is",
+  offline_intro_description: "Készítse elő a munkamegrendeléseket, mielőtt megszakad a kapcsolat. Folytassa a munkát az eszközén, majd szinkronizálja a módosításokat, amikor újra van kapcsolat.",
+  offline_intro_plan: "A Professional vagy Business csomaggal érhető el.",
+  offline_intro_prepare_hint: "A(z) „{{workOrders}}” részen nyissa meg a(z) „{{manage}}” menüt, és válassza ki az előkészítendő munkamegrendeléseket.",
+  offline_intro_done: "Értem",
   offline_all_interventions: "Összes",
   offline_incomplete_interventions: "Befejezetlen",
   offline_completed_interventions: "Befejezett",

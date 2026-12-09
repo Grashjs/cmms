@@ -1,5 +1,10 @@
 const ptBRJSON = {
   offline_manage_preparations: "Gerenciar cópias offline",
+  offline_intro_title: "Trabalhe mesmo sem conexão",
+  offline_intro_description: "Prepare as ordens de serviço antes de perder a conexão. Continue trabalhando no dispositivo e sincronize as alterações quando voltar a ficar online.",
+  offline_intro_plan: "Disponível nos planos Professional e Business.",
+  offline_intro_prepare_hint: "Em “{{workOrders}}”, abra “{{manage}}” para escolher as ordens de serviço que deseja preparar.",
+  offline_intro_done: "Entendi",
   offline_all_interventions: "Todas",
   offline_incomplete_interventions: "Não concluídas",
   offline_completed_interventions: "Concluídas",

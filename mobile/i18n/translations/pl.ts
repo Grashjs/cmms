@@ -1,5 +1,10 @@
 const plJSON = {
   offline_manage_preparations: "Zarządzaj kopiami offline",
+  offline_intro_title: "Pracuj również bez połączenia",
+  offline_intro_description: "Przygotuj zlecenia, zanim stracisz połączenie. Kontynuuj pracę na urządzeniu i zsynchronizuj zmiany po odzyskaniu połączenia.",
+  offline_intro_plan: "Dostępne w planie Professional lub Business.",
+  offline_intro_prepare_hint: "W sekcji „{{workOrders}}” otwórz „{{manage}}”, aby wybrać zlecenia do przygotowania.",
+  offline_intro_done: "Rozumiem",
   offline_all_interventions: "Wszystkie",
   offline_incomplete_interventions: "Niezakończone",
   offline_completed_interventions: "Zakończone",

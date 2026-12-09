@@ -1,5 +1,10 @@
 const deJSON = {
   offline_manage_preparations: "Offlinekopien verwalten",
+  offline_intro_title: "Auch ohne Verbindung arbeiten",
+  offline_intro_description: "Bereiten Sie Ihre Arbeitsaufträge vor, bevor die Verbindung abbricht. Arbeiten Sie auf Ihrem Gerät weiter und synchronisieren Sie Ihre Änderungen, sobald Sie wieder online sind.",
+  offline_intro_plan: "Mit dem Professional- oder Business-Tarif verfügbar.",
+  offline_intro_prepare_hint: "Öffnen Sie unter „{{workOrders}}“ den Punkt „{{manage}}“, um Arbeitsaufträge zur Vorbereitung auszuwählen.",
+  offline_intro_done: "Verstanden",
   offline_all_interventions: "Alle",
   offline_incomplete_interventions: "Nicht abgeschlossen",
   offline_completed_interventions: "Abgeschlossen",

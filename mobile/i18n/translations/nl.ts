@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "Offlinekopieën beheren",
+  offline_intro_title: "Werk ook zonder verbinding",
+  offline_intro_description: "Bereid werkorders voor voordat je de verbinding verliest. Werk verder op dit apparaat en synchroniseer je wijzigingen zodra je weer online bent.",
+  offline_intro_plan: "Beschikbaar met Professional of Business.",
+  offline_intro_prepare_hint: "Open in ‘{{workOrders}}’ de optie ‘{{manage}}’ om de werkorders te kiezen die je wilt voorbereiden.",
+  offline_intro_done: "Begrepen",
   offline_all_interventions: "Alle",
   offline_incomplete_interventions: "Niet voltooid",
   offline_completed_interventions: "Voltooid",

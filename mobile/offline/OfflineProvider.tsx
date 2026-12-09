@@ -189,6 +189,7 @@ interface OfflineContextValue {
   preferenceChanging: boolean;
   setPreference(enabled: boolean): Promise<void>;
   initialized: boolean;
+  lockVisible: boolean;
   readable: boolean;
   writable: boolean;
   networkAvailable: boolean;
@@ -277,6 +278,7 @@ const OfflineContext = createContext<OfflineContextValue>({
     throw new OfflineError('OFFLINE_DISABLED');
   },
   initialized: true,
+  lockVisible: false,
   readable: false,
   writable: false,
   networkAvailable: true,
@@ -1669,6 +1671,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         ? changePreference.current(next)
         : Promise.reject(new OfflineError('CONTEXT_CHANGED')),
     initialized,
+    lockVisible,
     readable: projectionsOpen,
     writable: projectionsOpen,
     networkAvailable: enabled

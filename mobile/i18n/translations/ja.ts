@@ -1,5 +1,10 @@
 const locale = {
   offline_manage_preparations: "オフラインのコピーを管理",
+  offline_intro_title: "接続がなくても作業できます",
+  offline_intro_description: "接続が切れる前に作業指示を準備してください。この端末で作業を続け、再接続したら変更を同期できます。",
+  offline_intro_plan: "Professional または Business プランで利用できます。",
+  offline_intro_prepare_hint: "「{{workOrders}}」で「{{manage}}」を開き、準備する作業指示を選択してください。",
+  offline_intro_done: "わかりました",
   offline_all_interventions: "すべて",
   offline_incomplete_interventions: "未完了",
   offline_completed_interventions: "完了",
