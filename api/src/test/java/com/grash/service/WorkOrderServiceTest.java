@@ -32,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.util.Pair;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -3059,20 +3060,19 @@ class WorkOrderServiceTest {
     @Nested
     class ChangeStatusPMSchedule {
 
-        @Test
-        void transitionToComplete_withParentPM_schedulesNextJob() {
-            WorkOrder wo = buildWorkOrder(1L);
+        private WorkOrder wo;
+
+        private void stubCompletion(Status previousStatus, WorkOrder latestWorkOrderOfPM) {
+            wo = buildWorkOrder(1L);
             wo.setAsset(buildAsset(10L));
-            wo.setStatus(Status.OPEN);
+            wo.setStatus(previousStatus);
             wo.setFirstTimeToReact(null);
             Schedule schedule = new Schedule();
             schedule.setId(42L);
             PreventiveMaintenance pm = new PreventiveMaintenance();
+            pm.setId(7L);
             pm.setSchedule(schedule);
             wo.setParentPreventiveMaintenance(pm);
-
-            WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
-            dto.setStatus(Status.COMPLETE);
 
             when(workOrderRepository.findById(1L)).thenReturn(Optional.of(wo));
             when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
@@ -3084,12 +3084,45 @@ class WorkOrderServiceTest {
             when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
             doNothing().when(em).refresh(any());
             when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
-            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            lenient().when(workflowService.findByMainConditionAndCompany(any(), anyLong()))
+                    .thenReturn(Collections.emptyList());
             when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
+            lenient().when(workOrderRepository.findByParentPreventiveMaintenance_Id(eq(7L), any()))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(
+                            latestWorkOrderOfPM == null ? wo : latestWorkOrderOfPM)));
+        }
 
-            workOrderService.changeStatus(dto, 1L, user, "ios");
+        private WorkOrderChangeStatusDTO completeDto() {
+            WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
+            dto.setStatus(Status.COMPLETE);
+            return dto;
+        }
+
+        @Test
+        void transitionToComplete_withParentPM_schedulesNextJob() {
+            stubCompletion(Status.OPEN, null);
+
+            workOrderService.changeStatus(completeDto(), 1L, user, "ios");
 
             verify(scheduleService).scheduleNextWorkOrderJobAfterCompletion(eq(42L), any());
+        }
+
+        @Test
+        void alreadyComplete_doesNotScheduleAnotherJob() {
+            stubCompletion(Status.COMPLETE, null);
+
+            workOrderService.changeStatus(completeDto(), 1L, user, "ios");
+
+            verify(scheduleService, never()).scheduleNextWorkOrderJobAfterCompletion(anyLong(), any());
+        }
+
+        @Test
+        void olderWorkOrderOfPM_doesNotScheduleAnotherJob() {
+            stubCompletion(Status.OPEN, buildWorkOrder(2L));
+
+            workOrderService.changeStatus(completeDto(), 1L, user, "ios");
+
+            verify(scheduleService, never()).scheduleNextWorkOrderJobAfterCompletion(anyLong(), any());
         }
     }
 

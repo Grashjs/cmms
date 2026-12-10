@@ -17,6 +17,7 @@ import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.springframework.http.HttpStatus;
 
+import java.util.Date;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -74,6 +75,17 @@ class WorkOrderCreationJobTest {
         assertDoesNotThrow(() -> workOrderCreationJob.executeInternal(contextWithScheduleId(1L)));
 
         verify(scheduleService, never()).checkIfWeeklyShouldRun(any());
+        verify(preventiveMaintenanceService, never()).createWorkOrderFromPreventiveMaintenance(any());
+    }
+
+    @Test
+    void endedSchedule_returnsWithoutCreatingWorkOrder() {
+        // e.g. a completion-based job scheduled before the end date was moved earlier
+        schedule.setEndsOn(new Date(System.currentTimeMillis() - 60_000));
+        when(scheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+
+        assertDoesNotThrow(() -> workOrderCreationJob.executeInternal(contextWithScheduleId(1L)));
+
         verify(preventiveMaintenanceService, never()).createWorkOrderFromPreventiveMaintenance(any());
     }
 
