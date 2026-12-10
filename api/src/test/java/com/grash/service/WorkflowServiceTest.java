@@ -11,6 +11,7 @@ import com.grash.model.WorkflowAction;
 import com.grash.model.WorkflowCondition;
 import com.grash.model.enums.workflow.RequestAction;
 import com.grash.model.enums.workflow.RequestCondition;
+import com.grash.model.enums.workflow.WFMainCondition;
 import com.grash.repository.AssetRepository;
 import com.grash.repository.PurchaseOrderRepository;
 import com.grash.repository.RequestRepository;
@@ -25,10 +26,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -137,5 +141,19 @@ class WorkflowServiceTest {
         workflowService.runRequest(buildApproveWorkflow(room, company), request);
 
         verify(requestService).approveFromWorkflow(eq(10L), any(RequestApproveDTO.class), eq(owner));
+    }
+
+    @Test
+    void findByMainConditionAndCompany_onlyQueriesEnabledWorkflows() {
+        Workflow enabled = new Workflow();
+        enabled.setEnabled(true);
+        when(workflowRepository.findByMainConditionAndCompany_IdAndEnabledTrue(WFMainCondition.WORK_ORDER_CREATED, 1L))
+                .thenReturn(List.of(enabled));
+
+        Collection<Workflow> result = workflowService.findByMainConditionAndCompany(WFMainCondition.WORK_ORDER_CREATED, 1L);
+
+        assertThat(result).containsExactly(enabled);
+        verify(workflowRepository).findByMainConditionAndCompany_IdAndEnabledTrue(WFMainCondition.WORK_ORDER_CREATED, 1L);
+        verify(workflowRepository, never()).findByCompany_Id(anyLong());
     }
 }
