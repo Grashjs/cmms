@@ -3163,6 +3163,41 @@ class WorkOrderServiceTest {
 
             verify(notificationService).create(any(Notification.class));
         }
+
+        @Test
+        void requesterAccountDeleted_changesStatusWithoutNotifying() {
+            WorkOrder wo = buildWorkOrder(1L);
+            wo.setAsset(buildAsset(10L));
+            wo.setStatus(Status.OPEN);
+            wo.setFirstTimeToReact(null);
+            Request req = new Request();
+            req.setCreatedBy(5L);
+            wo.setParentRequest(req);
+
+            WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
+            dto.setStatus(Status.COMPLETE);
+
+            when(workOrderRepository.findById(1L)).thenReturn(Optional.of(wo));
+            when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
+                WorkOrder saved = inv.getArgument(0);
+                saved.setId(1L);
+                saved.setCompletedOn(new Date());
+                return saved;
+            });
+            when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
+            doNothing().when(em).refresh(any());
+            when(laborService.findByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
+            when(userService.findById(5L)).thenReturn(Optional.empty());
+            generalPreferences.setWoUpdateForRequesters(true);
+
+            WorkOrder result = workOrderService.changeStatus(dto, 1L, user, "ios");
+
+            assertEquals(Status.COMPLETE, result.getStatus());
+            verify(notificationService, never()).create(any(Notification.class));
+            verify(mailService, never()).sendMessageUsingThymeleafTemplate(any(), any(), anyMap(), any(), any(), any());
+        }
     }
 
     @Nested

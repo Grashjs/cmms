@@ -429,8 +429,10 @@ public class RequestService {
                             .filter(user1 -> user1.isEnabled() && user1.getUserSettings().isEmailNotified()).collect(Collectors.toList());
             String title = messageSource.getMessage("request_approved", null, Helper.getLocale(user));
 
-            if (savedRequest.getCreatedBy() != null) {
-                User requester = userService.findById(savedRequest.getCreatedBy()).get();
+            Optional<User> optionalRequester = savedRequest.getCreatedBy() == null ? Optional.empty() :
+                    userService.findById(savedRequest.getCreatedBy());
+            if (optionalRequester.isPresent()) {
+                User requester = optionalRequester.get();
                 String message = messageSource.getMessage("request_approved_description",
                         new Object[]{savedRequest.getTitle()}, Helper.getLocale(user));
                 notificationService.createMultiple(Collections.singletonList(new Notification(message, requester,
@@ -494,8 +496,10 @@ public class RequestService {
                     userService.findByCompany(user.getCompany().getId()).stream().filter(user1 -> user1.getRole().getCode().equals(RoleCode.LIMITED_ADMIN))
                             .filter(user1 -> user1.isEnabled() && user1.getUserSettings().isEmailNotified()).collect(Collectors.toList());
 
-            if (savedRequest.getCreatedBy() != null) {
-                User requester = userService.findById(savedRequest.getCreatedBy()).get();
+            Optional<User> optionalRequester = savedRequest.getCreatedBy() == null ? Optional.empty() :
+                    userService.findById(savedRequest.getCreatedBy());
+            if (optionalRequester.isPresent()) {
+                User requester = optionalRequester.get();
 
                 String message = messageSource.getMessage("request_rejected_description",
                         new Object[]{savedRequest.getTitle()}, Helper.getLocale(user));
