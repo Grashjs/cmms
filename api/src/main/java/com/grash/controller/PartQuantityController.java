@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -70,6 +71,7 @@ public class PartQuantityController {
     }
 
     @PatchMapping("/work-order/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public Collection<PartQuantityShowDTO> patchWorkOrder(@Parameter(description = "List of part IDs to associate " +
                                                                   "with work order") @Valid @RequestBody List<Long> parts,
@@ -80,11 +82,11 @@ public class PartQuantityController {
 
         if (optionalWorkOrder.isPresent()) {
             WorkOrder savedWorkOrder = optionalWorkOrder.get();
-            if (savedWorkOrder.getFirstTimeToReact() == null) {
-                savedWorkOrder.setFirstTimeToReact(new Date());
-                workOrderService.save(savedWorkOrder);
-            }
             if (savedWorkOrder.canBeEditedBy(user)) {
+                if (savedWorkOrder.getFirstTimeToReact() == null) {
+                    savedWorkOrder.setFirstTimeToReact(new Date());
+                    workOrderService.save(savedWorkOrder);
+                }
                 Collection<PartQuantity> partQuantities = partQuantityService.findByWorkOrder(id);
                 Collection<Long> partQuantityMappedPartIds = partQuantities.stream().map
                         (partQuantity -> partQuantity.getPart().getId()).collect(Collectors.toList());
@@ -93,7 +95,7 @@ public class PartQuantityController {
                         Optional<Part> optionalPart = partService.findById(partId);
                         if (optionalPart.isPresent()) {
                             partService.consumePart(optionalPart.get().getId(), 1, savedWorkOrder,
-                                    Helper.getLocale(user), false);
+                                    Helper.getLocale(user));
                             PartQuantity partQuantity = new PartQuantity(optionalPart.get(), savedWorkOrder, null, 1);
                             partQuantityService.create(partQuantity);
                         } else throw new CustomException("Part not found", HttpStatus.NOT_FOUND);
@@ -101,8 +103,11 @@ public class PartQuantityController {
                 });
                 partQuantityMappedPartIds.forEach(partId -> {
                     if (!parts.contains(partId)) {
-                        partQuantityService.delete(partQuantities.stream().filter(partQuantity ->
-                                partQuantity.getPart().getId().equals(partId)).findFirst().get().getId());
+                        PartQuantity removedPartQuantity = partQuantities.stream().filter(partQuantity ->
+                                partQuantity.getPart().getId().equals(partId)).findFirst().get();
+                        partService.consumePart(partId, -removedPartQuantity.getQuantity(), savedWorkOrder,
+                                Helper.getLocale(user));
+                        partQuantityService.delete(removedPartQuantity.getId());
                     }
                 });
                 return partQuantityService.findByWorkOrder(id).stream().map(partQuantityMapper::toShowDto).collect(Collectors.toList());
@@ -191,6 +196,7 @@ public class PartQuantityController {
     }
 
     @PatchMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public PartQuantityShowDTO patch(@Parameter(description = "Part quantity fields to update") @Valid @RequestBody PartQuantityPatchDTO partQuantity,
                                      @PathVariable("id") Long id,
@@ -202,16 +208,16 @@ public class PartQuantityController {
             if (savedPartQuantity.getPart().getUnit() == null) {
                 partQuantity.setQuantity((int) partQuantity.getQuantity());
             }
-            if (savedPartQuantity.getWorkOrder() != null) {
-                partService.consumePart(savedPartQuantity.getPart().getId(),
-                        partQuantity.getQuantity() - savedPartQuantity.getQuantity(),
-                        savedPartQuantity.getWorkOrder(), Helper.getLocale(user), false);
-            }
             if (savedPartQuantity.getPurchaseOrder() != null && !savedPartQuantity.getPurchaseOrder().canBeEditedBy(user)) {
                 throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
             }
             if (savedPartQuantity.getWorkOrder() != null && !savedPartQuantity.getWorkOrder().canBeEditedBy(user)) {
                 throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
+            }
+            if (savedPartQuantity.getWorkOrder() != null) {
+                partService.consumePart(savedPartQuantity.getPart().getId(),
+                        partQuantity.getQuantity() - savedPartQuantity.getQuantity(),
+                        savedPartQuantity.getWorkOrder(), Helper.getLocale(user));
             }
             PartQuantity patchedPartQuantity = partQuantityService.update(id, partQuantity);
             return partQuantityMapper.toShowDto(patchedPartQuantity);
@@ -219,6 +225,7 @@ public class PartQuantityController {
     }
 
     @DeleteMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public ResponseEntity<SuccessResponse> delete(@PathVariable("id") Long id, HttpServletRequest req) {
         User user = userService.whoami(req);
@@ -232,7 +239,7 @@ public class PartQuantityController {
                 if (isWorkOrderPartQuantity) {
                     partService.consumePart(savedPartQuantity.getPart().getId(),
                             -savedPartQuantity.getQuantity(),
-                            savedPartQuantity.getWorkOrder(), Helper.getLocale(user), true);
+                            savedPartQuantity.getWorkOrder(), Helper.getLocale(user));
                 }
                 partQuantityService.delete(id);
                 return new ResponseEntity<>(new SuccessResponse(true, "Deleted successfully"),
