@@ -869,7 +869,9 @@ public class WorkOrderService {
                 if (dto.getStatus().equals(Status.COMPLETE)) {
                     mutableWO.setCompletedBy(user);
                     mutableWO.setCompletedOn(new Date());
-                    if (mutableWO.getAsset() != null) {
+                    // Only bring the asset back up if it is actually down; closing a work order on an
+                    // asset that never went down must not change its status or notify anyone.
+                    if (mutableWO.getAsset() != null && mutableWO.getAsset().getStatus().isReallyDown()) {
                         Asset asset = mutableWO.getAsset();
                         Collection<WorkOrder> workOrdersOfSameAsset = findByAsset(asset.getId());
                         if (workOrdersOfSameAsset.stream().noneMatch(workOrder1 -> !workOrder1.getId().equals(id) && !workOrder1.getStatus().equals(Status.COMPLETE))) {
