@@ -50,7 +50,8 @@ import {
   customFieldKey,
   normalizeCustomField
 } from './customFields';
-import { invalidColumnType, parseImportTextColumn } from './columnTypes';
+import { parseImportNumericColumn, parseImportTextColumn } from './columnTypes';
+import { getImportLocale } from './localeValues';
 
 /**
  * Decodes CSV bytes explicitly so accents and ñ are not garbled.
@@ -244,6 +245,7 @@ const Import = ({}: OwnProps) => {
     sources: Map<TargetColumn['keyName'], SourceColumn>
   ) => {
     const errors: ReviewIssue[] = [];
+    const locale = getImportLocale(i18n.language);
     const mappedBuiltIns = builtInColumns.filter(({ keyName }) =>
       sources.has(keyName)
     );
@@ -269,16 +271,26 @@ const Import = ({}: OwnProps) => {
           }
           return;
         }
-        const invalid = invalidColumnType(keyName, raw);
-        if (invalid || (required && raw == null)) {
+        const numeric = parseImportNumericColumn(keyName, raw, locale);
+        const invalid = numeric && 'invalid' in numeric ? numeric.invalid : undefined;
+        const blank = raw == null || (typeof raw === 'string' && !raw.trim());
+        if (invalid || (required && blank)) {
           errors.push({
             row: spreadsheetRow,
             field: keyName,
             message: t(invalid ? typeMessages[invalid] : 'import_required_cell')
           });
         }
-        const blankId = keyName === 'id' && typeof raw === 'string' && !raw.trim();
-        result[keyName as string] = blankId ? null : formatter ? formatter(raw) : raw;
+        if (numeric) {
+          // Blank numeric cells are left out, as before; ids become null.
+          if ('value' in numeric && numeric.value !== null) {
+            result[keyName as string] = numeric.value;
+          } else if (keyName === 'id') {
+            result[keyName as string] = null;
+          }
+          return;
+        }
+        result[keyName as string] = formatter ? formatter(raw) : raw;
       });
       mappedCustomFields.forEach(({ keyName, field }) => {
         const source = sources.get(keyName);
@@ -582,7 +594,17 @@ const Import = ({}: OwnProps) => {
         setUploadError(t('import_unreadable_file'));
         return;
       }
-      const [header, ...rows] = utils.sheet_to_json<SpreadsheetRow>(sheet, {
+      // Read CSV/TSV cells as written: the library would otherwise turn
+      // "12,5" into 125, "03/02/2024" into March 2 and "0012345" into 12345.
+      // Numbers and dates are parsed later with the user's locale.
+      const source =
+        csv !== null
+          ? read(csv, { type: 'string', raw: true })
+          : delimited
+          ? read(data, { type: 'array', raw: true })
+          : workbook;
+      const valuesSheet = delimited ? source.Sheets[source.SheetNames[0]] : sheet;
+      const [header, ...rows] = utils.sheet_to_json<SpreadsheetRow>(valuesSheet, {
         header: 'A'
       });
       const headers = Object.entries(header ?? {})
@@ -596,13 +618,6 @@ const Import = ({}: OwnProps) => {
         return;
       }
 
-      // Keep CSV/TSV custom values such as 0012 and ISO dates as written.
-      const source =
-        csv !== null
-          ? read(csv, { type: 'string', raw: true })
-          : delimited
-          ? read(data, { type: 'array', raw: true })
-          : workbook;
       setSourceSheet({
         sheet: source.Sheets[source.SheetNames[0]],
         date1904: !!source.Workbook?.WBProps?.date1904,
