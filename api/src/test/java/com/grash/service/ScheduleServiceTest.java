@@ -460,6 +460,32 @@ class ScheduleServiceTest {
         }
 
         @Test
+        void staleSchedule_withoutPauseIfStale_isScheduled() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+
+            scheduleService.scheduleWorkOrder(schedule, false);
+
+            assertFalse(schedule.isDisabled());
+            verify(scheduleRepository, never()).save(any(Schedule.class));
+            assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void disabledSchedule_withoutPauseIfStale_isStillNotScheduled() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setDisabled(true);
+
+            scheduleService.scheduleWorkOrder(schedule, false);
+
+            verifyNoJobScheduled();
+        }
+
+        @Test
         void notStale_whenAnyWorkOrderWasReactedTo_isScheduled() throws SchedulerException {
             Schedule schedule = buildSchedule();
             WorkOrder[] workOrders = new WorkOrder[LAST_PM_LIMIT];
@@ -976,6 +1002,41 @@ class ScheduleServiceTest {
             verify(scheduler).deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group"));
             verify(scheduler).deleteJob(new JobKey("notif-job-" + SCHEDULE_ID, "notif-group"));
             assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void reactivatedStaleSchedule_withoutPauseIfStale_isScheduledAgain() throws SchedulerException {
+            // A paused PM is reactivated by editing it: its schedule is enabled again, but its last work
+            // orders are still the untouched ones that paused it.
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+
+            scheduleService.reScheduleWorkOrder(schedule, false);
+
+            verify(scheduler).deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group"));
+            assertFalse(schedule.isDisabled());
+            verify(scheduleRepository, never()).save(any(Schedule.class));
+            assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void staleSchedule_byDefault_isPausedAgain() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+            when(scheduleRepository.save(schedule)).thenReturn(schedule);
+
+            scheduleService.reScheduleWorkOrder(schedule);
+
+            assertTrue(schedule.isDisabled());
+            verifyNoJobScheduled();
         }
 
         @Test
