@@ -1301,6 +1301,83 @@ class AssetServiceTest {
     }
 
     @Nested
+    class StopDownTimeChildren {
+
+        private Asset parent;
+
+        @BeforeEach
+        void init() {
+            parent = buildAsset(1L);
+            parent.setStatus(AssetStatus.DOWN);
+            when(assetRepository.findById(1L)).thenReturn(Optional.of(parent));
+            when(assetDowntimeService.findByAsset(1L)).thenReturn(Collections.emptyList());
+            when(assetRepository.save(any(Asset.class))).thenAnswer(inv -> inv.getArgument(0));
+            stubWebhookShowDto();
+            stubMessageKeys();
+        }
+
+        @Test
+        void childWithOpenWorkOrder_staysDown() {
+            Asset child = buildAsset(2L);
+            child.setStatus(AssetStatus.DOWN);
+            WorkOrder openWO = new WorkOrder();
+            openWO.setStatus(Status.IN_PROGRESS);
+            when(assetRepository.findByParentAsset_Id(eq(1L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(child)));
+            when(workOrderService.findByAsset(2L)).thenReturn(Collections.singletonList(openWO));
+
+            assetService.stopDownTime(1L, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.OPERATIONAL, parent.getStatus());
+            assertEquals(AssetStatus.DOWN, child.getStatus());
+            verify(assetDowntimeService, never()).findByAsset(2L);
+            verify(assetRepository, never()).save(child);
+            verify(assetRepository, never()).findByParentAsset_Id(eq(2L), any(Pageable.class));
+        }
+
+        @Test
+        void childWithOnlyCompletedWorkOrders_isBroughtUp() {
+            Asset child = buildAsset(2L);
+            child.setStatus(AssetStatus.EMERGENCY_SHUTDOWN);
+            WorkOrder doneWO = new WorkOrder();
+            doneWO.setStatus(Status.COMPLETE);
+            when(assetRepository.findByParentAsset_Id(eq(1L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(child)));
+            when(assetRepository.findByParentAsset_Id(eq(2L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.emptyList()));
+            when(workOrderService.findByAsset(2L)).thenReturn(Collections.singletonList(doneWO));
+            when(assetDowntimeService.findByAsset(2L)).thenReturn(Collections.emptyList());
+
+            assetService.stopDownTime(1L, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.OPERATIONAL, child.getStatus());
+            verify(assetRepository).save(child);
+        }
+
+        @Test
+        void childNotDown_keepsItsStatusButGrandchildrenAreProcessed() {
+            Asset child = buildAsset(2L);
+            child.setStatus(AssetStatus.STANDBY);
+            Asset grandchild = buildAsset(3L);
+            grandchild.setStatus(AssetStatus.DOWN);
+            when(assetRepository.findByParentAsset_Id(eq(1L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(child)));
+            when(assetRepository.findByParentAsset_Id(eq(2L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(grandchild)));
+            when(assetRepository.findByParentAsset_Id(eq(3L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.emptyList()));
+            when(assetDowntimeService.findByAsset(3L)).thenReturn(Collections.emptyList());
+
+            assetService.stopDownTime(1L, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.STANDBY, child.getStatus());
+            verify(assetRepository, never()).save(child);
+            verify(assetDowntimeService, never()).findByAsset(2L);
+            assertEquals(AssetStatus.OPERATIONAL, grandchild.getStatus());
+        }
+    }
+
+    @Nested
     class TriggerDownTime {
 
         @Test

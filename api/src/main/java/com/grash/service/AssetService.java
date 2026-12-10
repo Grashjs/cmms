@@ -17,6 +17,7 @@ import com.grash.model.enums.NotificationType;
 import com.grash.model.enums.PermissionEntity;
 import com.grash.model.enums.PortalFieldType;
 import com.grash.model.enums.RoleType;
+import com.grash.model.enums.Status;
 import com.grash.model.enums.webhook.WebhookEvent;
 import com.grash.repository.AssetRepository;
 import com.grash.utils.Helper;
@@ -255,9 +256,19 @@ public class AssetService {
     private void recursivelyStopChildrenDowntime(Asset parentAsset) {
         List<Asset> children = findAssetChildren(parentAsset.getId(), Pageable.unpaged()).getContent();
         for (Asset child : children) {
-            stopAssetDowntime(child);
+            if (child.getStatus().isReallyDown()) {
+                // A child with its own open work orders is still down for its own reason:
+                // leave it (and its subtree) untouched.
+                if (hasOpenWorkOrders(child.getId())) continue;
+                stopAssetDowntime(child);
+            }
             recursivelyStopChildrenDowntime(child);
         }
+    }
+
+    private boolean hasOpenWorkOrders(Long assetId) {
+        return workOrderService.findByAsset(assetId).stream()
+                .anyMatch(workOrder -> !Status.COMPLETE.equals(workOrder.getStatus()));
     }
 
     public void stopDownTime(Long id, Locale locale) {
