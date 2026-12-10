@@ -2,7 +2,7 @@ import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
 import Request from '../models/owns/request';
-import api from '../utils/api';
+import api, { authHeader } from '../utils/api';
 import WorkOrder from '../models/owns/workOrder';
 import { getInitialPage, Page, SearchCriteria } from 'src/models/owns/page';
 import { revertAll } from 'src/utils/redux';
@@ -233,7 +233,11 @@ export const submitPublicRequest =
   async (dispatch) => {
     const requestResponse = await api.post<Request>(
       `${basePath}/portal/${uuid}?recaptchaToken=${recaptchaToken}`,
-      request
+      request,
+      // Public route: never send the visitor's own session token. A token from
+      // another company makes the backend reject the portal (403) and an
+      // expired one fails with 401, as for the other request portal calls.
+      { headers: authHeader(true) }
     );
     return requestResponse as any;
   };
