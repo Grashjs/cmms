@@ -14,6 +14,7 @@ import com.grash.repository.ScheduleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
+import org.quartz.impl.matchers.GroupMatcher;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -97,14 +98,14 @@ public class ScheduleService {
                         scheduleBuilder = SimpleScheduleBuilder.simpleSchedule()
                                 .withRepeatCount(0);
                     } else {
-                        WorkOrder lastCompletedWorkOrder =
-                                workOrdersPage.stream()
-                                        .filter(w -> Status.COMPLETE.equals(w.getStatus()))
-                                        .max(Comparator.comparing(WorkOrder::getCompletedOn))
-                                        .orElse(null);
-                        if (lastCompletedWorkOrder == null) return;
+                        // The page is sorted by createdAt desc. If the latest work order is still open,
+                        // its completion will schedule the next one; chaining from an older completion
+                        // here would create an extra work order.
+                        WorkOrder latestWorkOrder = workOrdersPage.getContent().get(0);
+                        if (!Status.COMPLETE.equals(latestWorkOrder.getStatus())
+                                || latestWorkOrder.getCompletedOn() == null) return;
                         scheduleNextWorkOrderJobAfterCompletion(schedule.getId(),
-                                lastCompletedWorkOrder.getCompletedOn());
+                                latestWorkOrder.getCompletedOn());
                         return; // Exit after scheduling completion-based job
                     }
                 } else { // SCHEDULED_DATE
@@ -231,6 +232,13 @@ public class ScheduleService {
             // false)
             scheduler.deleteJob(new JobKey("notif-job-" + scheduleId, "notif-group"));
 
+            // Completion-based jobs used to get a unique key per run ("wo-job-chained-{id}-{time}") and were
+            // never deleted, so they kept firing after the schedule changed.
+            String legacyChainedPrefix = "wo-job-chained-" + scheduleId + "-";
+            for (JobKey jobKey : scheduler.getJobKeys(GroupMatcher.jobGroupEquals("wo-group"))) {
+                if (jobKey.getName().startsWith(legacyChainedPrefix)) scheduler.deleteJob(jobKey);
+            }
+
         } catch (SchedulerException e) {
             log.error("Error stopping quartz jobs for schedule " + scheduleId, e);
         }
@@ -355,20 +363,28 @@ public class ScheduleService {
         }
         Date nextRunDate = cal.getTime();
 
+        if (schedule.getEndsOn() != null && nextRunDate.after(schedule.getEndsOn())) {
+            log.info("Not chaining schedule {}: next run {} is after endsOn {}", schedule.getId(), nextRunDate,
+                    schedule.getEndsOn());
+            return;
+        }
+
         // The one-shot schedule for the chained job
         ScheduleBuilder<SimpleTrigger> oneShotSchedule = SimpleScheduleBuilder.simpleSchedule().withRepeatCount(0);
 
         // 2. Schedule a "One-Shot" Job for that date
         try {
-            JobKey jobKey = new JobKey("wo-job-chained-" + schedule.getId() + "-" + nextRunDate.getTime(), "wo-group");
-
+            // Same keys as scheduleWorkOrder(): a schedule has at most one pending work order job, a new
+            // completion replaces it, and stopScheduleJobs() removes it.
+            stopScheduleJobs(schedule.getId());
             JobDetail woJob = JobBuilder.newJob(WorkOrderCreationJob.class)
-                    .withIdentity(jobKey)
+                    .withIdentity("wo-job-" + schedule.getId(), "wo-group")
                     .usingJobData("scheduleId", schedule.getId())
                     .storeDurably()
                     .build();
 
             Trigger woTrigger = TriggerBuilder.newTrigger()
+                    .withIdentity("wo-trigger-" + schedule.getId(), "wo-group")
                     .startAt(nextRunDate)
                     .withSchedule(oneShotSchedule) // Run Once
                     .build();
@@ -402,6 +418,9 @@ public class ScheduleService {
     }
 
     public boolean checkIfWeeklyShouldRun(Schedule schedule) {
+        // Completion-based runs are already offset by the frequency; checking the week parity against
+        // startsOn would skip them and, since nothing gets completed, stop the chain for good.
+        if (schedule.getRecurrenceBasedOn() == RecurrenceBasedOn.COMPLETED_DATE) return true;
         if (schedule.getRecurrenceType() == RecurrenceType.WEEKLY && schedule.getFrequency() > 1) {
             String tzId = schedule.getPreventiveMaintenance()
                     .getCompany().getCompanySettings()

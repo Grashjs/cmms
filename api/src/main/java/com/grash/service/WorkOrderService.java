@@ -876,7 +876,9 @@ public class WorkOrderService {
                             assetService.stopDownTime(asset.getId(), Helper.getLocale(user));
                         }
                     }
-                    if (mutableWO.getParentPreventiveMaintenance() != null)
+                    if (mutableWO.getParentPreventiveMaintenance() != null
+                            && savedWorkOrderStatusBefore != Status.COMPLETE
+                            && isLatestWorkOrderOfPM(mutableWO))
                         scheduleService.scheduleNextWorkOrderJobAfterCompletion(mutableWO.getParentPreventiveMaintenance().getSchedule().getId(), mutableWO.getCompletedOn());
                 }
                 Collection<Labor> labors = laborService.findByWorkOrder(id);
@@ -937,6 +939,15 @@ public class WorkOrderService {
             }
             return patchedWorkOrder;
         } else throw new CustomException("Forbidden", HttpStatus.FORBIDDEN);
+    }
+
+    /**
+     * Only the newest work order of a preventive maintenance drives a completion-based schedule. Completing an
+     * older one (or a reopened one) after the next work order was already generated must not schedule another.
+     */
+    private boolean isLatestWorkOrderOfPM(WorkOrder workOrder) {
+        Page<WorkOrder> latest = findLastByPM(workOrder.getParentPreventiveMaintenance().getId(), 1);
+        return latest.hasContent() && latest.getContent().get(0).getId().equals(workOrder.getId());
     }
 
     public void generatePdfStream(Long id, User user, ReportConfig config, OutputStream outputStream) {
