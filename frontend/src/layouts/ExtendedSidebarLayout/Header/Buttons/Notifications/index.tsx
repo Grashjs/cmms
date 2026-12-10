@@ -63,10 +63,9 @@ import SpeedTwoToneIcon from '@mui/icons-material/SpeedTwoTone';
 import { People } from '@mui/icons-material';
 import ReceiptTwoToneIcon from '@mui/icons-material/ReceiptTwoTone';
 import { SearchCriteria } from '../../../../../models/owns/page';
-import SockJS from 'sockjs-client';
 import { apiUrl } from 'src/config';
 import useAuth from 'src/hooks/useAuth';
-import { Stomp } from '@stomp/stompjs';
+import { createNotificationsClient } from 'src/utils/notificationsSocket';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 
 const BoxComposed = styled(Box)(
@@ -143,41 +142,27 @@ function HeaderNotifications() {
     direction: 'DESC'
   };
   const [criteria, setCriteria] = useState<SearchCriteria>(initialCriteria);
-  const [stompClient, setStompClient] = useState(null);
   const { user } = useAuth();
   useEffect(() => {
     dispatch(getNotifications(criteria));
   }, []);
   useEffect(() => {
-    const disconnect = () => {
-      if (stompClient) {
-        stompClient.disconnect();
-        setStompClient(null);
-      }
+    if (!user?.id || !user?.email) return;
+    // One client per logged-in user; the cleanup always deactivates the
+    // client created by this effect run, so there is never more than one.
+    const client = createNotificationsClient<Notification>({
+      apiUrl,
+      getToken: () => localStorage.getItem('accessToken'),
+      destination: `/user/${user.email}/notifications`,
+      onNotification: (notification) =>
+        dispatch(newReceivedNotification(notification)),
+      // Notifications sent while disconnected were not pushed: refetch them.
+      onReconnect: () => dispatch(getNotifications(initialCriteria))
+    });
+    return () => {
+      client.deactivate();
     };
-    if (user) {
-      if (!stompClient) {
-        const socket = new SockJS(`${apiUrl}ws`);
-        const client = Stomp.over(socket);
-        client.connect(
-          { token: localStorage.getItem('accessToken') },
-          function (frame) {
-            const subscription = client.subscribe(
-              `/user/${user.email}/notifications`,
-              function (message) {
-                const notification: Notification = JSON.parse(message.body);
-                dispatch(newReceivedNotification(notification));
-              }
-            );
-            setStompClient(client);
-          }
-        );
-      }
-    } else {
-      disconnect();
-    }
-    return disconnect;
-  }, [user?.id, stompClient]);
+  }, [user?.id, user?.email]);
   const handleOpen = (): void => {
     setOpen(true);
   };
