@@ -915,8 +915,9 @@ public class WorkOrderService {
                         requesterEmail = contact;
                     }
                 } else {
-                    requester = userService.findById(requesterId).get();
-                    requesterEmail = requester.getEmail();
+                    // The requester may have deleted their account since creating the request
+                    requester = userService.findById(requesterId).orElse(null);
+                    if (requester != null) requesterEmail = requester.getEmail();
                 }
                 Locale locale = Helper.getLocale(user);
                 String message = messageSource.getMessage("notification_wo_request",

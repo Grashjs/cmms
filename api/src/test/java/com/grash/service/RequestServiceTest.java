@@ -608,6 +608,30 @@ class RequestServiceTest {
         }
 
         @Test
+        void approve_requesterAccountDeleted_approvesWithoutNotifyingRequester() {
+            role.getViewPermissions().add(PermissionEntity.SETTINGS);
+            Request saved = buildRequest(1L);
+            saved.setCreatedBy(999L);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderService.getWorkOrderFromWorkOrderBase(saved)).thenReturn(new WorkOrderPostDTO());
+            WorkOrder created = new WorkOrder();
+            created.setId(42L);
+            when(workOrderService.create(any(), eq(company))).thenReturn(created);
+            when(userService.findByCompany(1L)).thenReturn(Collections.emptyList());
+            when(userService.findById(999L)).thenReturn(Optional.empty());
+            when(messageSource.getMessage(anyString(), any(), any())).thenReturn("title");
+            when(mailServiceFactory.getMailService()).thenReturn(mailService);
+
+            WorkOrder result = requestService.approve(1L, new RequestApproveDTO(), user);
+
+            assertEquals(created, result);
+            assertEquals(created, saved.getWorkOrder());
+            verify(notificationService, never()).createMultiple(argThat(notifications -> !notifications.isEmpty()),
+                    anyBoolean(), anyString());
+        }
+
+        @Test
         void approveFromWorkflow_alreadyApproved_returnsExistingWorkOrder() {
             WorkOrder existing = new WorkOrder();
             existing.setId(99L);
@@ -643,6 +667,27 @@ class RequestServiceTest {
 
             assertTrue(result.isCancelled());
             assertEquals("Not needed", result.getCancellationReason());
+        }
+
+        @Test
+        void cancel_requesterAccountDeleted_cancelsWithoutNotifyingRequester() {
+            role.getViewPermissions().add(PermissionEntity.SETTINGS);
+            Request saved = buildRequest(1L);
+            saved.setCreatedBy(999L);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+            when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(messageSource.getMessage(anyString(), any(), any())).thenReturn("t");
+            when(userService.findByCompany(1L)).thenReturn(new ArrayList<>());
+            when(userService.findById(999L)).thenReturn(Optional.empty());
+            when(mailServiceFactory.getMailService()).thenReturn(mailService);
+
+            Request result = requestService.cancel(1L, "Not needed", user);
+
+            assertTrue(result.isCancelled());
+            assertEquals("Not needed", result.getCancellationReason());
+            verify(notificationService, never()).createMultiple(argThat(notifications -> !notifications.isEmpty()),
+                    anyBoolean(), anyString());
         }
 
         @Test
