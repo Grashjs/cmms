@@ -2,7 +2,7 @@ import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
 import Request from '../models/owns/request';
-import api from '../utils/api';
+import api, { authHeader } from '../utils/api';
 import WorkOrder from '../models/owns/workOrder';
 import { getInitialPage, Page, SearchCriteria } from 'src/models/owns/page';
 import { revertAll } from 'src/utils/redux';
@@ -228,12 +228,17 @@ export const submitPublicRequest =
   (
     uuid: string,
     request: SubmitPublicRequestDTO,
-    recaptchaToken?: string
+    recaptchaToken?: string,
+    sendSession: boolean = false
   ): AppThunk =>
   async (dispatch) => {
     const requestResponse = await api.post<Request>(
       `${basePath}/portal/${uuid}?recaptchaToken=${recaptchaToken}`,
-      request
+      request,
+      // Public route: only send the visitor's session when it belongs to the
+      // portal's company, so the request is linked to that user. A token from
+      // another company makes the backend reject the portal (403).
+      sendSession ? undefined : { headers: authHeader(true) }
     );
     return requestResponse as any;
   };
