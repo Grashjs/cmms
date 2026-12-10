@@ -65,8 +65,12 @@ public class WorkflowService {
         return workflowRepository.findById(id);
     }
 
+    /**
+     * Returns the workflows to run for a trigger. Disabled workflows (e.g. the ones turned off by
+     * {@link #disableWorkflows(Long)} after a plan downgrade) are excluded.
+     */
     public Collection<Workflow> findByMainConditionAndCompany(WFMainCondition mainCondition, Long id) {
-        return workflowRepository.findByMainConditionAndCompany_Id(mainCondition, id);
+        return workflowRepository.findByMainConditionAndCompany_IdAndEnabledTrue(mainCondition, id);
     }
 
     public Collection<Workflow> findByCompany(Long id) {
