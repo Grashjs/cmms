@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -70,6 +71,7 @@ public class PartQuantityController {
     }
 
     @PatchMapping("/work-order/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public Collection<PartQuantityShowDTO> patchWorkOrder(@Parameter(description = "List of part IDs to associate " +
                                                                   "with work order") @Valid @RequestBody List<Long> parts,
@@ -194,6 +196,7 @@ public class PartQuantityController {
     }
 
     @PatchMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public PartQuantityShowDTO patch(@Parameter(description = "Part quantity fields to update") @Valid @RequestBody PartQuantityPatchDTO partQuantity,
                                      @PathVariable("id") Long id,
@@ -222,6 +225,7 @@ public class PartQuantityController {
     }
 
     @DeleteMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public ResponseEntity<SuccessResponse> delete(@PathVariable("id") Long id, HttpServletRequest req) {
         User user = userService.whoami(req);
