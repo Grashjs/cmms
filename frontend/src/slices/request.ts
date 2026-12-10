@@ -228,16 +228,17 @@ export const submitPublicRequest =
   (
     uuid: string,
     request: SubmitPublicRequestDTO,
-    recaptchaToken?: string
+    recaptchaToken?: string,
+    sendSession: boolean = false
   ): AppThunk =>
   async (dispatch) => {
     const requestResponse = await api.post<Request>(
       `${basePath}/portal/${uuid}?recaptchaToken=${recaptchaToken}`,
       request,
-      // Public route: never send the visitor's own session token. A token from
-      // another company makes the backend reject the portal (403) and an
-      // expired one fails with 401, as for the other request portal calls.
-      { headers: authHeader(true) }
+      // Public route: only send the visitor's session when it belongs to the
+      // portal's company, so the request is linked to that user. A token from
+      // another company makes the backend reject the portal (403).
+      sendSession ? undefined : { headers: authHeader(true) }
     );
     return requestResponse as any;
   };
