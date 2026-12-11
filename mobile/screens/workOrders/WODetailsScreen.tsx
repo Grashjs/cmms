@@ -488,6 +488,7 @@ export default function WODetailsScreen({
           }
           if (error) {
             showSnackBar(t(error), 'error');
+            return;
           } else {
             navigation.navigate('CompleteWorkOrder', {
               onComplete: onCompleteWO,
