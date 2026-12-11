@@ -634,6 +634,7 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                               }
                               if (error) {
                                 showSnackBar(t(error), 'error');
+                                return;
                               } else {
                                 setOpenCompleteModal(true);
                                 return;
