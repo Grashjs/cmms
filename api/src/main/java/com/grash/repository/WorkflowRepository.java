@@ -9,5 +9,5 @@ import java.util.Collection;
 public interface WorkflowRepository extends JpaRepository<Workflow, Long> {
     Collection<Workflow> findByCompany_Id(Long id);
 
-    Collection<Workflow> findByMainConditionAndCompany_Id(WFMainCondition mainCondition, Long companyId);
+    Collection<Workflow> findByMainConditionAndCompany_IdAndEnabledTrue(WFMainCondition mainCondition, Long companyId);
 }
