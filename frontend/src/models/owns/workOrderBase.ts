@@ -1,5 +1,5 @@
 import File, { FileThumbnailDTO } from './file';
-import { AssetMiniDTO } from './asset';
+import { AssetMiniDTO, AssetStatus } from './asset';
 import { LocationMiniDTO } from './location';
 import { UserMiniDTO } from '../user';
 import Team from './team';
@@ -30,6 +30,7 @@ export interface WorkOrderBase extends Audit {
   requestPortal: RequestPortalMiniDTO | null;
   requiredSignature: boolean;
   customFieldValues: { customField: CustomField; value: string }[];
+  assetStatus?: AssetStatus;
 }
 
 export interface WorkOrderBaseMiniDTO {

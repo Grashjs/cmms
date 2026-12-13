@@ -2,6 +2,7 @@ package com.grash.dto.workOrder;
 
 import com.grash.dto.*;
 import com.grash.dto.cutomField.CustomFieldValueShowDTO;
+import com.grash.model.enums.AssetStatus;
 import com.grash.model.enums.Status;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -36,6 +37,9 @@ public class WorkOrderShowDTO extends WorkOrderBaseShowDTO {
 
     @Schema(description = "Current status of the work order")
     private Status status;
+
+    @Schema(description = "Current status of the linked asset")
+    private AssetStatus assetStatus;
 
     @Schema(description = "Feedback or notes provided upon work order completion")
     private String feedback;

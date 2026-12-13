@@ -21,6 +21,7 @@ public interface WorkOrderMapper {
     @Mappings({
             @Mapping(source = "parentRequest.audioDescription", target = "audioDescription"),
             @Mapping(target = "image", source = "image", qualifiedByName = "toThumbnailDto"),
+            @Mapping(source = "asset.status", target = "assetStatus"),
 
     })
     WorkOrderShowDTO toShowDto(WorkOrder model);
