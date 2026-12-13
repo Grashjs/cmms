@@ -48,6 +48,16 @@ public class MobileOfflineController {
         return offline.eligibility(currentUser(request));
     }
 
+    @GetMapping("/work-order-options")
+    public com.grash.service.MobileOfflineAccessService.CreationOptions workOrderCreationOptions(HttpServletRequest request) {
+        return offline.workOrderCreationOptions(currentUser(request));
+    }
+
+    @GetMapping("/work-order-creations/{operationId}")
+    public MobileOfflineSnapshot createdWorkOrder(@PathVariable UUID operationId, HttpServletRequest request) {
+        return offline.createdWorkOrder(operationId, currentUser(request));
+    }
+
     @PostMapping("/preparations/{id}")
     public MobileOfflineSnapshot prepare(@PathVariable long id,
                                           @Valid @RequestBody MobileOfflinePreparationRequest body,

@@ -32,7 +32,7 @@ export default function SelectTasksModal({
   navigation,
   route
 }: RootStackScreenProps<'SelectTasks'>) {
-  const { onChange, selected } = route.params;
+  const { onChange, selected, offlineCreation } = route.params;
   const theme = useTheme();
   const [type, setType] = useState<TaskType>('SUBTASK');
   const [label, setLabel] = useState<string>('');
@@ -99,6 +99,9 @@ export default function SelectTasksModal({
       )
     });
   }, [label, type, user, asset, options, meter]);
+  const taskTypes = offlineCreation
+    ? getTaskTypes(t).filter((option) => option.value !== 'METER')
+    : getTaskTypes(t);
   return (
     <ScrollView
       style={{ ...styles.container, backgroundColor: theme.colors.background }}
@@ -112,7 +115,7 @@ export default function SelectTasksModal({
         {t('select_task_type')}
       </Text>
       <View>
-        {getTaskTypes(t).map((taskType) => (
+        {taskTypes.map((taskType) => (
           <TouchableOpacity
             onPress={() => setType(taskType.value)}
             style={{
@@ -143,6 +146,7 @@ export default function SelectTasksModal({
       <View style={{ paddingVertical: 10, paddingHorizontal: 15 }}>
         <TextInput
           onChangeText={(value) => setLabel(value)}
+          maxLength={offlineCreation ? 255 : undefined}
           mode={'outlined'}
           value={label}
         />
@@ -170,6 +174,7 @@ export default function SelectTasksModal({
                 <TextInput
                   style={{ width: index < 2 ? '100%' : '80%' }}
                   onChangeText={(value) => onOptionChange(value, index)}
+                  maxLength={offlineCreation ? 255 : undefined}
                   mode={'outlined'}
                   value={option}
                 />
@@ -208,45 +213,49 @@ export default function SelectTasksModal({
           />
         </View>
       ) : null}
-      <Text
-        style={{
-          paddingHorizontal: 15,
-          marginVertical: 10
-        }}
-      >
-        {t('optional')}
-      </Text>
-      <View style={{ paddingVertical: 10, paddingHorizontal: 15 }}>
-        <List.Item
-          title={t('assign_user')}
-          descriptionStyle={{ color: theme.colors.primary }}
-          description={user ? `${user.firstName} ${user.lastName}` : null}
-          left={() => <List.Icon icon={'account'} />}
-          onPress={() =>
-            navigation.navigate('SelectUsers', {
-              onChange: (users) => setUser(users[0]),
-              selected: [],
-              multiple: false
-            })
-          }
-        />
-        <Divider />
-        <List.Item
-          title={t('assign_asset')}
-          descriptionStyle={{ color: theme.colors.primary }}
-          description={asset ? asset.name : null}
-          left={() => <List.Icon icon={'package-variant-closed'} />}
-          onPress={() =>
-            navigation.navigate('SelectAssets', {
-              onChange: (assets) => setAsset(assets[0]),
-              selected: [],
-              multiple: false,
-              locationId: null
-            })
-          }
-        />
-        <Divider />
-      </View>
+      {!offlineCreation && (
+        <Fragment>
+          <Text
+            style={{
+              paddingHorizontal: 15,
+              marginVertical: 10
+            }}
+          >
+            {t('optional')}
+          </Text>
+          <View style={{ paddingVertical: 10, paddingHorizontal: 15 }}>
+            <List.Item
+              title={t('assign_user')}
+              descriptionStyle={{ color: theme.colors.primary }}
+              description={user ? `${user.firstName} ${user.lastName}` : null}
+              left={() => <List.Icon icon={'account'} />}
+              onPress={() =>
+                navigation.navigate('SelectUsers', {
+                  onChange: (users) => setUser(users[0]),
+                  selected: [],
+                  multiple: false
+                })
+              }
+            />
+            <Divider />
+            <List.Item
+              title={t('assign_asset')}
+              descriptionStyle={{ color: theme.colors.primary }}
+              description={asset ? asset.name : null}
+              left={() => <List.Icon icon={'package-variant-closed'} />}
+              onPress={() =>
+                navigation.navigate('SelectAssets', {
+                  onChange: (assets) => setAsset(assets[0]),
+                  selected: [],
+                  multiple: false,
+                  locationId: null
+                })
+              }
+            />
+            <Divider />
+          </View>
+        </Fragment>
+      )}
     </ScrollView>
   );
 }

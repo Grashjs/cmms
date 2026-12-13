@@ -225,6 +225,9 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
         {!offline.prepared.some((item) => item.available) && (
           <Text>{t('offline_empty_list')}</Text>
         )}
+        <Button icon="sync" onPress={() => navigation.navigate('OfflineWork')}>
+          {t('offline_work_to_sync')}
+        </Button>
         {offline.readable && (
           <Button
             icon="magnify-scan"

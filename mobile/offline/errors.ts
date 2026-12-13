@@ -1,3 +1,19 @@
+import type { LocalWorkOrderCreation } from './types';
+
+export const workOrderCreationStatusKey: Record<
+  LocalWorkOrderCreation['status'],
+  string
+> = {
+  DRAFT: 'offline_draft_saved',
+  QUEUED: 'offline_badge_pending',
+  SENDING: 'offline_syncing',
+  UNKNOWN: 'offline_unknown',
+  APPLIED: 'offline_applied',
+  REJECTED: 'offline_badge_refused',
+  CONFLICT: 'offline_badge_conflict',
+  ABANDONED: 'offline_draft_saved'
+};
+
 // Keep domain errors language-neutral; translate only where they reach the UI.
 const messageKeys: Record<string, string> = {
   STATUS_PREPARATION_REQUIRED: 'offline_status_prepare_again',
@@ -62,6 +78,7 @@ const messageKeys: Record<string, string> = {
   INVALID_TASK: 'offline_invalid_response',
   TASK_IDENTITY: 'offline_invalid_response',
   TARGET_MISMATCH: 'offline_invalid_response',
+  LOCAL_AUTHORIZATION_REQUIRED: 'offline_expired',
   INVALID_RECEIPT: 'offline_invalid_response',
   INVALID_RECEIPTS: 'offline_invalid_response',
   RECEIPTS_LIMIT: 'offline_invalid_response',
@@ -96,6 +113,8 @@ const messageKeys: Record<string, string> = {
   INVALID_PREDECESSOR: 'offline_resume_after_conflict',
   PREDECESSOR_FAILED: 'offline_resume_after_conflict',
   INVALID_VALUE: 'offline_action_failed',
+  REQUIRED_WORK_ORDER_FIELDS: 'required_field',
+  WORK_ORDER_CREATION_REFUSED: 'offline_rejected',
   LABOR_VERSION_REQUIRED: 'labor_changed_review',
   LABOR_VERSION_CONFLICT: 'labor_changed_review',
   LABOR_TARGET_CHANGED: 'labor_changed_review',

@@ -22,7 +22,8 @@ type CompanySettingsContext = {
   getUserNameById: (id: number) => string | null;
   getWOFieldsAndShapes: (
     defaultFields: Array<IField>,
-    defaultShape: { [key: string]: any }
+    defaultShape: { [key: string]: any },
+    includeRequiredLocation?: boolean
   ) => [Array<IField>, { [key: string]: any }];
   getRequestFieldsAndShapes: () => [Array<IField>, { [key: string]: any }];
   getFormattedCurrency: (amount: number | string) => string;
@@ -124,9 +125,21 @@ export const CompanySettingsProvider: FC<{ children: ReactNode }> = (props) => {
   };
   const getWOFieldsAndShapes = (
     defaultFields: Array<IField>,
-    defaultShape
+    defaultShape,
+    includeRequiredLocation = false
   ): [Array<IField>, { [key: string]: any }] => {
-    let fields = [...getFilteredFields(defaultFields)];
+    const visibleFields = getFilteredFields(defaultFields);
+    // The offline creation endpoint requires the company’s mandatory location,
+    // even when the user normally hides locations in their interface.
+    const showRequiredLocation = includeRequiredLocation &&
+      workOrderConfiguration.workOrderFieldConfigurations.some(
+        ({ fieldName, fieldType }) => fieldName === 'location' && fieldType === 'REQUIRED'
+      );
+    const fields = showRequiredLocation
+      ? defaultFields.filter(
+          (field) => field.name === 'location' || visibleFields.includes(field)
+        )
+      : [...visibleFields];
     let shape = { ...defaultShape };
     const fieldsToConfigure = [
       'asset',

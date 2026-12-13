@@ -247,4 +247,6 @@
              relativeToChangelogFile="true"/>
     <include file="changelog/2026_11_03_00000000001_mobile_offline_time.xml"
              relativeToChangelogFile="true"/>
+    <include file="changelog/2026_12_10_00000000001_mobile_offline_work_order_creation.xml"
+             relativeToChangelogFile="true"/>
 </databaseChangeLog>

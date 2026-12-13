@@ -1,13 +1,15 @@
 import {
   assertSnapshot,
   OfflineEligibility,
+  WorkOrderCreationOptions,
   OfflineError,
   OfflineSnapshot,
   OfflineTask,
   OFFLINE_LIMITS,
   OperationReceipt,
   OperationRequest,
-  utf8ByteLength
+  utf8ByteLength,
+  validClosureRequirements
 } from './types';
 import type { DownloadDescriptor, LocalFile } from './types';
 import * as FileSystem from 'expo-file-system';
@@ -164,6 +166,22 @@ export class OfflineApi {
     return result;
   }
 
+  async workOrderCreationOptions(): Promise<WorkOrderCreationOptions> {
+    const options = await this.request<WorkOrderCreationOptions>(
+      '/mobile-offline/work-order-options',
+      'GET'
+    );
+    if (
+      !Array.isArray(options?.assets) ||
+      !Array.isArray(options?.locations) ||
+      !Array.isArray(options?.customFields) ||
+      (options.observedAt != null && !Number.isFinite(Date.parse(options.observedAt))) ||
+      (options.closure != null && !validClosureRequirements(options.closure))
+    )
+      throw new OfflineApiError(0, 'INVALID_RESPONSE');
+    return options;
+  }
+
   async prepare(workOrderId: number): Promise<OfflineSnapshot> {
     const snapshot = await this.request<OfflineSnapshot>(
       `/mobile-offline/preparations/${workOrderId}`,
@@ -172,6 +190,20 @@ export class OfflineApi {
     );
     assertSnapshot(snapshot);
     if (snapshot.workOrder.id !== workOrderId)
+      throw new OfflineError('TARGET_MISMATCH');
+    return snapshot;
+  }
+
+  async createdWorkOrder(
+    operationId: string,
+    workOrderId?: number
+  ): Promise<OfflineSnapshot> {
+    const snapshot = await this.request<OfflineSnapshot>(
+      `/mobile-offline/work-order-creations/${encodeURIComponent(operationId)}`,
+      'GET'
+    );
+    assertSnapshot(snapshot);
+    if (workOrderId != null && snapshot.workOrder.id !== workOrderId)
       throw new OfflineError('TARGET_MISMATCH');
     return snapshot;
   }

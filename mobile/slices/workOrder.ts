@@ -278,6 +278,19 @@ function partitionPreparedList(workOrders: WorkOrder[]) {
   };
 }
 
+export async function searchWorkOrdersPage(
+  criteria: SearchCriteria,
+  generation = sessionGeneration()
+) {
+  assertSessionGeneration(generation);
+  const workOrders = await api.post<Page<WorkOrder>>(
+    `${basePath}/search`,
+    criteria
+  );
+  assertSessionGeneration(generation);
+  return partitionPrepared(workOrders);
+}
+
 export const getWorkOrders =
   (criteria: SearchCriteria): AppThunk =>
   async (dispatch) => {
@@ -285,12 +298,9 @@ export const getWorkOrders =
     assertSessionGeneration(generation);
     try {
       dispatch(slice.actions.setLoadingGet({ loading: true }));
-      const workOrders = await api.post<Page<WorkOrder>>(
-        `${basePath}/search`,
-        criteria
-      );
+      const page = await searchWorkOrdersPage(criteria, generation);
       assertSessionGeneration(generation);
-      dispatch(slice.actions.getWorkOrders(partitionPrepared(workOrders)));
+      dispatch(slice.actions.getWorkOrders(page));
     } finally {
       if (generation === sessionGeneration() && !sessionChangeInProgress())
         dispatch(slice.actions.setLoadingGet({ loading: false }));
@@ -304,12 +314,9 @@ export const getMoreWorkOrders =
     criteria = { ...criteria, pageNum };
     try {
       dispatch(slice.actions.setLoadingGet({ loading: true }));
-      const workOrders = await api.post<Page<WorkOrder>>(
-        `${basePath}/search`,
-        criteria
-      );
+      const page = await searchWorkOrdersPage(criteria, generation);
       assertSessionGeneration(generation);
-      dispatch(slice.actions.getMoreWorkOrders(partitionPrepared(workOrders)));
+      dispatch(slice.actions.getMoreWorkOrders(page));
     } finally {
       if (generation === sessionGeneration() && !sessionChangeInProgress())
         dispatch(slice.actions.setLoadingGet({ loading: false }));

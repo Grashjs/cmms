@@ -69,6 +69,11 @@ class MobileOfflineReceiptPostgresTest {
                      new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
             liquibase.update("");
         }
+        try (var connection = datasource.getConnection();
+             var liquibase = new Liquibase("db/changelog/2026_12_10_00000000001_mobile_offline_work_order_creation.xml",
+                     new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+            liquibase.update("");
+        }
     }
 
     @BeforeEach void setup() {
@@ -86,17 +91,29 @@ class MobileOfflineReceiptPostgresTest {
         jdbc.update("insert into labor(id,duration,status,started_at) values (100,1800,0,'2026-11-01 08:00:00+00')");
     }
 
+    @Test void creationReceiptBindsTheGeneratedTargetInTheSameTransaction() {
+        UUID id = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> {
+            assertTrue(repository.reserveOperation(52, 34, id, null, "creation", Instant.now()));
+            assertNull(repository.receipt(52, 34, id).orElseThrow().workOrderId());
+            repository.finishWorkOrderCreation(52, 34, id, 10, "{\"status\":\"APPLIED\"}");
+        });
+        assertEquals(10L, repository.receipt(52, 34, id).orElseThrow().workOrderId());
+        assertFalse(repository.reserveOperation(52, 34, id, null, "creation", Instant.now()));
+        assertTrue(repository.receipt(52, 35, id).isEmpty());
+    }
+
     @Test void responseLostThenNewConnectionAndReplayDoNotApplyAgain() {
         UUID id = UUID.randomUUID();
         transaction.executeWithoutResult(status -> {
-            assertTrue(repository.reserveOperation(52, 34, id, 10, "hash", Instant.now()));
+            assertTrue(repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now()));
             jdbc.update("update task set value='B',version=version+1 where id=7");
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\"}");
         }); // Committed; pretend the HTTP response was lost.
         var reopened = new MobileOfflineRepository(new JdbcTemplate(new DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
         assertTrue(reopened.receipt(52, 34, id).isPresent());
-        transaction.executeWithoutResult(status -> assertFalse(repository.reserveOperation(52, 34, id, 10, "hash", Instant.now())));
+        transaction.executeWithoutResult(status -> assertFalse(repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now())));
         assertEquals(1L, jdbc.queryForObject("select version from task where id=7", Long.class));
         assertTrue(reopened.receipt(53, 34, id).isEmpty()); assertTrue(reopened.receipt(52, 35, id).isEmpty());
     }
@@ -104,7 +121,7 @@ class MobileOfflineReceiptPostgresTest {
     @Test void mutationAndReceiptRollbackTogether() {
         UUID id = UUID.randomUUID();
         assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
-            repository.reserveOperation(52, 34, id, 10, "hash", Instant.now());
+            repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now());
             jdbc.update("update task set value='B',version=version+1 where id=7");
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\"}");
             throw new IllegalStateException("crash before commit");
@@ -112,7 +129,7 @@ class MobileOfflineReceiptPostgresTest {
         assertTrue(repository.receipt(52, 34, id).isEmpty());
         assertEquals("A", jdbc.queryForObject("select value from task where id=7", String.class));
         transaction.executeWithoutResult(status -> {
-            assertTrue(repository.reserveOperation(52, 34, id, 10, "hash", Instant.now()));
+            assertTrue(repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now()));
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\"}");
         });
     }
@@ -152,7 +169,7 @@ class MobileOfflineReceiptPostgresTest {
     @Test void commentAndReceiptCommitTogetherAndLostResponseNeverCreatesADuplicate() {
         UUID id = UUID.randomUUID();
         assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
-            repository.reserveOperation(52, 34, id, 10, "hash", Instant.now());
+            repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now());
             jdbc.update("insert into comment(id,company_id,user_id,content,source_operation_id) values (1,52,34,'field comment',?)", id);
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\",\"commentId\":1}");
             throw new IllegalStateException("rollback before receipt commit");
@@ -160,14 +177,14 @@ class MobileOfflineReceiptPostgresTest {
         assertEquals(0L, jdbc.queryForObject("select count(*) from comment", Long.class));
         assertTrue(repository.receipt(52, 34, id).isEmpty());
         transaction.executeWithoutResult(status -> {
-            assertTrue(repository.reserveOperation(52, 34, id, 10, "hash", Instant.now()));
+            assertTrue(repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now()));
             jdbc.update("insert into comment(id,company_id,user_id,content,source_operation_id) values (1,52,34,'field comment',?)", id);
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\",\"commentId\":1}");
         });
         var reopened = new MobileOfflineRepository(new JdbcTemplate(new DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
         assertTrue(reopened.receipt(52, 34, id).isPresent());
-        transaction.executeWithoutResult(status -> assertFalse(reopened.reserveOperation(52, 34, id, 10, "hash", Instant.now())));
+        transaction.executeWithoutResult(status -> assertFalse(reopened.reserveOperation(52, 34, id, 10L, "hash", Instant.now())));
         assertEquals(1L, jdbc.queryForObject("select count(*) from comment", Long.class));
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
                 jdbc.update("insert into comment(id,company_id,user_id,content,source_operation_id) values (2,52,34,'duplicate',?)", id));
@@ -183,7 +200,7 @@ class MobileOfflineReceiptPostgresTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<Boolean> first = pool.submit(() -> transaction.execute(status -> {
-                boolean reserved = repository.reserveOperation(52, 34, id, 10, "hash", Instant.now());
+                boolean reserved = repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now());
                 firstReserved.countDown();
                 try { assertTrue(releaseFirst.await(10, TimeUnit.SECONDS)); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
@@ -193,7 +210,7 @@ class MobileOfflineReceiptPostgresTest {
             }));
             assertTrue(firstReserved.await(10, TimeUnit.SECONDS));
             Future<Boolean> second = pool.submit(() -> transaction.execute(status ->
-                    repository.reserveOperation(52, 34, id, 10, "hash", Instant.now())));
+                    repository.reserveOperation(52, 34, id, 10L, "hash", Instant.now())));
             // No receipt is visible while a request can still commit: absence is not proof of non-application.
             assertTrue(repository.receipt(52, 34, id).isEmpty());
             assertThrows(TimeoutException.class, () -> second.get(100, TimeUnit.MILLISECONDS));
@@ -207,7 +224,7 @@ class MobileOfflineReceiptPostgresTest {
     @Test void transferFileAndReceiptCommitOrRollbackTogether() {
         UUID id = UUID.randomUUID();
         assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
-            assertTrue(repository.reserveOperation(52, 34, id, 10, "binary-hash", Instant.now()));
+            assertTrue(repository.reserveOperation(52, 34, id, 10L, "binary-hash", Instant.now()));
             jdbc.update("insert into file_transfer_fixture(id,path) values (123,'company/owner/uuid/sha256')");
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\",\"fileId\":123}");
             throw new IllegalStateException("SQL commit failed after object upload");
@@ -215,11 +232,11 @@ class MobileOfflineReceiptPostgresTest {
         assertTrue(repository.receipt(52, 34, id).isEmpty());
         assertEquals(0L, jdbc.queryForObject("select count(*) from file_transfer_fixture", Long.class));
         transaction.executeWithoutResult(status -> {
-            assertTrue(repository.reserveOperation(52, 34, id, 10, "binary-hash", Instant.now()));
+            assertTrue(repository.reserveOperation(52, 34, id, 10L, "binary-hash", Instant.now()));
             jdbc.update("insert into file_transfer_fixture(id,path) values (123,'company/owner/uuid/sha256')");
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\",\"fileId\":123}");
         });
-        transaction.executeWithoutResult(status -> assertFalse(repository.reserveOperation(52, 34, id, 10, "binary-hash", Instant.now())));
+        transaction.executeWithoutResult(status -> assertFalse(repository.reserveOperation(52, 34, id, 10L, "binary-hash", Instant.now())));
         assertEquals(1L, jdbc.queryForObject("select count(*) from file_transfer_fixture", Long.class));
         assertTrue(repository.receipt(52, 34, id).orElseThrow().resultJson().contains("123"));
     }
@@ -289,8 +306,8 @@ class MobileOfflineReceiptPostgresTest {
     }
 
     private void applyClosedTime(UUID start, UUID stop) {
-        assertTrue(repository.reserveOperation(52, 34, start, 10, "immutable-start", Instant.now()));
-        assertTrue(repository.reserveOperation(52, 34, stop, 10, "immutable-stop", Instant.now()));
+        assertTrue(repository.reserveOperation(52, 34, start, 10L, "immutable-start", Instant.now()));
+        assertTrue(repository.reserveOperation(52, 34, stop, 10L, "immutable-stop", Instant.now()));
         jdbc.queryForObject("select duration from labor where id=100 for update", Long.class);
         jdbc.update("update labor set duration=duration+1800,version=version+1 where id=100");
         repository.finishOperation(52, 34, start, "{\"status\":\"APPLIED\",\"code\":\"TIMER_START_FINALIZED\"}");
@@ -310,8 +327,8 @@ class MobileOfflineReceiptPostgresTest {
         var reopened = new MobileOfflineRepository(new JdbcTemplate(new DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
         transaction.executeWithoutResult(status -> {
-            assertFalse(reopened.reserveOperation(52, 34, start, 10, "immutable-start", Instant.now()));
-            assertFalse(reopened.reserveOperation(52, 34, stop, 10, "immutable-stop", Instant.now()));
+            assertFalse(reopened.reserveOperation(52, 34, start, 10L, "immutable-start", Instant.now()));
+            assertFalse(reopened.reserveOperation(52, 34, stop, 10L, "immutable-stop", Instant.now()));
         });
         assertEquals(3600L, jdbc.queryForObject("select duration from labor where id=100", Long.class));
         assertEquals(0, jdbc.queryForObject("select status from labor where id=100", Integer.class));
@@ -332,7 +349,7 @@ class MobileOfflineReceiptPostgresTest {
             }));
             assertTrue(reserved.await(10, TimeUnit.SECONDS));
             Future<Boolean> delayedStart = pool.submit(() -> transaction.execute(status -> {
-                boolean first = repository.reserveOperation(52, 34, start, 10, "immutable-start", Instant.now());
+                boolean first = repository.reserveOperation(52, 34, start, 10L, "immutable-start", Instant.now());
                 if (first) jdbc.update("update labor set status=1 where id=100");
                 return first;
             }));
@@ -348,7 +365,7 @@ class MobileOfflineReceiptPostgresTest {
         long before = jdbc.queryForObject("select timer_status_revision from work_order where id=10", Long.class);
         java.util.concurrent.atomic.AtomicInteger effects = new java.util.concurrent.atomic.AtomicInteger();
         Runnable mutation = () -> {
-            if (!repository.reserveOperation(52, 34, id, 10, "status-hash", Instant.now())) return;
+            if (!repository.reserveOperation(52, 34, id, 10L, "status-hash", Instant.now())) return;
             jdbc.update("update work_order set timer_status_revision=timer_status_revision+1 where id=10");
             repository.finishOperation(52, 34, id, "{\"status\":\"APPLIED\",\"code\":\"STATUS_CHANGED\"}");
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(

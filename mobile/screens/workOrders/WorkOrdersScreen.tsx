@@ -1,62 +1,44 @@
 import {
-  Alert,
-  Image,
+  Keyboard,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableHighlight,
   TouchableOpacity,
   View
 } from 'react-native';
 import { useDispatch, useSelector } from '../../store';
 import * as React from 'react';
-import { Fragment, useContext, useEffect, useRef, useState } from 'react';
-import { CompanySettingsContext } from '../../contexts/CompanySettingsContext';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import useAuth from '../../hooks/useAuth';
 import { PermissionEntity } from '../../models/role';
 import { getMoreWorkOrders, getWorkOrders } from '../../slices/workOrder';
 import { FilterField, SearchCriteria } from '../../models/page';
-import {
-  Card,
-  IconButton,
-  Searchbar,
-  Text,
-  useTheme,
-  Avatar,
-  TouchableRipple,
-  Button,
-  Checkbox
-} from 'react-native-paper';
+import { IconButton, Searchbar, Text, Button } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import WorkOrder from '../../models/workOrder';
-import {
-  getPriorityColor,
-  getStatusColor,
-  isCloseToBottom,
-  onSearchQueryChange
-} from '../../utils/overall';
+import { isCloseToBottom, onSearchQueryChange } from '../../utils/overall';
 import { RootTabScreenProps } from '../../types';
-import Tag from '../../components/Tag';
 import { useDebouncedEffect } from '../../hooks/useDebouncedEffect';
 import _ from 'lodash';
 import EnumFilter from './components/EnumFilter';
-import OfflinePreparationFilters, {
-  type PreparationCopyFilter,
-  type PreparationStatusFilter
-} from './components/OfflinePreparationFilters';
-import { dayDiff } from '../../utils/dates';
-import { IconWithLabel } from '../../components/IconWithLabel';
+import OfflinePreparationSheet from './components/OfflinePreparationSheet';
+import WorkOrderCard from './components/WorkOrderCard';
 import QuickFilter from './components/QuickFilter';
 import { useAppTheme } from '../../custom-theme';
-import { getUserInitials } from '../../utils/displayers';
-import { UserMiniDTO } from '../../models/user';
 import { useOffline } from '../../offline/OfflineProvider';
 import {
   usePreparationsMissingFiles,
-  useWorkOrderActivity
+  useWorkOrderActivity,
+  useWorkOrderCreations,
+  useWorkOrderCreationOptions
 } from '../../offline/hooks';
+import type { LocalWorkOrderCreation } from '../../offline/types';
 import { OFFLINE_LIMITS } from '../../offline/types';
-import { sessionGeneration } from '../../offline/sessionBridge';
+import {
+  sessionChangeInProgress,
+  sessionGeneration
+} from '../../offline/sessionBridge';
+import { workOrderCreationStatusKey } from '../../offline/errors';
 
 export default function WorkOrdersScreen({
   navigation,
@@ -67,21 +49,22 @@ export default function WorkOrdersScreen({
   const activity = useWorkOrderActivity();
   const missingFiles = usePreparationsMissingFiles();
   const generation = sessionGeneration();
-  const [manage, setManage] = useState(false);
-  const [copyFilter, setCopyFilter] = useState<PreparationCopyFilter>('all');
-  const [statusFilter, setStatusFilter] =
-    useState<PreparationStatusFilter>('all');
-  const [selected, setSelected] = useState<number[]>([]);
-  const [adding, setAdding] = useState(false);
-  const managing = offline.enabled && manage;
+  const [management, setManagement] = useState<{ generation: number }>(null);
+  const canManage =
+    offline.enabled &&
+    !offline.lockVisible &&
+    !offline.preferenceChanging &&
+    !sessionChangeInProgress();
   const [offlineFilter, setOfflineFilter] = useState(false);
   const disconnected = offline.enabled && !offline.networkAvailable;
-  const visibleCopyFilter =
-    disconnected && copyFilter === 'missing' ? 'prepared' : copyFilter;
-  const onlyOffline =
-    offline.enabled &&
-    (disconnected ||
-      (managing ? visibleCopyFilter === 'prepared' : offlineFilter));
+  const onlyOffline = offline.enabled && (disconnected || offlineFilter);
+  const creations = useWorkOrderCreations(offline.enabled);
+  const creationOptions = useWorkOrderCreationOptions(
+    onlyOffline && creations.length > 0
+  );
+  const hasPendingCreations = creations.some(
+    ({ status, localId }) => status !== 'APPLIED' || localId < 0
+  );
   const preparedIdsInPage = useSelector(
     (state) => state.workOrders.preparedIdsInPage ?? []
   );
@@ -114,50 +97,62 @@ export default function WorkOrdersScreen({
   const connectedById = new Map(
     connectedWorkOrders.map((item) => [item.id, item])
   );
-  const copyIds = new Set(offline.prepared.map((item) => item.id));
   const requests = new Map(
     offline.preparations.map((request) => [request.workOrderId, request])
   );
-  const atLimit = offline.preparations.some(
-    (request) => request.state === 'FULL'
-  );
-  const listedWorkOrders = (
-    onlyOffline
-      ? localMatches.map((item) => item.workOrder)
-      : orderedIdsInPage.length
-      ? orderedIdsInPage.map((id) => connectedById.get(id)).filter(Boolean)
-      : connectedWorkOrders
-  ).filter(
-    (item) =>
-      !managing ||
-      ((visibleCopyFilter !== 'missing' || !copyIds.has(item.id)) &&
-        (statusFilter === 'all' ||
-          (item.status === 'COMPLETE') === (statusFilter === 'complete')))
-  );
+  const preparationUsage = t('offline_preparation_usage', {
+    used: offline.prepared.filter(({ id }) => id > 0).length,
+    limit: OFFLINE_LIMITS.preparedWorkOrders
+  });
+  const atLimit = offline.preparations.some(({ state }) => state === 'FULL');
+  const listedWorkOrders = onlyOffline
+    ? localMatches.map((item) => item.workOrder)
+    : orderedIdsInPage.length
+    ? orderedIdsInPage.map((id) => connectedById.get(id)).filter(Boolean)
+    : connectedWorkOrders;
   if (disconnected) listedWorkOrders.sort((a, b) => b.id - a.id);
-  const selectableIds = new Set(
-    managing
-      ? listedWorkOrders
-          .filter(({ id }) => {
-            const request = requests.get(id);
-            return !copyIds.has(id) && (!request || request.state === 'FAILED');
-          })
-          .map(({ id }) => id)
-      : []
-  );
-  const visibleSelection = selected.filter((id) => selectableIds.has(id));
-  const allVisibleSelected = visibleSelection.length === selectableIds.size;
-  useEffect(() => {
-    if (visibleSelection.length !== selected.length)
-      setSelected((ids) => ids.filter((id) => selectableIds.has(id)));
-  }, [selectableIds, selected.length, visibleSelection.length]);
+  const displayed: {
+    workOrder?: WorkOrder;
+    creation?: LocalWorkOrderCreation;
+  }[] = listedWorkOrders.map((workOrder) => ({
+    workOrder,
+    creation:
+      workOrder.id < 0
+        ? creations.find((item) => item.localId === workOrder.id)
+        : undefined
+  }));
+  if (onlyOffline) {
+    const canonical = new Set(listedWorkOrders.map((item) => item.id));
+    displayed.unshift(
+      ...creations
+        .filter(({ input, localId, receipt, status }) => {
+          const id = localId ?? receipt?.createdWorkOrder?.id;
+          return (
+            status !== 'DRAFT' &&
+            (status !== 'APPLIED' || localId != null) &&
+            (!id || !canonical.has(id)) &&
+            !offline.prepared.some(
+              (copy) => copy.id === localId && !copy.available
+            ) &&
+            (!searchQuery ||
+              [
+                input.title,
+                input.description,
+                receipt?.createdWorkOrder?.customId
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase()
+                .includes(searchQuery.toLowerCase()))
+          );
+        })
+        .map((creation) => ({ creation }))
+    );
+  }
   const theme = useAppTheme();
   const dispatch = useDispatch();
   const fromHomeInit = useRef<boolean>(false);
-  const { getFormattedDate, getUserNameById } = useContext(
-    CompanySettingsContext
-  );
-  const { hasViewPermission, user, hasViewOtherPermission } = useAuth();
+  const { user, hasViewOtherPermission } = useAuth();
   const defaultFilterFields: FilterField[] = [
     {
       field: 'priority',
@@ -201,30 +196,38 @@ export default function WorkOrdersScreen({
   const [criteria, setCriteria] = useState<SearchCriteria>(
     getCriteriaFromFilterFields([])
   );
-  const listCriteria = React.useMemo(() => {
-    if (!managing) return criteria;
-    const filterFields = criteria.filterFields.filter(
-      (filter) => filter.field !== 'status' && filter.field !== 'archived'
-    );
-    if (statusFilter !== 'all')
-      filterFields.push({
-        field: 'status',
-        operation: 'in',
-        enumName: 'STATUS',
-        value: '',
-        values:
-          statusFilter === 'complete'
-            ? ['COMPLETE']
-            : ['OPEN', 'IN_PROGRESS', 'ON_HOLD']
-      });
-    return { ...criteria, filterFields };
-  }, [criteria, managing, statusFilter]);
+  const previousPreparations = useRef<{ generation: number; ids: Set<number> }>(null);
   useEffect(() => {
-    setManage(false);
-    setSelected([]);
-    setCopyFilter('all');
-    setStatusFilter('all');
-  }, [offline.enabled, generation]);
+    if (!offline.initialized || !canManage) return;
+    const ids = new Set(offline.prepared.map(({ id }) => id));
+    const previous = previousPreparations.current;
+    previousPreparations.current = { generation, ids };
+    if (
+      !onlyOffline &&
+      !offline.eligibilityDenied &&
+      previous?.generation === generation &&
+      preparedIdsInPage.some((id) => previous.ids.has(id) && !ids.has(id))
+    ) {
+      // The connected page omitted these rows while SQLite supplied their copies.
+      setCriteria((current) => ({ ...current }));
+    }
+  }, [
+    canManage,
+    generation,
+    offline.eligibilityDenied,
+    offline.initialized,
+    offline.prepared,
+    onlyOffline,
+    preparedIdsInPage
+  ]);
+  useEffect(() => {
+    if (management && (!canManage || management.generation !== generation))
+      setManagement(null);
+  }, [canManage, generation, management]);
+  useEffect(
+    () => navigation.addListener('blur', () => setManagement(null)),
+    [navigation]
+  );
   useEffect(() => {
     if (!offline.initialized || onlyOffline) return;
     if (route.params?.fromHome && !fromHomeInit.current) {
@@ -233,60 +236,27 @@ export default function WorkOrdersScreen({
     }
     dispatch(
       getWorkOrders({
-        ...listCriteria,
+        ...criteria,
         pageSize: 10,
         pageNum: 0,
         direction: 'DESC'
       })
     ).catch(offline.reportError);
     fromHomeInit.current = true;
-  }, [listCriteria, onlyOffline, offline.initialized, offline.enabled]);
+  }, [
+    criteria,
+    onlyOffline,
+    offline.initialized,
+    offline.enabled,
+    offline.syncSuccessSequence
+  ]);
 
   const fetchMore = () => {
     if (!onlyOffline && !loadingGet && !lastPage)
-      void dispatch(getMoreWorkOrders(listCriteria, currentPageNum + 1)).catch(
+      void dispatch(getMoreWorkOrders(criteria, currentPageNum + 1)).catch(
         offline.reportError
       );
   };
-  const enqueueSelection = async () => {
-    if (adding || !visibleSelection.length) return;
-    setAdding(true);
-    try {
-      await offline.prepareMany(visibleSelection);
-      if (generation === sessionGeneration()) setSelected([]);
-    } catch (error) {
-      if (generation === sessionGeneration()) offline.reportError(error);
-    } finally {
-      setAdding(false);
-    }
-  };
-  const removeCopy = (id: number) => {
-    Alert.alert(t('offline_remove'), t('offline_remove_clean_confirm'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('offline_remove'),
-        style: 'destructive',
-        onPress: () => {
-          if (generation !== sessionGeneration()) return;
-          void offline
-            .removeCleanPreparation(id)
-            .then(() => {
-              if (
-                generation === sessionGeneration() &&
-                !onlyOffline &&
-                offline.networkAvailable
-              )
-                return dispatch(getWorkOrders(listCriteria));
-            })
-            .catch((error) => {
-              if (generation === sessionGeneration())
-                offline.reportError(error);
-            });
-        }
-      }
-    ]);
-  };
-
   useEffect(() => {
     const filterFields = route.params?.filterFields ?? [];
     if (filterFields.length)
@@ -348,82 +318,45 @@ export default function WorkOrdersScreen({
           <View style={styles.managePanel}>
             <View style={[styles.manageInset, styles.manageActions]}>
               <Button
-                mode={managing ? 'outlined' : 'text'}
+                mode="text"
                 icon="download-outline"
+                disabled={!canManage}
                 onPress={() => {
-                  if (managing) setSelected([]);
-                  setManage(!managing);
+                  if (
+                    !sessionChangeInProgress() &&
+                    generation === sessionGeneration()
+                  ) {
+                    Keyboard.dismiss();
+                    setManagement({ generation });
+                  }
                 }}
               >
-                {t(managing ? 'close' : 'offline_manage_preparations')}
+                {t('offline_manage_preparations')}
               </Button>
               <Text variant="labelMedium">
-                {t('offline_preparation_usage', {
-                  used: offline.prepared.length,
-                  limit: OFFLINE_LIMITS.preparedWorkOrders
-                })}
+                {t('offline_filter_prepared')} ({visiblePrepared.length})
               </Text>
             </View>
+            {offline.networkAvailable && hasPendingCreations && (
+              <Button
+                compact
+                icon="sync"
+                style={styles.manageInset}
+                onPress={() => navigation.navigate('OfflineWork')}
+              >
+                {t('offline_work_to_sync')}
+              </Button>
+            )}
             {atLimit && (
               <Text variant="bodySmall" style={styles.manageInset}>
                 {t('offline_preparation_capacity')}
               </Text>
             )}
-            {managing && (
-              <>
-                <OfflinePreparationFilters
-                  status={statusFilter}
-                  copy={visibleCopyFilter}
-                  networkAvailable={offline.networkAvailable}
-                  onStatusChange={setStatusFilter}
-                  onCopyChange={setCopyFilter}
-                />
-                {selectableIds.size > 0 && (
-                  <Button
-                    compact
-                    style={styles.manageInset}
-                    disabled={adding}
-                    onPress={() =>
-                      setSelected(allVisibleSelected ? [] : [...selectableIds])
-                    }
-                  >
-                    {t(
-                      allVisibleSelected
-                        ? 'offline_deselect_all'
-                        : 'offline_select_all'
-                    )}
-                  </Button>
-                )}
-                {!!visibleSelection.length && (
-                  <Button
-                    mode="contained"
-                    style={styles.manageInset}
-                    loading={adding}
-                    disabled={adding}
-                    onPress={() => void enqueueSelection()}
-                  >
-                    {t('offline_prepare')} ({visibleSelection.length})
-                  </Button>
-                )}
-                {offline.preparations.some(
-                  (request) => request.state !== 'FAILED'
-                ) && (
-                  <Button
-                    compact
-                    style={styles.manageInset}
-                    disabled={!offline.networkAvailable || offline.syncing}
-                    onPress={() => void offline.sync()}
-                  >
-                    {t('offline_sync')}
-                  </Button>
-                )}
-              </>
-            )}
           </View>
         )}
         <ScrollView
           contentContainerStyle={{ paddingBottom: 100 }}
-          style={[styles.scrollView, managing && styles.managedList]}
+          style={styles.scrollView}
           onScroll={({ nativeEvent }) => {
             if (isCloseToBottom(nativeEvent)) fetchMore();
           }}
@@ -436,7 +369,7 @@ export default function WorkOrdersScreen({
           }
           scrollEventThrottle={400}
         >
-          {!managing && (!onlyOffline || offline.networkAvailable) && (
+          {(!onlyOffline || offline.networkAvailable) && (
             <ScrollView
               horizontal
               style={{
@@ -466,9 +399,13 @@ export default function WorkOrdersScreen({
                       ? theme.colors.background
                       : theme.colors.primary
                   }}
-                  onPress={() => navigation.navigate('WorkOrderFilters', {
-                    filterFields: criteria.filterFields, onFilterChange, onReset: onResetFilters
-                  })}
+                  onPress={() =>
+                    navigation.navigate('WorkOrderFilters', {
+                      filterFields: criteria.filterFields,
+                      onFilterChange,
+                      onReset: onResetFilters
+                    })
+                  }
                 />
               )}
               {offline.enabled && offline.networkAvailable && (
@@ -484,7 +421,12 @@ export default function WorkOrdersScreen({
                     justifyContent: 'center'
                   }}
                 >
-                  <Text style={{ color: offlineFilter ? 'white' : 'black', fontWeight: 'bold' }}>
+                  <Text
+                    style={{
+                      color: offlineFilter ? 'white' : 'black',
+                      fontWeight: 'bold'
+                    }}
+                  >
                     {t('offline_filter_prepared')}
                   </Text>
                 </TouchableOpacity>
@@ -538,7 +480,11 @@ export default function WorkOrdersScreen({
             </ScrollView>
           )}
           {offline.prepared
-            .filter((item) => !item.available || !offline.readable)
+            .filter(
+              (item) =>
+                (onlyOffline || !item.creation) &&
+                (!item.available || !offline.readable)
+            )
             .map((item) => (
               <Button
                 key={`unavailable:${item.id}`}
@@ -546,236 +492,68 @@ export default function WorkOrdersScreen({
                   navigation.navigate('WODetails', { id: item.id })
                 }
               >
-                {t('offline_unavailable')} #{item.id}
+                {t('offline_unavailable')}
+                {item.id > 0 ? ` #${item.id}` : ''}
               </Button>
             ))}
-          {!!listedWorkOrders.length ? (
-            listedWorkOrders.map((workOrder) => {
+          {!!displayed.length ? (
+            displayed.map(({ workOrder: serverWorkOrder, creation }) => {
+              const workOrder = serverWorkOrder ??
+                visiblePrepared.find((item) => item.id === creation?.localId)
+                  ?.workOrder ?? {
+                  ...creation.input,
+                  id: creation.receipt?.createdWorkOrder?.id,
+                  customId: creation.receipt?.createdWorkOrder?.customId,
+                  status: 'OPEN' as const,
+                  asset: creationOptions?.assets.find(
+                    (asset) => asset.id === creation.input.assetId
+                  ),
+                  location: creationOptions?.locations.find(
+                    (location) => location.id === creation.input.locationId
+                  ),
+                  image: null,
+                  primaryUser: null,
+                  assignedTo: []
+                };
               const local = visiblePrepared.some(
                 (item) => item.id === workOrder.id
               );
-              const localActivity = local
-                ? activity?.get(workOrder.id)
-                : undefined;
-              const status = localActivity?.status ?? workOrder.status;
-              const badge = localActivity?.badge ?? 'offline_badge_prepared';
-              const preparation = requests.get(workOrder.id);
-              const selectable = selectableIds.has(workOrder.id);
-              const toggleSelection = () =>
-                setSelected((ids) =>
-                  ids.includes(workOrder.id)
-                    ? ids.filter((id) => id !== workOrder.id)
-                    : [...ids, workOrder.id]
-                );
-              // Combine primaryUser and assignedTo without duplicates
-              const allUsers: UserMiniDTO[] = [];
-              const userIds = new Set();
-
-              if (workOrder.primaryUser) {
-                allUsers.push(workOrder.primaryUser);
-                userIds.add(workOrder.primaryUser.id);
-              }
-
-              if (workOrder.assignedTo?.length) {
-                workOrder.assignedTo.forEach((user) => {
-                  if (!userIds.has(user.id)) {
-                    allUsers.push(user);
-                    userIds.add(user.id);
-                  }
-                });
-              }
-
               return (
-                <TouchableOpacity
-                  accessibilityRole={selectable ? 'checkbox' : undefined}
-                  accessibilityState={
-                    selectable
-                      ? { checked: selected.includes(workOrder.id) }
-                      : undefined
+                <WorkOrderCard
+                  key={creation?.id ?? workOrder.id}
+                  workOrder={workOrder}
+                  local={local}
+                  showImages={!offline.enabled || offline.networkAvailable}
+                  activity={local ? activity?.get(workOrder.id) : undefined}
+                  missingFiles={missingFiles?.has(workOrder.id)}
+                  creationLabel={
+                    creation && workOrderCreationStatusKey[creation.status]
+                  }
+                  preparation={
+                    creation ? undefined : requests.get(workOrder.id)
                   }
                   onPress={() => {
-                    if (managing) {
-                      if (selectable) toggleSelection();
+                    if (creation) {
+                      if (creation.localId != null) {
+                        navigation.push('WODetails', { id: creation.localId });
+                      } else if (
+                        offline.networkAvailable &&
+                        creation.receipt?.createdWorkOrder
+                      )
+                        navigation.push('WODetails', {
+                          id: creation.receipt.createdWorkOrder.id
+                        });
+                      else navigation.navigate('OfflineWork');
                       return;
                     }
                     navigation.push('WODetails', {
                       id: workOrder.id,
-                      ...(offline.enabled &&
-                      visiblePrepared.some((item) => item.id === workOrder.id)
+                      ...(offline.enabled && local
                         ? {}
-                        : { workOrderProp: workOrder })
+                        : { workOrderProp: serverWorkOrder })
                     });
                   }}
-                  key={workOrder.id}
-                >
-                  <View style={styles.card}>
-                    {/* Header: Title, ID, and Status */}
-                    <View
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'row',
-                        gap: 6
-                      }}
-                    >
-                      {workOrder.image &&
-                      (!offline.enabled || offline.networkAvailable) ? (
-                        <Avatar.Image
-                          size={50}
-                          source={{ uri: workOrder.image?.url }}
-                        />
-                      ) : (
-                        <Avatar.Icon
-                          style={{
-                            backgroundColor: theme.colors.background
-                          }}
-                          color={'white'}
-                          icon={'clipboard-text-outline'}
-                          size={50}
-                        />
-                      )}
-                      <View style={{ flex: 1 }}>
-                        <View style={styles.cardHeader}>
-                          {selectable && (
-                            <View
-                              pointerEvents="none"
-                              importantForAccessibility="no-hide-descendants"
-                            >
-                              <Checkbox.Android
-                                status={
-                                  selected.includes(workOrder.id)
-                                    ? 'checked'
-                                    : 'unchecked'
-                                }
-                              />
-                            </View>
-                          )}
-                          <View style={{ flex: 1, marginRight: 8 }}>
-                            <Text
-                              variant="titleMedium"
-                              style={styles.cardTitle}
-                              numberOfLines={2}
-                            >
-                              {workOrder.title}
-                            </Text>
-                            <Text
-                              variant={'bodySmall'}
-                              style={{ color: 'grey' }}
-                            >{`#${workOrder.customId}`}</Text>
-                          </View>
-                          <Tag
-                            text={t(status)}
-                            color="white"
-                            backgroundColor={getStatusColor(status, theme)}
-                          />
-                        </View>
-                        {local &&
-                          (badge !== 'offline_badge_prepared' ||
-                            !missingFiles?.has(workOrder.id)) && (
-                            <Text variant="labelSmall">{t(badge)}</Text>
-                          )}
-                        {local && missingFiles?.has(workOrder.id) && (
-                          <Text variant="labelSmall">
-                            {t('offline_files_not_downloaded')}
-                          </Text>
-                        )}
-                        {!local && preparation && (
-                          <Text variant="labelSmall">
-                            {t(
-                              preparation.state === 'FAILED'
-                                ? 'offline_preparation_failed'
-                                : 'offline_preparation_waiting'
-                            )}
-                          </Text>
-                        )}
-                        {/* Body: Asset and Location */}
-                        <View style={styles.cardBody}>
-                          {workOrder.asset && (
-                            <IconWithLabel
-                              label={workOrder.asset.name}
-                              icon="package-variant-closed"
-                              color={theme.colors.grey}
-                            />
-                          )}
-                          {workOrder.location && (
-                            <IconWithLabel
-                              label={workOrder.location.name}
-                              icon="map-marker-outline"
-                              color={theme.colors.grey}
-                            />
-                          )}
-                          {workOrder.priority &&
-                            workOrder.priority !== 'NONE' && (
-                              <Tag
-                                text={t(workOrder.priority)}
-                                color={getPriorityColor(
-                                  workOrder.priority,
-                                  theme
-                                )}
-                                backgroundColor={'transparent'}
-                              />
-                            )}
-                        </View>
-                        {/* Footer: Due Date and Assignees */}
-                        <View style={styles.cardFooter}>
-                          {workOrder.dueDate && (
-                            <IconWithLabel
-                              color={
-                                (dayDiff(
-                                  new Date(workOrder.dueDate),
-                                  new Date()
-                                ) <= 2 ||
-                                  new Date() > new Date(workOrder.dueDate)) &&
-                                workOrder.status !== 'COMPLETE'
-                                  ? theme.colors.error
-                                  : theme.colors.grey
-                              }
-                              label={getFormattedDate(workOrder.dueDate)}
-                              icon="clock-alert-outline"
-                            />
-                          )}
-                          <View style={{ flex: 1 }} />
-                          {allUsers.length > 0 && (
-                            <View style={styles.assigneeContainer}>
-                              {allUsers.slice(0, 3).map((user, index) => (
-                                <View
-                                  key={user.id}
-                                  style={{ marginLeft: index > 0 ? -8 : 0 }}
-                                >
-                                  {user.image &&
-                                  (!offline.enabled ||
-                                    offline.networkAvailable) ? (
-                                    <Avatar.Image
-                                      source={{ uri: user.image.url }}
-                                      size={24}
-                                    />
-                                  ) : (
-                                    <Avatar.Text
-                                      size={24}
-                                      label={getUserInitials(user)}
-                                    />
-                                  )}
-                                </View>
-                              ))}
-                              {allUsers.length > 3 && (
-                                <Text
-                                  variant="bodySmall"
-                                  style={{ marginLeft: 8 }}
-                                >
-                                  +{allUsers.length - 3}
-                                </Text>
-                              )}
-                            </View>
-                          )}
-                        </View>
-                      </View>
-                    </View>
-                    {managing && local && (
-                      <Button compact onPress={() => removeCopy(workOrder.id)}>
-                        {t('offline_remove')}
-                      </Button>
-                    )}
-                  </View>
-                </TouchableOpacity>
+                />
               );
             })
           ) : loadingGet ? null : (
@@ -795,16 +573,24 @@ export default function WorkOrdersScreen({
               </Text>
             </View>
           )}
-          {managing && !onlyOffline && !lastPage && (
-            <Button
-              loading={loadingGet}
-              disabled={loadingGet}
-              onPress={fetchMore}
-            >
-              {t('more')}
-            </Button>
-          )}
         </ScrollView>
+        {canManage && management?.generation === generation && (
+          <OfflinePreparationSheet
+            key={management.generation}
+            activity={activity}
+            missingFiles={missingFiles}
+            usage={preparationUsage}
+            onClose={() =>
+              setManagement((current) =>
+                current === management ? null : current
+              )
+            }
+            onOpenWorkOrder={(id) => {
+              setManagement(null);
+              navigation.navigate('WODetails', { id });
+            }}
+          />
+        )}
       </Fragment>
     </View>
   );
@@ -821,55 +607,10 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    // alignItems: 'center',
     justifyContent: 'center'
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold'
   },
   scrollView: {
     width: '100%',
     height: '100%'
-  },
-  managedList: { marginTop: 8 },
-  row: {
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'center'
-  },
-  card: {
-    backgroundColor: 'white',
-    marginBottom: 1,
-    padding: 10
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8
-  },
-  cardTitle: {
-    fontWeight: 'bold',
-    marginBottom: 4,
-    flexShrink: 1
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#e0e0e0',
-    marginVertical: 8
-  },
-  cardBody: {
-    gap: 10
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10
-  },
-  assigneeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center'
   }
 });

@@ -17,9 +17,9 @@ import java.util.UUID;
 public class MobileOfflineRepository {
     private final JdbcTemplate jdbc;
 
-    public record Receipt(UUID operationId, long workOrderId, String payloadHash, String resultJson) {}
+    public record Receipt(UUID operationId, Long workOrderId, String payloadHash, String resultJson) {}
 
-    public boolean reserveOperation(long companyId, long userId, UUID id, long workOrderId, String hash, Instant now) {
+    public boolean reserveOperation(long companyId, long userId, UUID id, Long workOrderId, String hash, Instant now) {
         return jdbc.update("""
                 insert into mobile_offline_receipt(company_id, user_id, operation_id, work_order_id, payload_hash, received_at)
                 values (?, ?, ?, ?, ?, ?) on conflict (company_id, user_id, operation_id) do nothing
@@ -30,7 +30,7 @@ public class MobileOfflineRepository {
         return jdbc.query("""
                 select operation_id, work_order_id, payload_hash, result_json from mobile_offline_receipt
                 where company_id = ? and user_id = ? and operation_id = ?
-                """, (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3), rs.getString(4)),
+                """, (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getObject(2, Long.class), rs.getString(3), rs.getString(4)),
                 companyId, userId, id).stream().findFirst();
     }
 
@@ -39,7 +39,7 @@ public class MobileOfflineRepository {
                 select operation_id, work_order_id, payload_hash, result_json from mobile_offline_receipt
                 where company_id = :company and user_id = :user and operation_id in (:ids)
                 """, Map.of("company", companyId, "user", userId, "ids", ids),
-                (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3), rs.getString(4)));
+                (rs, row) -> new Receipt(rs.getObject(1, UUID.class), rs.getObject(2, Long.class), rs.getString(3), rs.getString(4)));
     }
 
     public void finishOperation(long companyId, long userId, UUID id, String resultJson) {
@@ -47,6 +47,13 @@ public class MobileOfflineRepository {
                 update mobile_offline_receipt set result_json = ?
                 where company_id = ? and user_id = ? and operation_id = ?
                 """, resultJson, companyId, userId, id);
+    }
+
+    public void finishWorkOrderCreation(long companyId, long userId, UUID id, long workOrderId, String resultJson) {
+        jdbc.update("""
+                update mobile_offline_receipt set work_order_id = ?, result_json = ?
+                where company_id = ? and user_id = ? and operation_id = ?
+                """, workOrderId, resultJson, companyId, userId, id);
     }
 
     public void lockDevice(long companyId, long userId, UUID deviceId) {

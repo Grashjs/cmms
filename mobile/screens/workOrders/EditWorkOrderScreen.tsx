@@ -10,30 +10,43 @@ import {
   getCustomFieldsRequiredShape,
   getCustomFieldsValues
 } from '../../models/form';
-import { useContext, useRef } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import isEqual from 'lodash/isEqual';
 import { CompanySettingsContext } from '../../contexts/CompanySettingsContext';
-import { getImageAndFiles, handleFileUpload } from '../../utils/overall';
+import { formatWorkOrderCompletion, getImageAndFiles, handleFileUpload } from '../../utils/overall';
 import { useDispatch, useSelector } from '../../store';
 import {
   editWorkOrder,
   workOrderAttachmentChanges
 } from '../../slices/workOrder';
 import { CustomSnackBarContext } from '../../contexts/CustomSnackBarContext';
-import { formatWorkOrderValues, getWorkOrderFields } from '../../utils/fields';
+import {
+  formatLocalWorkOrderValues,
+  formatWorkOrderValues,
+  getLocalWorkOrderForm,
+  getWorkOrderCompletionValues,
+  getWorkOrderFields
+} from '../../utils/fields';
 import { formatCustomFields } from '../../utils/formatters';
 import { getWOBaseValues } from '../../utils/woBase';
 import { patchTasks } from '../../slices/task';
 import { getCustomFields } from '../../slices/customField';
 import { CustomFieldEntityType } from '../../models/customField';
 import { useOffline } from '../../offline/OfflineProvider';
-import { useOfflineWorkOrder } from '../../offline/hooks';
+import {
+  useOfflineWorkOrder,
+  useWorkOrderCreationOptions,
+  useWorkOrderCreations
+} from '../../offline/hooks';
 import { OfflineAttachmentEditor } from '../../offline/components/OfflineAttachmentEditor';
 import { OfflineStatus } from '../../offline/components/OfflineWorkPanel';
 import { Text } from 'react-native-paper';
 import useAuth from '../../hooks/useAuth';
 import { PermissionEntity } from '../../models/role';
 import { PlanFeature } from '../../models/subscriptionPlan';
-import { OfflineError } from '../../offline/types';
+import { canEditWorkOrderCreation, OfflineError } from '../../offline/types';
+import type { WorkOrderCreationInput } from '../../offline/types';
+import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import { assertSessionGeneration, sessionGeneration } from '../../offline/sessionBridge';
 
 export default function EditWorkOrderScreen({
@@ -49,7 +62,12 @@ export default function EditWorkOrderScreen({
     result: Awaited<ReturnType<typeof handleFileUpload>>;
   } | null>(null);
   const offline = useOffline();
+  const isLocal = workOrder.id < 0;
   const prepared = useOfflineWorkOrder(workOrder.id);
+  const localCreation = useWorkOrderCreations(isLocal).find(
+    ({ localId }) => localId === workOrder.id
+  );
+  const options = useWorkOrderCreationOptions(isLocal && !offline.networkAvailable);
   const isPrepared =
     offline.enabled &&
     offline.prepared.some((item) => item.id === workOrder.id);
@@ -65,11 +83,21 @@ export default function EditWorkOrderScreen({
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const dispatch = useDispatch();
   const { customFields } = useSelector((state) => state.customFields);
+  const creationFields = isLocal && !connectedAvailable
+    ? options?.customFields ?? []
+    : customFields;
+  const [dirty, setDirty] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useUnsavedChanges(navigation, dirty && isLocal);
+  useEffect(() => {
+    if (saved && !dirty && generation === sessionGeneration())
+      navigation.goBack();
+  }, [saved, dirty, generation, navigation]);
 
   const defaultShape: { [key: string]: any } = {
     title: Yup.string().required(t('required_wo_title')),
     ...getCustomFieldsRequiredShape(
-      customFields,
+      creationFields,
       CustomFieldEntityType.WORK_ORDER,
       t
     )
@@ -78,12 +106,44 @@ export default function EditWorkOrderScreen({
   const getFieldsAndShapes = (): [Array<IField>, { [key: string]: any }] => {
     const fields = [
       ...getWorkOrderFields(t),
-      ...getCustomFieldsIFields(customFields, CustomFieldEntityType.WORK_ORDER)
+      ...getCustomFieldsIFields(creationFields, CustomFieldEntityType.WORK_ORDER)
     ];
-    return getWOFieldsAndShapes(fields, defaultShape);
+    return getWOFieldsAndShapes(fields, defaultShape, isLocal);
   };
   const [fields, shape] = getFieldsAndShapes();
-  if (isPrepared && (!offline.readable || !prepared?.available))
+  const localForm = isLocal
+    ? getLocalWorkOrderForm(
+        fields.filter(({ name }) => name !== 'tasks'),
+        shape,
+        t('required_field'),
+        connectedAvailable,
+        { assets: options?.assets ?? [], message: t('select_asset_location') }
+      )
+    : undefined;
+  const missingOnlineFields = localForm?.hiddenFields.filter(({ name, required }) => {
+    const value = localCreation?.input.completion?.[name as keyof WorkOrderCreationInput['completion']];
+    return required && (Array.isArray(value) ? !value.length : !value);
+  }) ?? [];
+  const readOnly = isLocal
+    ? !offline.writable ||
+      (!connectedAvailable && !options) ||
+      !canEditWorkOrderCreation(localCreation) ||
+      !!missingOnlineFields.length
+    : !connectedAvailable;
+  const initialValues = {
+    ...workOrder,
+    tasks,
+    ...getWOBaseValues(t, workOrder),
+    ...getCustomFieldsValues(workOrder),
+    ...getWorkOrderCompletionValues(localCreation?.input.completion),
+    ...(localCreation?.input.assetId && !workOrder.asset && {
+      asset: { label: '#' + localCreation.input.assetId, value: localCreation.input.assetId }
+    }),
+    ...(localCreation?.input.locationId && !workOrder.location && {
+      location: { label: '#' + localCreation.input.locationId, value: localCreation.input.locationId }
+    })
+  };
+  if ((isPrepared || isLocal) && (!offline.readable || !prepared?.available))
     return (
       <View>
         <OfflineStatus />
@@ -92,19 +152,27 @@ export default function EditWorkOrderScreen({
     );
   return (
     <View style={styles.container}>
-      {!connectedAvailable && (
+      {!isLocal && !connectedAvailable && (
         <Text>{t('offline_other_fields_read_only')}</Text>
       )}
+      {isLocal && readOnly && (
+        <Text>
+          {t(missingOnlineFields.length ? 'offline_connected_required' : 'offline_work_to_review')}
+          {!!missingOnlineFields.length &&
+            '\n' + missingOnlineFields.map(({ label }) => label).join(', ')}
+        </Text>
+      )}
       <Form
-        fields={fields}
-        validation={Yup.object().shape(shape)}
+        fields={localForm?.fields ?? fields}
+        validation={localForm?.validation ?? Yup.object().shape(shape)}
         navigation={navigation}
         preserveFileIds
-        submitText={t(isPrepared ? 'offline_save_other_changes' : 'save')}
-        readOnly={!connectedAvailable}
-        submitDisabled={!connectedAvailable}
+        offlineWorkOrderCreation={isLocal ? (connectedAvailable ? 'connected' : 'local') : undefined}
+        submitText={isPrepared && !isLocal ? 'offline_save_other_changes' : 'save'}
+        readOnly={readOnly}
+        submitDisabled={readOnly}
         fieldOverrides={
-          isPrepared
+          isPrepared && !isLocal
             ? {
                 image: (
                   <OfflineAttachmentEditor
@@ -149,18 +217,35 @@ export default function EditWorkOrderScreen({
               }
             : undefined
         }
-        values={{
-          ...workOrder,
-          tasks: tasks,
-          ...getWOBaseValues(t, workOrder),
-          ...getCustomFieldsValues(workOrder)
-        }}
+        values={initialValues}
+        onChange={isLocal ? () => setDirty(true) : undefined}
         onSubmit={async (values) => {
           let formattedValues = formatWorkOrderValues(values);
           formattedValues = formatCustomFields(formattedValues);
           let refreshPending = false;
           try {
             assertSessionGeneration(generation);
+            if (isLocal) {
+              if (readOnly) return;
+              if (!connectedAvailable && localForm.hiddenFields.some(
+                ({ name }) => !isEqual(values[name], initialValues[name])
+              )) {
+                showSnackBar(t('offline_connected_required'), 'info');
+                return;
+              }
+              const input = {
+                ...localCreation.input,
+                ...formatLocalWorkOrderValues(formattedValues)
+              };
+              if (connectedAvailable)
+                input.completion = await formatWorkOrderCompletion(values, uploadFiles, generation);
+              await offline.commitWorkOrderCreation(input, localCreation.id);
+              assertSessionGeneration(generation);
+              setDirty(false);
+              showSnackBar(t('offline_queued'), 'success');
+              setSaved(true);
+              return;
+            }
             if (!connectedAvailable)
               throw new OfflineError('NETWORK_UNAVAILABLE');
             const taskBases = formattedValues.tasks.map((task) => ({
@@ -213,6 +298,10 @@ export default function EditWorkOrderScreen({
             navigation.goBack();
           } catch (err) {
             if (generation !== sessionGeneration()) return;
+            if (isLocal) {
+              offline.reportError(err);
+              return;
+            }
             const message = t('wo_update_failure');
             showSnackBar(
               savedTasks.current !== null

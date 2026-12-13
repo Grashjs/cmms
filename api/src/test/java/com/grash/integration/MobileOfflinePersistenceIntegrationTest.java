@@ -1,11 +1,17 @@
 package com.grash.integration;
 
 import com.grash.dto.TaskPatchDTO;
+import com.jayway.jsonpath.JsonPath;
+import com.grash.dto.license.LicenseEntitlement;
 import com.grash.dto.offline.MobileOfflineOperation;
+import com.grash.dto.offline.MobileOfflineResult;
+import com.grash.dto.offline.MobileOfflineStatusChange;
 import com.grash.dto.offline.MobileOfflineTime;
+import com.grash.dto.offline.MobileOfflineWorkOrderCreation;
 import com.grash.dto.LaborPatchDTO;
 import com.grash.dto.WorkOrderChangeStatusDTO;
 import com.grash.exception.CustomException;
+import com.grash.factory.StorageServiceFactory;
 import com.grash.model.*;
 import com.grash.model.enums.*;
 import com.grash.model.enums.workflow.TaskAction;
@@ -20,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
@@ -40,6 +47,11 @@ import java.util.*;
 import static com.grash.dto.offline.MobileOfflineResult.Status.*;
 import static com.grash.utils.Helper.setCurrentUser;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +80,8 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
     @Autowired DataSource dataSource;
     @Autowired SubscriptionPlanService subscriptionPlans;
     @Autowired MockMvc mockMvc;
+    @MockitoSpyBean LicenseService license;
+    @MockitoSpyBean StorageServiceFactory storageServices;
     User user;
     WorkOrder workOrder;
     Task task;
@@ -123,6 +137,53 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         assertTrue(offline.prepare(workOrder.getId(), device, user).assets().isEmpty());
     }
 
+    @Test void offlineCreationUsesAuthorizedMiniReferencesAndPersistsTheNumberOnce() {
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        user.getRole().getViewPermissions().addAll(Set.of(PermissionEntity.ASSETS, PermissionEntity.LOCATIONS));
+        Location location = new Location();
+        location.setCompany(user.getCompany());
+        location.setName("Pump room");
+        location.getWorkers().add(user);
+        em.persist(location);
+        Asset asset = new Asset();
+        asset.setCompany(user.getCompany());
+        asset.setName("Pump");
+        asset.setLocation(location);
+        asset.getAssignedTo().add(user);
+        em.persist(asset);
+        em.flush();
+        long assetId = asset.getId(), locationId = location.getId(), userId = user.getId();
+        em.clear();
+        user = em.find(User.class, userId);
+        setCurrentUser(user);
+        var options = offline.workOrderCreationOptions(user);
+        assertEquals(List.of(locationId), options.locations().stream()
+                .map(MobileOfflineAccessService.CreationLocation::id).toList());
+        assertEquals(List.of(assetId), options.assets().stream()
+                .map(MobileOfflineAccessService.CreationAsset::id).toList());
+        assertEquals(locationId, options.assets().get(0).locationId());
+
+        var request = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), userId,
+                null, null, MobileOfflineOperation.Type.CREATE_WORK_ORDER, null, null, Instant.now(),
+                null, null, null, null, null, null, null, null, null, null,
+                new MobileOfflineWorkOrderCreation("Pump leak", "Seal to inspect", Priority.HIGH,
+                        null, null, 1.0, false, assetId, locationId, List.of()));
+        var accepted = offline.submit(request, user);
+        assertEquals(APPLIED, accepted.status());
+        em.flush();
+        em.clear();
+        user = em.find(User.class, userId);
+        setCurrentUser(user);
+        var created = em.find(WorkOrder.class, accepted.createdWorkOrder().id());
+        assertEquals("Pump leak", created.getTitle());
+        assertEquals(assetId, created.getAsset().getId());
+        assertEquals(locationId, created.getLocation().getId());
+        assertEquals(accepted.createdWorkOrder(), offline.submit(request, user).createdWorkOrder());
+        assertEquals(1L, em.createQuery("select count(w) from WorkOrder w where w.title = 'Pump leak'", Long.class).getSingleResult());
+        user.getRole().getViewPermissions().remove(PermissionEntity.ASSETS);
+        assertTrue(offline.workOrderCreationOptions(user).assets().isEmpty());
+    }
+
     @Test void importLocksOnlyExistingWorkOrdersInTheRequestedCompanyAndInIdOrder() {
         WorkOrder second = new WorkOrder(); second.setCompany(user.getCompany()); second.setTitle("Second order");
         em.persist(second);
@@ -131,6 +192,137 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
                 List.of(second.getId(), Long.MAX_VALUE, workOrder.getId(), second.getId()), user.getCompany().getId());
         assertEquals(List.of(workOrder.getId(), second.getId()), locked.stream().map(WorkOrder::getId).toList());
         assertTrue(workOrderService.findByIdsAndCompanyForUpdate(List.of(second.getId()), Long.MAX_VALUE).isEmpty());
+    }
+
+    @Test void resumedOfflineCreationChecksRequiredReferencesAndReplaysTheSameReceipt() {
+        var storage = mock(StorageService.class);
+        when(storage.generateSignedUrl(anyString(), anyLong())).thenReturn("https://storage.test/file");
+        doReturn(storage).when(storageServices).getStorageService();
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        user.getRole().getViewPermissions().add(PermissionEntity.FILES);
+        user.getRole().getViewOtherPermissions().add(PermissionEntity.FILES);
+        var settings = user.getCompany().getCompanySettings();
+        var required = Set.of("primaryUser", "assignedTo", "team", "category", "images", "files");
+        settings.getWorkOrderConfiguration().getWorkOrderFieldConfigurations().stream()
+                .filter(field -> required.contains(field.getFieldName()))
+                .forEach(field -> field.setFieldType(FieldType.REQUIRED));
+
+        Team team = new Team();
+        team.setCompany(user.getCompany());
+        team.setName("Connected team");
+        var category = new WorkOrderCategory("Connected category", settings);
+        var image = new File("image.jpg", "tests/image.jpg", FileType.IMAGE, null, true);
+        var document = new File("document.pdf", "tests/document.pdf", FileType.OTHER, null, true);
+        image.setCompany(user.getCompany());
+        document.setCompany(user.getCompany());
+        em.persist(team);
+        em.persist(category);
+        em.persist(image);
+        em.persist(document);
+        em.flush();
+
+        var missing = new MobileOfflineWorkOrderCreation("Resumed work order", null, null, null, null,
+                1.0, false, null, null, List.of());
+        assertEquals("REQUIRED_WORK_ORDER_FIELDS", offline.submit(creationOperation(missing), user).code());
+        var worker = new MobileOfflineWorkOrderCreation.Reference(user.getId(), "Phone label");
+        var completion = new MobileOfflineWorkOrderCreation.Completion(worker, List.of(worker),
+                new MobileOfflineWorkOrderCreation.Reference(team.getId(), team.getName()),
+                new MobileOfflineWorkOrderCreation.Reference(category.getId(), category.getName()),
+                new MobileOfflineWorkOrderCreation.Reference(image.getId(), image.getName()),
+                List.of(new MobileOfflineWorkOrderCreation.Reference(document.getId(), document.getName())));
+        var invalid = new MobileOfflineWorkOrderCreation.Completion(
+                new MobileOfflineWorkOrderCreation.Reference(Long.MAX_VALUE, "Unknown worker"),
+                completion.assignedTo(), completion.team(), completion.category(), completion.image(), completion.files());
+        var refused = creationOperation(new MobileOfflineWorkOrderCreation("Resumed work order", null, null,
+                null, null, 1.0, false, null, null, List.of(), null, invalid));
+        assertEquals("TARGET_UNAVAILABLE", offline.submit(refused, user).code());
+        var request = creationOperation(new MobileOfflineWorkOrderCreation("Resumed work order", null, null,
+                null, null, 1.0, false, null, null, List.of(), null, completion));
+        var accepted = offline.submit(request, user);
+        assertEquals(APPLIED, accepted.status());
+        assertEquals(accepted.createdWorkOrder(), offline.submit(request, user).createdWorkOrder());
+        var created = em.find(WorkOrder.class, accepted.createdWorkOrder().id());
+        assertEquals(user.getId(), created.getPrimaryUser().getId());
+        assertEquals(List.of(user.getId()), created.getAssignedTo().stream().map(User::getId).toList());
+        assertEquals(team.getId(), created.getTeam().getId());
+        assertEquals(category.getId(), created.getCategory().getId());
+        assertEquals(image.getId(), created.getImage().getId());
+        assertEquals(List.of(document.getId()), created.getFiles().stream().map(File::getId).toList());
+        assertEquals(1L, em.createQuery("select count(w) from WorkOrder w where w.title = 'Resumed work order'", Long.class)
+                .getSingleResult());
+    }
+
+    private MobileOfflineOperation creationOperation(MobileOfflineWorkOrderCreation input) {
+        return new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                null, null, MobileOfflineOperation.Type.CREATE_WORK_ORDER, null, null, Instant.now(),
+                null, null, null, null, null, null, null, null, null, null, input);
+    }
+
+    @Test void readingACreatedWorkOrderDistinguishesAMissingReceiptFromADeletedTarget() {
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        var request = creationOperation(new MobileOfflineWorkOrderCreation("Created then removed", null, null,
+                null, null, 1.0, false, null, null, List.of()));
+        assertEquals("OPERATION_MISSING", assertThrows(CustomException.class,
+                () -> offline.createdWorkOrder(request.operationId(), user)).getMessage());
+        var accepted = offline.submit(request, user);
+        assertEquals(APPLIED, accepted.status());
+        em.remove(em.find(WorkOrder.class, accepted.createdWorkOrder().id()));
+        em.flush();
+        var receipt = offline.receipts(List.of(request.operationId()), user).results().get(0);
+        assertEquals(APPLIED, receipt.status());
+        assertNull(receipt.createdWorkOrder());
+        assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, receipt.visibility());
+        assertEquals("TARGET_NOT_FOUND", assertThrows(CustomException.class,
+                () -> offline.createdWorkOrder(request.operationId(), user)).getMessage());
+    }
+
+    @Test void oversizedCleanedTitleProducesAReplayableRefusal() {
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        var request = creationOperation(new MobileOfflineWorkOrderCreation("R&D" + "x".repeat(252),
+                null, null, null, null, 1.0, false, null, null, List.of()));
+        var refused = offline.submit(request, user);
+        assertEquals(REJECTED, refused.status());
+        assertEquals("INVALID_OFFLINE_REQUEST", refused.code());
+        assertEquals(refused, offline.submit(request, user));
+        assertNull(refused.createdWorkOrder());
+    }
+
+    @Test void workEnteredBeforeCreationUsesTheExactTaskBindingsFromTheCreationReceipt() {
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        var definitions = List.of(
+                new MobileOfflineWorkOrderCreation.SimpleTask("Same label", TaskType.TEXT, null),
+                new MobileOfflineWorkOrderCreation.SimpleTask("Same label", TaskType.TEXT, null),
+                new MobileOfflineWorkOrderCreation.SimpleTask("Inspection", TaskType.INSPECTION, null));
+        var request = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                null, null, MobileOfflineOperation.Type.CREATE_WORK_ORDER, null, null, Instant.now(),
+                null, null, null, null, null, null, null, null, null, null,
+                new MobileOfflineWorkOrderCreation("Local field visit", null, Priority.NONE, null, null,
+                        1.0, false, null, null, List.of(), definitions));
+        var result = offline.submit(request, user);
+        assertEquals(APPLIED, result.status());
+        var created = result.createdWorkOrder();
+        assertEquals(3, created.tasks().size());
+        assertEquals(3, created.tasks().stream().map(item -> item.id()).distinct().count());
+        assertEquals(created, offline.submit(request, user).createdWorkOrder());
+
+        var second = created.tasks().get(1);
+        var update = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                created.id(), second.id(), MobileOfflineOperation.Type.SET_TASK_VALUE, second.version(),
+                "Entered on the phone", Instant.now());
+        assertEquals(APPLIED, offline.submit(update, user).status());
+        em.flush();
+        long userId = user.getId();
+        em.clear();
+        user = em.find(User.class, userId);
+        setCurrentUser(user);
+        var snapshot = offline.createdWorkOrder(request.operationId(), user);
+        assertEquals(created.id(), snapshot.workOrder().getId());
+        assertEquals(3, snapshot.tasks().size());
+        assertEquals("", em.find(Task.class, created.tasks().get(0).id()).getValue());
+        assertEquals("Entered on the phone", em.find(Task.class, second.id()).getValue());
+        assertEquals("FLAG", em.find(Task.class, created.tasks().get(2).id()).getValue());
+        assertTrue(receipts.preparedIds(user.getCompany().getId(), userId, UUID.randomUUID()).isEmpty());
+        assertThrows(CustomException.class, () -> offline.createdWorkOrder(UUID.randomUUID(), user));
     }
 
     @Test void changingToFreeBlocksNewWorkButKeepsReceiptsAndPreparationRelease() {
@@ -151,7 +343,37 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
 
     @Test void legacyConnectedWritesRemainAvailableWithoutOfflineEligibility() throws Exception {
         user.getCompany().getSubscription().setSubscriptionPlan(subscriptionPlans.findByCode("FREE").orElseThrow());
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
         assertFalse(offline.eligibility(user).eligible());
+        var created = mockMvc.perform(post("/work-orders").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Created by a connected client","priority":"HIGH","estimatedDuration":1}
+                                """))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long createdId = ((Number) JsonPath.read(created, "$.id")).longValue();
+        var tasks = mockMvc.perform(patch("/tasks/work-order/{id}", createdId)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                [{"label":"Subtask","taskType":"SUBTASK","options":[]},
+                                 {"label":"Inspection","taskType":"INSPECTION","options":[]},
+                                 {"label":"Observation","taskType":"TEXT","options":[]}]
+                                """))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].value").value("OPEN"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[1].value").value("FLAG"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[2].value").value(""))
+                .andReturn().getResponse().getContentAsString();
+        long textTaskId = ((Number) JsonPath.read(tasks, "$[2].id")).longValue();
+        mockMvc.perform(patch("/tasks/{id}", textTaskId).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":\"Recorded on a connected client\"}"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value").value("Recorded on a connected client"));
+        mockMvc.perform(patch("/work-orders/{id}/change-status", createdId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETE\",\"feedback\":\"Completed on a connected client\"}"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("COMPLETE"));
+
         long workOrderId = workOrder.getId();
         Labor labor = timer(user, 300);
         long laborId = labor.getId();
@@ -575,6 +797,62 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         assertEquals(close.occurredAt(), accepted.statusResult().occurredAt());
         assertEquals(accepted, offline.submit(close, user));
         assertEquals(CONFLICT, offline.submit(status(Status.COMPLETE, workOrder.getTimerStatusRevision(), null, List.of(), List.of()), user).status());
+    }
+
+    @Test void newlyCreatedWorkOrderUsesTheSameSignedCompletionAndDependencyReceipts() {
+        doReturn(true).when(license).hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE);
+        user.getRole().getCreatePermissions().add(PermissionEntity.WORK_ORDERS);
+        var settings = user.getCompany().getCompanySettings();
+        settings.getGeneralPreferences().setAskFeedBackOnWOClosed(true);
+        settings.getWorkOrderConfiguration().getWorkOrderFieldConfigurations().stream()
+                .filter(field -> "completeTasks".equals(field.getFieldName()))
+                .forEach(field -> field.setFieldType(FieldType.REQUIRED));
+        em.flush();
+
+        var options = offline.workOrderCreationOptions(user);
+        assertEquals(List.of("completeTasks"), options.closure().requiredFields());
+        assertTrue(options.closure().askFeedback());
+        assertTrue(options.closure().canCaptureSignature());
+        var create = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                null, null, MobileOfflineOperation.Type.CREATE_WORK_ORDER, null, null, Instant.now().minusSeconds(7200),
+                null, null, null, null, null, null, null, null, null, null,
+                new MobileOfflineWorkOrderCreation("Local signed completion", null, Priority.NONE, null, null,
+                        1.0, true, null, null, List.of(), List.of(
+                        new MobileOfflineWorkOrderCreation.SimpleTask("Repair notes", TaskType.TEXT, null))));
+        var created = offline.submit(create, user).createdWorkOrder();
+        var prepared = offline.createdWorkOrder(create.operationId(), user).closure();
+        assertEquals(options.closure().requiredFields(), prepared.requiredFields());
+        assertEquals(options.closure().askFeedback(), prepared.askFeedback());
+        assertTrue(prepared.requiredSignature());
+        var createdTask = created.tasks().get(0);
+        var answer = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                created.id(), createdTask.id(), MobileOfflineOperation.Type.SET_TASK_VALUE, createdTask.version(),
+                "Repair performed", Instant.now().minusSeconds(5400));
+        UUID completionId = UUID.randomUUID();
+        Instant completedInField = Instant.now().minusSeconds(3600);
+        String signature = "data:image/png;base64,YWJj";
+        var change = new MobileOfflineStatusChange(Status.COMPLETE, 0L, "Repaired on site", signature,
+                List.of(), List.of(answer.operationId()));
+        var premature = new MobileOfflineOperation(UUID.randomUUID(), user.getCompany().getId(), user.getId(),
+                created.id(), null, MobileOfflineOperation.Type.CHANGE_WORK_ORDER_STATUS, null, null, completedInField,
+                null, null, null, null, null, null, null, change);
+        assertEquals("STATUS_DEPENDENCY_NOT_APPLIED", offline.submit(premature, user).code());
+        assertEquals(APPLIED, offline.submit(answer, user).status());
+        var close = new MobileOfflineOperation(completionId, user.getCompany().getId(), user.getId(),
+                created.id(), null, MobileOfflineOperation.Type.CHANGE_WORK_ORDER_STATUS, null, null, completedInField,
+                null, null, null, null, null, null, null, change);
+        var accepted = offline.submit(close, user);
+        assertEquals(APPLIED, accepted.status(), accepted.code());
+        assertEquals(accepted, offline.submit(close, user));
+        assertEquals(created, offline.submit(create, user).createdWorkOrder());
+        em.flush();
+        em.clear();
+        var saved = em.find(WorkOrder.class, created.id());
+        assertEquals(Status.COMPLETE, saved.getStatus());
+        assertEquals("Repaired on site", saved.getFeedback());
+        assertEquals(signature, saved.getSignature());
+        assertEquals(completedInField, accepted.statusResult().occurredAt());
+        assertEquals(accepted.statusResult().revision(), saved.getTimerStatusRevision());
     }
 
     @Test void statusChainsUseTheirOwnReceiptRevisionAndRejectAConnectedDecisionBetweenThem() {

@@ -92,11 +92,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOffline } from '../../offline/OfflineProvider';
 import { useOfflineTime } from '../../offline/useOfflineTime';
 import { useOfflineStatus } from '../../offline/useOfflineStatus';
-import { isStatusOperation, OfflineError } from '../../offline/types';
+import { canEditWorkOrderCreation, isStatusOperation, OfflineError } from '../../offline/types';
 import { offlineErrorKey } from '../../offline/errors';
 import { OfflineTimePanel } from '../../offline/components/OfflineTimePanel';
-import { useOfflineWorkOrder, usePendingWork } from '../../offline/hooks';
-import { OfflineStatus, OfflineWorkPanel } from '../../offline/components/OfflineWorkPanel';
+import {
+  useOfflineWorkOrder,
+  usePendingWork,
+  useWorkOrderCreations,
+  useWorkOrderId
+} from '../../offline/hooks';
+import {
+  OfflineStatus,
+  OfflineWorkPanel
+} from '../../offline/components/OfflineWorkPanel';
 import { OfflineCommentOperations } from '../../offline/components/OfflineCommentOperations';
 import { useOfflineCommentComposer } from '../../offline/useOfflineCommentComposer';
 import { OfflineFileItem } from '../../offline/components/OfflineFileItem';
@@ -148,15 +156,22 @@ export default function WODetailsScreen({
   navigation,
   route
 }: RootStackScreenProps<'WODetails'>) {
-  const { id, workOrderProp, openedFromPush } = route.params;
+  const { workOrderProp, openedFromPush } = route.params;
   const offline = useOffline();
+  const id = useWorkOrderId(route.params.id);
+  const localCreation = useWorkOrderCreations(id < 0).find(
+    (item) => item.localId === id
+  );
   const focused = useIsFocused();
   const preparationRequested = useRef<number | null>(null);
   const generationAtOpen = useRef(sessionGeneration());
   const prepared = useOfflineWorkOrder(id);
   const pendingWork = usePendingWork(id);
   const isPrepared = offline.prepared.some((item) => item.id === id);
+  const localWorkOnly = !!route.params.localWorkOnly && !isPrepared;
   const connectedAvailable =
+    !localWorkOnly &&
+    id > 0 &&
     (!offline.enabled || offline.networkAvailable) &&
     (!isPrepared || !!prepared?.available);
   const { workOrderInfos, loadingGet } = useSelector(
@@ -179,6 +194,7 @@ export default function WODetailsScreen({
       !focused ||
       !offline.initialized ||
       !offline.enabled ||
+      localWorkOnly ||
       openedFromPush ||
       !preparationTarget ||
       preparationRequested.current === id ||
@@ -199,6 +215,7 @@ export default function WODetailsScreen({
     offline.initialized,
     offline.enabled,
     offline.readable,
+    localWorkOnly,
     openedFromPush,
     id,
     preparationTarget,
@@ -236,12 +253,25 @@ export default function WODetailsScreen({
   );
   const offlineTime = useOfflineTime(id, isPrepared);
   const offlineStatus = useOfflineStatus(id, isPrepared);
-  const pendingClosure = offlineStatus.view?.operations.some(
+  const pendingClosure = offlineStatus.view?.operations.find(
     (operation) =>
       operation.request.type === 'CHANGE_WORK_ORDER_STATUS' &&
       operation.request.statusChange.status === 'COMPLETE' &&
       !['APPLIED', 'ABANDONED'].includes(operation.status)
   );
+  const localClosure =
+    pendingClosure &&
+    isStatusOperation(pendingClosure.request) &&
+    ['QUEUED', 'SENDING', 'UNKNOWN'].includes(pendingClosure.status)
+      ? pendingClosure.request.statusChange
+      : null;
+  const completed = workOrder?.status === 'COMPLETE';
+  const closureFeedback = completed
+    ? workOrder?.feedback
+    : localClosure?.feedback;
+  const closureSignature = completed
+    ? workOrder?.signature
+    : localClosure?.signature;
   const lastStatusRequest = offlineStatus.view?.operations
     .filter(
       (operation) =>
@@ -298,15 +328,18 @@ export default function WODetailsScreen({
     importCommentFiles
   } = useOfflineCommentComposer({
     id,
+    routeId: route.params.id,
     isPrepared,
     prepared,
     connectedAvailable,
     canComposeComment
   });
 
-  const statuses = ['OPEN', 'ON_HOLD', 'IN_PROGRESS', 'COMPLETE'].map(
-    (status) => ({ value: status, label: t(status) })
-  );
+  const statuses = ['OPEN', 'ON_HOLD', 'IN_PROGRESS', 'COMPLETE']
+    .filter((status) =>
+      id > 0 || status !== 'COMPLETE' || offlineStatus.view?.completionRulesAvailable
+    )
+    .map((status) => ({ value: status, label: t(status) }));
   const [openDelete, setOpenDelete] = React.useState(false);
   const [openArchive, setOpenArchive] = React.useState(false);
   const remainingTasksLength = getRemainingTasksLength(tasks);
@@ -388,7 +421,12 @@ export default function WODetailsScreen({
     }
   ];
   const getInfos = (refreshPrepared = true) => {
-    if (!offline.initialized || (offline.enabled && !offline.networkAvailable))
+    if (
+      id < 0 ||
+      localWorkOnly ||
+      !offline.initialized ||
+      (offline.enabled && !offline.networkAvailable)
+    )
       return;
     if (isPrepared) {
       if (refreshPrepared) {
@@ -412,11 +450,14 @@ export default function WODetailsScreen({
     if (!isPrepared) dispatch(getTasks(id));
   };
   useEffect(() => {
+    const canEditLocal =
+      offline.writable && prepared?.available &&
+      canEditWorkOrderCreation(localCreation) &&
+      hasEditPermission(PermissionEntity.WORK_ORDERS, workOrder);
     navigation.setOptions({
-      headerRight: () =>
-        workOrder &&
-        connectedAvailable &&
-        !loadingTasks[id] && (
+      headerRight: () => {
+        return workOrder &&
+        (canEditLocal || (connectedAvailable && !loadingTasks[id])) && (
           <Pressable
             onPress={() => {
               SheetManager.show('work-order-details-sheet', {
@@ -426,7 +467,7 @@ export default function WODetailsScreen({
                     try {
                       assertSessionGeneration(generation);
                       // A missing canonical task must not become an accidental deletion.
-                      const canonicalTasks = isPrepared
+                      const canonicalTasks = isPrepared && connectedAvailable
                         ? await Promise.all(tasks.map(async (task) => {
                             const view = await offline.repository?.getTask(task.id);
                             if (!view?.serverTask || !view.available)
@@ -440,13 +481,13 @@ export default function WODetailsScreen({
                       offline.reportError(error);
                     }
                   },
-                  onOpenArchive: () => {
+                  onOpenArchive: connectedAvailable ? () => {
                     setOpenArchive(true);
-                  },
-                  onDelete: () => {
+                  } : undefined,
+                  onDelete: connectedAvailable ? () => {
                     setOpenDelete(true);
-                  },
-                  onGenerateReport,
+                  } : undefined,
+                  onGenerateReport: connectedAvailable ? onGenerateReport : undefined,
                   workOrder
                 }
               });
@@ -454,10 +495,11 @@ export default function WODetailsScreen({
           >
             <IconButton icon="dots-vertical" />
           </Pressable>
-        )
+        );
+      }
     });
     //LogBox.ignoreLogs(['VirtualizedLists should never be nested']);
-  }, [loadingTasks, workOrder, tasks, connectedAvailable, isPrepared, offline.repository]);
+  }, [loadingTasks, workOrder, tasks, connectedAvailable, isPrepared, offline.repository, offline.writable, localCreation, prepared?.available, hasEditPermission]);
 
   const previousCopy = useRef({ id, isPrepared });
   useEffect(() => {
@@ -683,6 +725,10 @@ export default function WODetailsScreen({
         return;
       }
       if (status === 'COMPLETE') {
+        if (!offlineStatus.view?.completionRulesAvailable) {
+          offline.reportError(new OfflineError('STATUS_PREPARATION_REQUIRED'));
+          return;
+        }
         navigation.navigate('CompleteWorkOrder', {
           workOrderId: id,
           fieldsConfig: {
@@ -986,14 +1032,17 @@ export default function WODetailsScreen({
   };
   const statusColor = workOrder ? getStatusColor(selectedStatus, theme) : null;
   if (!offline.initialized) return <LoadingDialog visible={true} />;
-  if (isPrepared && (!prepared?.available || !offline.readable))
+  if (
+    localWorkOnly ||
+    (isPrepared && (!prepared?.available || !offline.readable))
+  )
     return (
       <ScrollView style={{ padding: 20 }}>
         <Text>{t('offline_unavailable')}</Text>
-        <OfflineWorkPanel workOrderId={id} />
+        <OfflineWorkPanel workOrderId={id} creation={localCreation} />
       </ScrollView>
     );
-  if (!isPrepared && offline.enabled && !offline.networkAvailable)
+  if (!isPrepared && (id < 0 || (offline.enabled && !offline.networkAvailable)))
     return (
       <View style={{ padding: 20 }}>
         <Text>{t('offline_not_prepared')}</Text>
@@ -1041,21 +1090,25 @@ export default function WODetailsScreen({
               {isPrepared && (
                 <View style={{ marginTop: 12 }}>
                   <OfflineStatus />
-                  <Text>
-                    {t('offline_prepared_at', {
-                      date: getFormattedDate(prepared.preparedAt)
-                    })}
-                  </Text>
+                  {id > 0 && (
+                    <Text>
+                      {t('offline_prepared_at', {
+                        date: getFormattedDate(prepared.preparedAt)
+                      })}
+                    </Text>
+                  )}
                 </View>
               )}
               <Text style={{ marginTop: 5 }} variant="displaySmall">
                 {workOrder.title}
               </Text>
               <View style={styles.row}>
-                <Text
-                  variant="titleMedium"
-                  style={{ marginRight: 10, color: 'grey' }}
-                >{`#${workOrder.customId}`}</Text>
+                {!!workOrder.customId && (
+                  <Text
+                    variant="titleMedium"
+                    style={{ marginRight: 10, color: 'grey' }}
+                  >{`#${workOrder.customId}`}</Text>
+                )}
                 {workOrder.priority !== 'NONE' && (
                   <Tag
                     text={t('priority_label', {
@@ -1142,6 +1195,10 @@ export default function WODetailsScreen({
                     {!offlineStatus.view?.closure && (
                       <Text>{t('offline_status_prepare_again')}</Text>
                     )}
+                    {id < 0 && offlineStatus.view?.closure &&
+                      !offlineStatus.view.completionRulesAvailable && (
+                        <Text>{t('offline_connected_required')}</Text>
+                      )}
                     {offlineStatus.view?.draft?.status === 'COMPLETE' && (
                       <Button
                         disabled={!offline.writable}
@@ -1196,9 +1253,10 @@ export default function WODetailsScreen({
                     permissionEntity={PermissionEntity.PEOPLE_AND_TEAMS}
                   />
                 )}
-                {workOrder.status === 'COMPLETE' && (
+                {(completed || localClosure) && (
                   <View>
-                    {workOrder.completedBy && (
+                    {!completed && <Text>{t('offline_closure_local')}</Text>}
+                    {completed && workOrder.completedBy && (
                       <ObjectField
                         label={t('completed_by')}
                         value={`${workOrder.completedBy.firstName} ${workOrder.completedBy.lastName}`}
@@ -1209,17 +1267,19 @@ export default function WODetailsScreen({
                         permissionEntity={PermissionEntity.PEOPLE_AND_TEAMS}
                       />
                     )}
-                    <BasicField
-                      label={t('completed_on')}
-                      value={getFormattedDate(workOrder.completedOn)}
-                    />
-                    {workOrder.feedback && (
+                    {completed && (
                       <BasicField
-                        label={t('feedback')}
-                        value={workOrder.feedback}
+                        label={t('completed_on')}
+                        value={getFormattedDate(workOrder.completedOn)}
                       />
                     )}
-                    {workOrder.signature && (
+                    {closureFeedback && (
+                      <BasicField
+                        label={t('feedback')}
+                        value={closureFeedback}
+                      />
+                    )}
+                    {closureSignature && (
                       <View style={{ marginTop: 20 }}>
                         <Divider style={{ marginBottom: 20 }} />
                         <Text
@@ -1229,7 +1289,7 @@ export default function WODetailsScreen({
                           {t('signature')}
                         </Text>
                         <Image
-                          source={{ uri: workOrder.signature }}
+                          source={{ uri: closureSignature }}
                           style={{ height: 200 }}
                         />
                       </View>
@@ -1711,7 +1771,9 @@ export default function WODetailsScreen({
                   </View>
                 )}
               </View>
-              {isPrepared && <OfflineWorkPanel workOrderId={id} />}
+              {isPrepared && (
+                <OfflineWorkPanel workOrderId={id} creation={localCreation} />
+              )}
             </ScrollView>
           </KeyboardAvoidingView>
           {(connectedAvailable || (isPrepared && offline.writable)) &&
@@ -1779,7 +1841,7 @@ export default function WODetailsScreen({
   else if (isPrepared)
     return (
       <ScrollView style={{ padding: 20 }}>
-        <OfflineWorkPanel workOrderId={id} />
+        <OfflineWorkPanel workOrderId={id} creation={localCreation} />
       </ScrollView>
     );
   else return <LoadingDialog visible={true} />;

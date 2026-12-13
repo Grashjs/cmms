@@ -121,6 +121,60 @@ class MobileOfflineServiceTest {
                 null, null, null, null, null, null, 99L, updatedAt);
     }
 
+    private MobileOfflineOperation workOrderCreation() {
+        return new MobileOfflineOperation(UUID.randomUUID(), 52L, 34L, null, null,
+                MobileOfflineOperation.Type.CREATE_WORK_ORDER, null, null, Instant.now(),
+                null, null, null, null, null, null, null, null, null, null,
+                new MobileOfflineWorkOrderCreation("Pump failure", null, null, null, null,
+                        null, false, null, null, List.of()));
+    }
+
+    @Test void createsAnOrderWithoutExistingTargetAndReplaysTheSameReceipt() {
+        eligible();
+        var operation = workOrderCreation();
+        var saved = new java.util.concurrent.atomic.AtomicReference<MobileOfflineRepository.Receipt>();
+        when(repository.reserveOperation(eq(52L), eq(34L), eq(operation.operationId()), isNull(), anyString(), any()))
+                .thenAnswer(call -> saved.compareAndSet(null, new MobileOfflineRepository.Receipt(
+                        operation.operationId(), null, call.getArgument(4), null)));
+        doAnswer(call -> {
+            saved.set(new MobileOfflineRepository.Receipt(operation.operationId(), 150L,
+                    saved.get().payloadHash(), call.getArgument(4)));
+            return null;
+        }).when(repository).finishWorkOrderCreation(eq(52L), eq(34L), eq(operation.operationId()), eq(150L), anyString());
+        when(repository.receipt(52L, 34L, operation.operationId())).thenAnswer(call -> Optional.of(saved.get()));
+        var input = new com.grash.dto.workOrder.WorkOrderPostDTO();
+        input.setTitle("Pump failure");
+        var created = new WorkOrder();
+        created.setId(150L);
+        created.setCustomId("WO000150");
+        when(access.validateWorkOrderCreation(operation.workOrderCreation(), user)).thenReturn(input);
+        when(workOrders.createByUser(input, user, operation.operationId())).thenReturn(created);
+        when(access.canView(150L, user)).thenReturn(true, false);
+
+        var first = service.submit(operation, user);
+        assertEquals(150L, first.createdWorkOrder().id());
+        assertEquals(first, service.submit(operation, user));
+        var redacted = service.submit(operation, user);
+        assertEquals(APPLIED, redacted.status());
+        assertNull(redacted.createdWorkOrder());
+        assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, redacted.visibility());
+        verify(workOrders, times(1)).createByUser(input, user, operation.operationId());
+        verify(access, never()).existsInCompany(anyLong(), any());
+    }
+
+    @Test void creationRefusalIsDurableWithoutAllocatingAnOrderId() {
+        eligible();
+        var operation = workOrderCreation();
+        when(repository.reserveOperation(eq(52L), eq(34L), eq(operation.operationId()), isNull(), anyString(), any()))
+                .thenReturn(true);
+        when(access.validateWorkOrderCreation(operation.workOrderCreation(), user))
+                .thenThrow(new CustomException("REQUIRED_WORK_ORDER_FIELDS", org.springframework.http.HttpStatus.BAD_REQUEST));
+
+        assertEquals(REJECTED, service.submit(operation, user).status());
+        verify(repository).finishOperation(eq(52L), eq(34L), eq(operation.operationId()), contains("REQUIRED_WORK_ORDER_FIELDS"));
+        verifyNoInteractions(workOrders);
+    }
+
     @Test void offlineCommentEditReusesItsReceiptAfterLostResponse() {
         eligible(); ledger(); timeAccessible();
         Instant updatedAt = Instant.parse("2026-11-01T10:00:00Z");
@@ -225,7 +279,7 @@ class MobileOfflineServiceTest {
         UUID id = UUID.randomUUID();
         TaskShowDTO dto = new TaskShowDTO(); dto.setValue("private");
         String stored = json.writeValueAsString(new MobileOfflineResult(id, APPLIED, "APPLIED", dto, Instant.now()));
-        when(repository.receipts(52L, 34L, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10, "hash", stored)));
+        when(repository.receipts(52L, 34L, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10L, "hash", stored)));
         var receipts = service.receipts(List.of(id), user);
         assertNull(receipts.results().get(0).task()); assertEquals(APPLIED, receipts.results().get(0).status());
         verify(access, never()).authorizationExpiry(any(), any());
@@ -249,9 +303,9 @@ class MobileOfflineServiceTest {
         TaskShowDTO second = new TaskShowDTO(); second.setId(8L);
         var requested = List.of(visible, missing, moved);
         when(repository.receipts(52L, 34L, requested)).thenReturn(List.of(
-                new MobileOfflineRepository.Receipt(moved, 10, "hash", json.writeValueAsString(
+                new MobileOfflineRepository.Receipt(moved, 10L, "hash", json.writeValueAsString(
                         new MobileOfflineResult(moved, APPLIED, "APPLIED", second, Instant.now()))),
-                new MobileOfflineRepository.Receipt(visible, 10, "hash", json.writeValueAsString(
+                new MobileOfflineRepository.Receipt(visible, 10L, "hash", json.writeValueAsString(
                         new MobileOfflineResult(visible, APPLIED, "APPLIED", first, Instant.now())))));
         when(access.canView(10L, user)).thenReturn(true);
         var present = mock(TaskRepository.ReceiptTarget.class);
@@ -637,7 +691,7 @@ class MobileOfflineServiceTest {
             assertEquals("STATUS_DEPENDENCY_NOT_APPLIED", service.submit(op, user).code());
             UUID refusedId = UUID.randomUUID();
             var refused = new MobileOfflineResult(refusedId, CONFLICT, "TIMER_RUN_CHANGED", null, Instant.now());
-            saved.put(refusedId, new MobileOfflineRepository.Receipt(refusedId, 10, "test", json.writeValueAsString(refused)));
+            saved.put(refusedId, new MobileOfflineRepository.Receipt(refusedId, 10L, "test", json.writeValueAsString(refused)));
             assertEquals("STATUS_DEPENDENCY_NOT_APPLIED", service.submit(statusOperation(target, 3, null, List.of(refusedId), List.of()), user).code());
         }
         verifyNoInteractions(workOrders);
@@ -650,17 +704,17 @@ class MobileOfflineServiceTest {
         var previous = new MobileOfflineResult(previousId, APPLIED, "STATUS_CHANGED", null, Instant.now(),
                 null, null, MobileOfflineResult.Visibility.VISIBLE, null, null, null, null, null, null,
                 new MobileOfflineStatusResult(com.grash.model.enums.Status.IN_PROGRESS, 9, 3, Instant.now(), null, List.of()));
-        saved.put(previousId, new MobileOfflineRepository.Receipt(previousId, 10, "test", json.writeValueAsString(previous)));
+        saved.put(previousId, new MobileOfflineRepository.Receipt(previousId, 10L, "test", json.writeValueAsString(previous)));
         var stop = new MobileOfflineResult(stopId, APPLIED, "TIMER_STOPPED", null, Instant.now(), null, null,
                 MobileOfflineResult.Visibility.VISIBLE, null, null, null, null,
                 new MobileOfflineTimeResult(UUID.randomUUID(), 100L, 5L, runId, Instant.now().minusSeconds(1800), Instant.now(), 1800, false), null);
-        saved.put(stopId, new MobileOfflineRepository.Receipt(stopId, 10, "test", json.writeValueAsString(stop)));
+        saved.put(stopId, new MobileOfflineRepository.Receipt(stopId, 10L, "test", json.writeValueAsString(stop)));
         var op = statusOperation(com.grash.model.enums.Status.ON_HOLD, 3, previousId, List.of(stopId), List.of(run));
         WorkOrder wo = task.getWorkOrder(); wo.setStatus(com.grash.model.enums.Status.ON_HOLD); wo.setTimerStatusRevision(10);
         when(workOrders.applyOfflineStatus(eq(10L), eq(op.statusChange()), eq(9L), eq(List.of()), eq(user), isNull(), eq(op.operationId())))
                 .thenReturn(new WorkOrderService.OfflineStatusOutcome(wo, List.of(), null, false));
         assertEquals(APPLIED, service.submit(op, user).status());
-        saved.put(stopId, new MobileOfflineRepository.Receipt(stopId, 99, "test", json.writeValueAsString(stop)));
+        saved.put(stopId, new MobileOfflineRepository.Receipt(stopId, 99L, "test", json.writeValueAsString(stop)));
         assertEquals("STATUS_DEPENDENCY_NOT_APPLIED", service.submit(statusOperation(com.grash.model.enums.Status.OPEN, 3, previousId, List.of(stopId), List.of(run)), user).code());
     }
 
@@ -669,7 +723,7 @@ class MobileOfflineServiceTest {
         var accepted = new MobileOfflineResult(id, APPLIED, "STATUS_CHANGED", null, Instant.now(), null, null,
                 MobileOfflineResult.Visibility.VISIBLE, null, null, null, null, null, null,
                 new MobileOfflineStatusResult(com.grash.model.enums.Status.COMPLETE, 4, 3, Instant.now(), Instant.now(), List.of()));
-        when(repository.receipts(52, 34, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10, "test", json.writeValueAsString(accepted))));
+        when(repository.receipts(52, 34, List.of(id))).thenReturn(List.of(new MobileOfflineRepository.Receipt(id, 10L, "test", json.writeValueAsString(accepted))));
         var result = service.receipts(List.of(id), user).results().get(0);
         assertEquals(APPLIED, result.status()); assertNull(result.statusResult());
         assertEquals(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE, result.visibility());

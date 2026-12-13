@@ -8,7 +8,6 @@ import com.grash.exception.CustomException;
 import com.grash.mapper.TaskMapper;
 import com.grash.model.*;
 import com.grash.model.enums.PermissionEntity;
-import com.grash.model.enums.TaskType;
 import com.grash.security.CurrentUser;
 import com.grash.service.*;
 
@@ -121,14 +120,7 @@ public class TaskController {
             } else {
                 // New task - create it
                 TaskBase taskBase = taskBaseService.createFromTaskBaseDTO(reqTaskBase, user.getCompany());
-                StringBuilder value = new StringBuilder();
-                if (taskBase.getTaskType().equals(TaskType.SUBTASK)) {
-                    value.append("OPEN");
-                } else if (taskBase.getTaskType().equals(TaskType.INSPECTION)) {
-                    value.append("FLAG");
-                }
-                Task newTask = new Task(taskBase, workOrder, preventiveMaintenance, value.toString());
-                Task createdTask = taskService.create(newTask);
+                Task createdTask = taskService.create(taskBase, workOrder, preventiveMaintenance);
                 resultTasks.add(createdTask);
             }
         }

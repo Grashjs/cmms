@@ -116,6 +116,10 @@ public class WorkOrderService {
 
     @Transactional
     public WorkOrder create(WorkOrder workOrder, Company company) {
+        return create(workOrder, company, null);
+    }
+
+    private WorkOrder create(WorkOrder workOrder, Company company, UUID operationId) {
         checkUsageBasedLimit(company);
         if (workOrder instanceof WorkOrderPostDTO workOrderPostDTO) {
             workOrder = workOrderMapper.fromPostDto(workOrderPostDTO);
@@ -139,15 +143,22 @@ public class WorkOrderService {
 
         WorkOrder savedWorkOrder = workOrderRepository.saveAndFlush(workOrder);
         em.refresh(savedWorkOrder);
-        notify(savedWorkOrder, Helper.getLocale(company));
+        Locale locale = Helper.getLocale(company);
+        if (operationId == null) notify(savedWorkOrder, locale);
+        else {
+            var recipients = List.copyOf(savedWorkOrder.getUsers());
+            offlineEffect(operationId, savedWorkOrder.getId(), "creation-notifications",
+                    () -> notify(savedWorkOrder, locale, recipients));
+        }
         Collection<Workflow> workflows =
                 workflowService.findByMainConditionAndCompany(WFMainCondition.WORK_ORDER_CREATED, company.getId());
         workflows.forEach(workflow -> workflowService.runWorkOrder(workflow, savedWorkOrder));
         Map<String, Object> webhookPayload = new HashMap<>();
         webhookPayload.put("workOrderId", savedWorkOrder.getId());
         Object serializedWorkOrder = workOrderMapper.toShowDto(savedWorkOrder);
-        webhookDispatchService.dispatchWebhook(company, WebhookEvent.NEW_WORK_ORDER, webhookPayload,
-                "newWorkOrder", serializedWorkOrder, null, null, null, null, null);
+        offlineEffect(operationId, savedWorkOrder.getId(), "creation-webhook",
+                () -> webhookDispatchService.dispatchWebhook(company, WebhookEvent.NEW_WORK_ORDER, webhookPayload,
+                        "newWorkOrder", serializedWorkOrder, null, null, null, null, null));
         return savedWorkOrder;
     }
 
@@ -345,10 +356,13 @@ public class WorkOrderService {
     }
 
     public void notify(WorkOrder workOrder, Locale locale) {
+        notify(workOrder, locale, workOrder.getUsers());
+    }
+
+    private void notify(WorkOrder workOrder, Locale locale, Collection<User> users) {
         String title = messageSource.getMessage("new_wo", null, locale);
         String message = messageSource.getMessage("notification_wo_assigned", new Object[]{workOrder.getTitle()},
                 locale);
-        Collection<User> users = workOrder.getUsers();
         notificationService.createMultiple(users.stream().map(user -> new Notification(message, user,
                 NotificationType.WORK_ORDER, workOrder.getId())).collect(Collectors.toList()), true, title);
 
@@ -974,16 +988,16 @@ public class WorkOrderService {
     }
 
     /** Connected delivery stays immediate; only offline delivery waits for its receipt transaction. */
-    private void statusEffect(UUID operationId, long workOrderId, String name, Runnable action) {
+    private void offlineEffect(UUID operationId, long workOrderId, String name, Runnable action) {
         if (operationId == null) { action.run(); return; }
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
-            throw new IllegalStateException("Offline status effects require the receipt transaction");
+            throw new IllegalStateException("Offline effects require the receipt transaction");
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
                     @Override public void afterCommit() {
                         try { action.run(); }
                         catch (Exception failure) {
-                            log.error("OFFLINE_STATUS_EFFECT_FAILED operation={} workOrder={} effect={}", operationId, workOrderId, name, failure);
+                            log.error("OFFLINE_EFFECT_FAILED operation={} workOrder={} effect={}", operationId, workOrderId, name, failure);
                         }
                     }
                 });
@@ -992,7 +1006,7 @@ public class WorkOrderService {
     private WorkOrder mutateStatus(WorkOrderChangeStatusDTO dto, WorkOrder mutableWO, List<Labor> running,
                                    User user, String platform, UUID operationId) {
         Long id = mutableWO.getId();
-        BiConsumer<String, Runnable> effects = (name, action) -> statusEffect(operationId, id, name, action);
+        BiConsumer<String, Runnable> effects = (name, action) -> offlineEffect(operationId, id, name, action);
         if (mutableWO.getFirstTimeToReact() == null && !dto.getStatus().equals(Status.ON_HOLD))
             mutableWO.setFirstTimeToReact(new Date());
         Status savedWorkOrderStatusBefore = mutableWO.getStatus();
@@ -1247,6 +1261,11 @@ public class WorkOrderService {
 
     @Transactional
     public WorkOrder createByUser(WorkOrderPostDTO workOrderReq, User user) {
+        return createByUser(workOrderReq, user, null);
+    }
+
+    @Transactional
+    public WorkOrder createByUser(WorkOrderPostDTO workOrderReq, User user, UUID operationId) {
         if (!(user.getRole().getCreatePermissions().contains(PermissionEntity.WORK_ORDERS)
                 && (workOrderReq.getSignature() == null ||
                 user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.SIGNATURE))))
@@ -1255,7 +1274,7 @@ public class WorkOrderService {
             User primaryUser = workOrderReq.getPrimaryUser();
             workOrderReq.setPrimaryUser(primaryUser == null ? user : primaryUser);
         }
-        WorkOrder createdWorkOrder = create(workOrderReq, user.getCompany());
+        WorkOrder createdWorkOrder = create(workOrderReq, user.getCompany(), operationId);
 
         if (!user.getCompany().isFirstWorkOrderCreated()) {
             user.getCompany().setFirstWorkOrderCreated(true);
@@ -1263,12 +1282,13 @@ public class WorkOrderService {
             Map<String, Object> metadata = new HashMap<>();
             metadata.put("work_order_id", createdWorkOrder.getId());
             metadata.put("work_order_title", createdWorkOrder.getTitle());
-            intercomService.createCompanyActivationEvent(
+            offlineEffect(operationId, createdWorkOrder.getId(), "company-activation",
+                    () -> intercomService.createCompanyActivationEvent(
                     "first-work-order-created",
                     user.getCompany().getId(),
                     user.getEmail(),
                     metadata
-            );
+            ));
         }
 
         return createdWorkOrder;
@@ -1477,7 +1497,7 @@ public class WorkOrderService {
                 throw new CustomException("ATTACHMENTS_CONFLICT", HttpStatus.CONFLICT);
             // Keeping the intervention's current image is not a catalogue lookup.
             if (!Objects.equals(current, requestedImage))
-                workOrder.setImage(patch.getImage() == null ? null : checkedPatchAttachment(requestedImage, user));
+                workOrder.setImage(patch.getImage() == null ? null : checkedAttachmentForWrite(requestedImage, user));
         }
         if (patch.isFilesPresent()) {
             List<File> requested = patch.getFiles() == null ? List.of() : patch.getFiles();
@@ -1498,7 +1518,7 @@ public class WorkOrderService {
                 for (Long id : requestedIds) {
                     // Current associations need no catalogue permission. An old baseline
                     // item removed elsewhere is not reattached by an unchanged form value.
-                    if (!initial.contains(id) && !current.contains(id)) additions.add(checkedPatchAttachment(id, user));
+                    if (!initial.contains(id) && !current.contains(id)) additions.add(checkedAttachmentForWrite(id, user));
                 }
                 workOrder.getFiles().removeIf(file -> initial.contains(file.getId()) && !requestedIds.contains(file.getId()));
                 workOrder.getFiles().addAll(additions);
@@ -1512,7 +1532,7 @@ public class WorkOrderService {
                 .orElseThrow(() -> new CustomException("FILE_NOT_FOUND", HttpStatus.NOT_FOUND));
     }
 
-    private File checkedPatchAttachment(Long id, User user) {
+    File checkedAttachmentForWrite(Long id, User user) {
         File file = findAttachment(id, user);
         if (file.canBeViewedBy(user)) return file;
         // Connected form uploads are identified by immutable server audit ownership,

@@ -13,6 +13,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { CustomSnackBarContext } from '../../contexts/CustomSnackBarContext';
 import { useOffline } from '../../offline/OfflineProvider';
 import { useOfflineTime } from '../../offline/useOfflineTime';
+import { useWorkOrderId } from '../../offline/hooks';
 import type { ManualTimeDraft } from '../../offline/types';
 import {
   assertSessionGeneration,
@@ -24,22 +25,23 @@ export default function CreateAdditionalTime({
   route
 }: RootStackScreenProps<'AddAdditionalTime'>) {
   const offline = useOffline();
+  const workOrderId = useWorkOrderId(route.params.workOrderId);
   const prepared =
-    offline.enabled &&
-    offline.prepared.some((item) => item.id === route.params.workOrderId);
-  const time = useOfflineTime(route.params.workOrderId, prepared);
+    offline.enabled && offline.prepared.some((item) => item.id === workOrderId);
+  const time = useOfflineTime(workOrderId, prepared);
   if (prepared && !route.params.connectedOnly) {
     if (!time.view?.available) return <View />;
     return (
       <PersonalTimeForm
-        key={`${offline.repository?.contextKey}:${route.params.workOrderId}`}
-        workOrderId={route.params.workOrderId}
+        key={`${offline.repository?.contextKey}:${workOrderId}`}
+        workOrderId={workOrderId}
         initialDraft={time.view.manualDraft}
         allowed={time.view.permissions.createManualTime}
         navigation={navigation}
       />
     );
   }
+  if (workOrderId < 0) return <View />;
   return <ConnectedTimeForm navigation={navigation} route={route} />;
 }
 

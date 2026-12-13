@@ -50,9 +50,7 @@ public class MobileOfflineSnapshotService {
         var labors = em.createQuery("select l from Labor l where l.workOrder.id = :id order by l.id", Labor.class)
                 .setParameter("id", id).setMaxResults(MobileOfflineLimits.PILOT.snapshotItems() + 1).getResultList();
         boolean canEdit = access.canEdit(id, user);
-        boolean timeLicense = license.hasEntitlement(LicenseEntitlement.TIME_TRACKING);
-        var timePermissions = new MobileOfflineTimePermissions(canEdit && timeLicense, canEdit, canEdit,
-                canEdit && timeLicense && LaborService.hasManualRole(user) && LaborService.hasManualPlan(user));
+        var timePermissions = timePermissions(user, canEdit);
         boolean canReadAssets = user.getRole().getViewPermissions().contains(PermissionEntity.ASSETS);
         boolean canScan = canReadAssets && license.hasEntitlement(LicenseEntitlement.NFC_BARCODE);
         var availableAssets = new LinkedHashMap<Long, Asset>();
@@ -68,14 +66,7 @@ public class MobileOfflineSnapshotService {
                 canScan ? asset.getNfcId() : null, asset.getStatus() == null ? null : asset.getStatus().name(),
                 asset.getModel(), asset.getSerialNumber(), asset.getManufacturer(), asset.getPower(), asset.getArea())).toList();
         if (itemCount + assets.size() > MobileOfflineLimits.PILOT.snapshotItems()) throw tooLarge();
-        var settings = user.getCompany().getCompanySettings();
-        var subscription = user.getCompany().getSubscription();
-        boolean signaturePlan = subscription != null && subscription.getSubscriptionPlan() != null
-                && subscription.getSubscriptionPlan().getFeatures().contains(PlanFeatures.SIGNATURE);
-        var closure = new MobileOfflineClosure(WorkOrderService.requiredClosureFields(user),
-                settings != null && settings.getGeneralPreferences() != null && settings.getGeneralPreferences().isAskFeedBackOnWOClosed(),
-                workOrder.isRequiredSignature(), canEdit,
-                canEdit && signaturePlan && license.hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE),
+        var closure = closureRequirements(user, canEdit, workOrder.isRequiredSignature(),
                 count("select count(p) from PartQuantity p where p.workOrder.id = :id", id) > 0,
                 count("select count(c) from AdditionalCost c where c.workOrder.id = :id", id) > 0);
         var snapshot = new MobileOfflineSnapshot(workOrderMapper.toShowDto(workOrder),
@@ -85,6 +76,24 @@ public class MobileOfflineSnapshotService {
                 labors.stream().map(MobileOfflineLabor::from).toList(), timePermissions, workOrder.getTimerStatusRevision(), closure);
         verifyEncodedSize(snapshot);
         return snapshot;
+    }
+
+    MobileOfflineClosure closureRequirements(User user, boolean canEdit, boolean requiredSignature,
+                                              boolean hasParts, boolean hasCosts) {
+        var settings = user.getCompany().getCompanySettings();
+        var subscription = user.getCompany().getSubscription();
+        boolean signaturePlan = subscription != null && subscription.getSubscriptionPlan() != null
+                && subscription.getSubscriptionPlan().getFeatures().contains(PlanFeatures.SIGNATURE);
+        return new MobileOfflineClosure(WorkOrderService.requiredClosureFields(user),
+                settings != null && settings.getGeneralPreferences() != null && settings.getGeneralPreferences().isAskFeedBackOnWOClosed(),
+                requiredSignature, canEdit,
+                canEdit && signaturePlan && license.hasEntitlement(LicenseEntitlement.SIGNATURE_CAPTURE), hasParts, hasCosts);
+    }
+
+    MobileOfflineTimePermissions timePermissions(User user, boolean canEdit) {
+        boolean timeLicense = license.hasEntitlement(LicenseEntitlement.TIME_TRACKING);
+        return new MobileOfflineTimePermissions(canEdit && timeLicense, canEdit, canEdit,
+                canEdit && timeLicense && LaborService.hasManualRole(user) && LaborService.hasManualPlan(user));
     }
 
     long verifyCounts(long id) {

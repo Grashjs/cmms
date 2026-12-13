@@ -65,12 +65,12 @@ class MobileOfflineFileServiceTest {
         lenient().when(ledger.reserveOperation(eq(52L), eq(34L), any(), eq(10L), anyString(), any())).thenAnswer(call -> {
             UUID id = call.getArgument(2);
             if (receipts.containsKey(id)) return false;
-            receipts.put(id, new MobileOfflineRepository.Receipt(id, 10, call.getArgument(4), null));
+            receipts.put(id, new MobileOfflineRepository.Receipt(id, 10L, call.getArgument(4), null));
             return true;
         });
         lenient().doAnswer(call -> {
             UUID id = call.getArgument(2); var old = receipts.get(id);
-            receipts.put(id, new MobileOfflineRepository.Receipt(id, 10, old.payloadHash(), call.getArgument(3)));
+            receipts.put(id, new MobileOfflineRepository.Receipt(id, 10L, old.payloadHash(), call.getArgument(3)));
             return null;
         }).when(ledger).finishOperation(eq(52L), eq(34L), any(), anyString());
         lenient().when(ledger.receipt(eq(52L), eq(34L), any())).thenAnswer(call -> Optional.ofNullable(receipts.get(call.getArgument(2))));

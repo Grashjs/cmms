@@ -56,16 +56,25 @@ import type {
   StatusInput,
   PreparationRequest,
   PreparationSource,
-  OfflineEligibility
+  OfflineEligibility,
+  WorkOrderCreationOptions,
+  WorkOrderCreationInput
 } from './types';
-import { OfflineError } from './types';
+import { OFFLINE_LIMITS, OfflineError } from './types';
 import { offlineErrorKey } from './errors';
+import { PermissionEntity } from '../models/role';
 import { canVerifyDeviceOwner, verifyDeviceOwner } from './deviceOwner';
 import { OfflineLockScreen } from './OfflineLockScreen';
 import { readOfflinePreference, writeOfflinePreference } from './preference';
 
 type AccessGate = 'checking' | 'locked' | 'unlocked' | 'open' | 'denied';
 type ServerConnectionIssue = 'server' | 'session' | null;
+type CreationOptionsStatus =
+  | 'missing'
+  | 'downloading'
+  | 'ready'
+  | 'failed'
+  | 'refresh_failed';
 const workOrderEditors = new Set([
   'Tasks',
   'EditWorkOrder',
@@ -170,6 +179,7 @@ interface OfflineContextValue {
     taskId?: number
   ): Promise<void>;
   abandonOperation(operationId: string): Promise<void>;
+  abandonDeletedCreationDraft(workOrderId: number, id: string, revision: number): Promise<void>;
   restoreFileOperation(
     operationId: string,
     expectedDraftRevision: number | null,
@@ -183,6 +193,14 @@ interface OfflineContextValue {
     fileId: number,
     image: boolean
   ): Promise<{ localUpdateError?: unknown }>;
+  beginWorkOrderCreation(): Promise<WorkOrderCreationOptions>;
+  endWorkOrderCreation(): void;
+  creationOptionsStatus: CreationOptionsStatus | null;
+  commitWorkOrderCreation(
+    input: WorkOrderCreationInput,
+    previousId?: string,
+    incomplete?: boolean
+  ): Promise<string>;
   enabled: boolean;
   preferenceEnabled: boolean;
   eligibilityDenied: boolean;
@@ -270,6 +288,14 @@ const OfflineContext = createContext<OfflineContextValue>({
     throw new OfflineError('OFFLINE_DISABLED');
   },
   abandonTimeDraft: noop,
+  beginWorkOrderCreation: async () => {
+    throw new OfflineError('OFFLINE_DISABLED');
+  },
+  endWorkOrderCreation: () => {},
+  creationOptionsStatus: null,
+  commitWorkOrderCreation: async () => {
+    throw new OfflineError('OFFLINE_DISABLED');
+  },
   enabled: false,
   preferenceEnabled: false,
   eligibilityDenied: false,
@@ -296,6 +322,7 @@ const OfflineContext = createContext<OfflineContextValue>({
   commitAttachments: noop,
   abandonAttachmentDraft: noop,
   abandonOperation: noop,
+  abandonDeletedCreationDraft: noop,
   restoreFileOperation: noop,
   downloadFile: noop,
   openFile: noop,
@@ -333,6 +360,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const [preferenceOwner, setPreferenceOwner] = useState<string | null>(null);
   const [preferenceChanging, setPreferenceChanging] = useState(false);
   const [repository, setRepository] = useState<OfflineRepository | null>(null);
+  const [creationOptions, setCreationOptions] = useState<{
+    owner: OfflineRepository;
+    status: CreationOptionsStatus;
+  } | null>(null);
   const [prepared, setPrepared] = useState<PreparedWorkOrderSummary[]>([]);
   const [preparations, setPreparations] = useState<PreparationRequest[]>([]);
   const [readable, setReadable] = useState(false);
@@ -361,6 +392,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const accessGate = useRef<AccessGate>(supported ? 'checking' : 'open');
   const localChoice = useRef(false);
   const requestEligibleSync = useRef<(reason: string) => Promise<void>>(noop);
+  const openCreation = useRef<OfflineContextValue['beginWorkOrderCreation']>(
+    async () => {
+      throw new OfflineError('OFFLINE_DISABLED');
+    }
+  );
+  const closeCreation = useRef<() => void>(() => {});
   const enqueuePreparations =
     useRef<(ids: number[], source: PreparationSource) => Promise<void>>(noop);
   const resumeNotification = useRef<() => void>(() => {});
@@ -514,6 +551,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     protectedWork.current = false;
     localChoice.current = false;
     requestEligibleSync.current = noop;
+    openCreation.current = async () => {
+      throw new OfflineError('OFFLINE_DISABLED');
+    };
+    closeCreation.current = () => {};
     enqueuePreparations.current = noop;
     resumeNotification.current = () => {};
     changingChoice.current = false;
@@ -538,6 +579,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     setRenewing(false);
     setPreparedRuntime(null);
     setRepository(null);
+    setCreationOptions(null);
     setPrepared([]);
     setPreparations([]);
     setReadable(false);
@@ -731,6 +773,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         }
         reportError(failure);
       };
+      const boundWorkOrderIds = new Map<number, number>();
       const sync = new Coordinator(
         repo,
         client,
@@ -743,14 +786,24 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
               await checkServerSession();
           },
           canPrepare: canPrepareCopy,
+          canBindCreation: () => {
+            const route = navigationRef.getCurrentRoute()?.name;
+            return (
+              canPrepareCopy() &&
+              route !== 'AddWorkOrder' &&
+              !writes.current.size
+            );
+          },
           canRemoveCopy: (id) => {
             const route = navigationRef.getCurrentRoute();
+            const routeId = (route?.params as { id?: number })?.id;
             return (
               canUseOfflineFeature() &&
               canPrepareCopy() &&
               !writes.current.size &&
               (route?.name !== 'WODetails' ||
-                (route.params as { id?: number })?.id !== id)
+                (routeId !== id &&
+                  (routeId == null || boundWorkOrderIds.get(routeId) !== id)))
             );
           },
           onPreparationQueueChanged: (requests) => {
@@ -784,6 +837,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         (await repo.getPendingReleases()).length > 0 ||
         (await repo.allFiles()).length > 0;
       let preparedRevision = 0;
+      let creatingWorkOrder = false;
       const reconsiderProtection = async () => {
         if (!isCurrent() || preparingFirst || passRunning) return;
         const revision = preparedRevision;
@@ -798,7 +852,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         )
           return;
         protectedWork.current = needed;
-        if (!needed && accessGate.current !== 'denied') {
+        if (!needed && !creatingWorkOrder && accessGate.current !== 'denied') {
           changeGate('open');
           setReadable(false);
           setLockIssue('none');
@@ -832,6 +886,52 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           });
       };
       enqueuePreparations.current = updateQueue;
+      let lastCreationOptions = 0;
+      let refreshingCreationOptions = false;
+      let creationOptionsStatus: CreationOptionsStatus = 'missing';
+      const publishCreationOptions = (status: CreationOptionsStatus) => {
+        if (!isCurrent() || coordinator.current !== sync) return;
+        creationOptionsStatus = status;
+        setCreationOptions({ owner: repo, status });
+      };
+      const refreshCreationOptions = async (
+        ready: () => boolean,
+        retry: boolean
+      ) => {
+        const allowed = () =>
+          ready() &&
+          authRef.current.hasCreatePermission(PermissionEntity.WORK_ORDERS);
+        const previous = creationOptionsStatus;
+        const hasCopy = previous === 'ready' || previous === 'refresh_failed';
+        if (
+          !allowed() ||
+          refreshingCreationOptions ||
+          (!retry && Date.now() - lastCreationOptions < 5 * 60_000)
+        )
+          return;
+        refreshingCreationOptions = true;
+        try {
+          const saved = await sync.refreshWorkOrderCreationOptions(allowed, () => {
+            lastCreationOptions = Date.now();
+            if (!hasCopy) publishCreationOptions('downloading');
+          });
+          if (saved) publishCreationOptions('ready');
+          else {
+            lastCreationOptions = 0;
+            publishCreationOptions(previous);
+          }
+        } catch (failure) {
+          if (
+            allowed() &&
+            failure instanceof OfflineApiError &&
+            failure.code === 'OFFLINE_NOT_AUTHORIZED'
+          )
+            reportError(failure);
+          publishCreationOptions(hasCopy ? 'refresh_failed' : 'failed');
+        } finally {
+          refreshingCreationOptions = false;
+        }
+      };
       requestEligibleSync.current = async (reason) => {
         const ready = () =>
           canQueue() && coordinator.current === sync && network.current;
@@ -852,13 +952,33 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
                 (request) => request.state !== 'FAILED'
               )
             ) {
-              if (['start', 'network', 'foreground', 'connection'].includes(reason)) {
+              if (
+                [
+                  'start',
+                  'network',
+                  'foreground',
+                  'connection',
+                  'enabled'
+                ].includes(reason)
+              ) {
                 try {
                   await checkServerSession();
-                  if (!ready() || accessGate.current !== 'open' || preparingFirst) return;
+                  if (
+                    !ready() ||
+                    accessGate.current !== 'open' ||
+                    preparingFirst
+                  )
+                    return;
                   const eligibility = await sync.checkEligibilityOnly();
-                  if (ready() && accessGate.current === 'open' && !preparingFirst)
+                  if (
+                    ready() &&
+                    accessGate.current === 'open' &&
+                    !preparingFirst
+                  ) {
                     await applyEligibility(eligibility);
+                    if (eligibility.eligible && eligibility.enabled && ready())
+                      void refreshCreationOptions(ready, reason === 'connection');
+                  }
                 } catch (failure) {
                   if (ready() && accessGate.current === 'open') reportSyncError(failure);
                 }
@@ -905,12 +1025,17 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           }
           if (!ready() || !canUseOfflineFeature()) return;
           hadRelease = (await repo.getPendingReleases()).length > 0;
-          try {
-            await sync.trigger(reason);
-          } catch {
-            // The coordinator has already reported the failure and scheduled any retry.
-            return;
-          }
+          // The catalogue has its own eligibility check on the server. A failed
+          // snapshot or pending mutation must not prevent it from being downloaded.
+          await sync.trigger(reason).catch(() => undefined);
+          if (
+            ready() &&
+            canUseOfflineFeature() &&
+            !authRef.current.localSession &&
+            !serverIssueRef.current &&
+            (await checkAccess.current())
+          )
+            void refreshCreationOptions(ready, reason === 'connection');
         } finally {
           if (first) preparingFirst = false;
           if (
@@ -933,6 +1058,11 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       const acceptPrepared = (items: PreparedWorkOrderSummary[]) => {
         if (!isCurrent()) return;
         const revision = ++preparedRevision;
+        boundWorkOrderIds.clear();
+        for (const item of items) {
+          if (item.creation && item.id > 0)
+            boundWorkOrderIds.set(item.creation.localId, item.id);
+        }
         preparedIds.current = new Set(items.map((item) => item.id));
         setPrepared(items);
         if (items.length) {
@@ -946,6 +1076,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
               protectedWork.current = needed;
               if (
                 !needed &&
+                !creatingWorkOrder &&
                 !preparingFirst &&
                 !passRunning &&
                 accessGate.current === 'unlocked'
@@ -969,12 +1100,14 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         stopPreparedObservation.current = () => observed.unsubscribe();
       };
       startPreparedObservation.current = observePrepared;
-      const unlock = async () => {
+      const unlock = async (forCreation = false) => {
+        const startingGate = accessGate.current;
         if (
           unlockingNow.current ||
           !isCurrent() ||
           !foreground.current ||
-          accessGate.current !== 'locked'
+          (startingGate !== 'locked' &&
+            !(forCreation && startingGate === 'open'))
         )
           return;
         unlockingNow.current = true;
@@ -983,9 +1116,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         const stillWaiting = () =>
           isCurrent() &&
           gateEpoch.current === expectedEpoch &&
-          accessGate.current === 'locked';
+          accessGate.current === startingGate;
         try {
           if (!(await canVerifyDeviceOwner())) {
+            if (forCreation) throw new OfflineError('DEVICE_LOCK_REQUIRED');
             if (stillWaiting()) setLockIssue('unavailable');
             return;
           }
@@ -994,6 +1128,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           );
           if (!stillWaiting()) return;
           if (!before || serverContextKey(before.context) !== key) {
+            if (forCreation)
+              throw new OfflineError('LOCAL_AUTHORIZATION_REQUIRED');
             setLockIssue('authorization');
             return;
           }
@@ -1004,6 +1140,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           });
           if (!stillWaiting()) return;
           if (result !== 'verified') {
+            if (forCreation)
+              throw new OfflineError(
+                result === 'cancelled'
+                  ? 'DEVICE_UNLOCK_CANCELLED'
+                  : 'DEVICE_UNLOCK_FAILED'
+              );
             setLockIssue(result);
             return;
           }
@@ -1021,15 +1163,16 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           }
           protectedWork.current = needed;
           acceptPrepared(items);
-          changeGate(needed ? 'unlocked' : 'open');
+          changeGate(needed || forCreation ? 'unlocked' : 'open');
           canWrite.current = true;
-          setReadable(needed);
+          setReadable(needed || forCreation);
           setLockIssue('none');
           observePrepared();
           resumeNotification.current();
           if (network.current)
             void requestEligibleSync.current('unlock').catch(reportError);
         } catch (failure) {
+          if (forCreation) throw failure;
           if (stillWaiting()) {
             setLockIssue('storage');
             reportError(failure);
@@ -1038,6 +1181,34 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
           if (currentSequence === sequence.current) unlockingNow.current = false;
           if (isCurrent()) setUnlocking(false);
         }
+      };
+      openCreation.current = async () => {
+        if (
+          !canQueue() ||
+          !authRef.current.hasCreatePermission(PermissionEntity.WORK_ORDERS)
+        )
+          throw new OfflineError('OFFLINE_DISABLED');
+        creatingWorkOrder = true;
+        try {
+          if (accessGate.current === 'open') await unlock(true);
+          if (
+            !canQueue() ||
+            !canUseOfflineFeature() ||
+            !(await checkAccess.current())
+          )
+            throw new OfflineError('OFFLINE_DISABLED');
+          const options = await repo.getWorkOrderCreationOptions();
+          if (!canQueue() || !canUseOfflineFeature())
+            throw new OfflineError('CONTEXT_CHANGED');
+          return options;
+        } catch (failure) {
+          creatingWorkOrder = false;
+          throw failure;
+        }
+      };
+      closeCreation.current = () => {
+        creatingWorkOrder = false;
+        if (isCurrent()) void reconsiderProtection().catch(reportError);
       };
       const renew = async () => {
         const startingGate = accessGate.current;
@@ -1256,6 +1427,16 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       const initialItems = await repo.getPreparedWorkOrderSummaries();
       const needsLock = await hasProtectedWork(initialItems);
       if (!isCurrent()) return;
+      if (authRef.current.hasCreatePermission(PermissionEntity.WORK_ORDERS)) {
+        try {
+          publishCreationOptions(
+            (await repo.hasWorkOrderCreationOptions()) ? 'ready' : 'missing'
+          );
+        } catch {
+          publishCreationOptions('failed');
+        }
+      }
+      if (!isCurrent()) return;
       protectedWork.current = needsLock;
       acceptPrepared(initialItems);
       if (supported) {
@@ -1331,7 +1512,13 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
             const hasWork =
               (await repo.getPreparationRequests()).some(
                 (request) => request.state !== 'FAILED'
-              ) || (await repo.getRetirementCandidates('closure')).length > 0;
+              ) ||
+              (await repo.getRetirementCandidates('closure')).length > 0 ||
+              ([...preparedIds.current].filter((id) => id > 0).length >
+                OFFLINE_LIMITS.preparedWorkOrders &&
+                (await repo.getRetirementCandidates('capacity')).length > 0) ||
+              (route?.name !== 'AddWorkOrder' &&
+                (await repo.pendingLocalCreations()).length > 0);
             if (hasWork && canQueue())
               await requestEligibleSync.current('navigation');
           })().catch((error) => {
@@ -1598,6 +1785,34 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       void requestRenewal.current();
   }, [enabled, initialized, transportAvailable, lockIssue]);
   const value: OfflineContextValue = {
+    beginWorkOrderCreation: () => openCreation.current(),
+    endWorkOrderCreation: () => closeCreation.current(),
+    creationOptionsStatus:
+      enabled &&
+      !lockVisible &&
+      !preferenceChanging &&
+      !transitioning &&
+      auth.isAuthenticated &&
+      auth.user &&
+      auth.hasCreatePermission(PermissionEntity.WORK_ORDERS) &&
+      creationOptions?.owner === repository
+        ? creationOptions.status
+        : null,
+    commitWorkOrderCreation: (input, previousId, incomplete) =>
+      persistTime(async (repo) => {
+        if (!authRef.current.hasCreatePermission(PermissionEntity.WORK_ORDERS))
+          throw new OfflineError('EDIT_FORBIDDEN');
+        const id = await repo.commitWorkOrderCreation(
+          input,
+          auth.user.companyId,
+          auth.user.id,
+          previousId,
+          incomplete,
+          authRef.current.hasViewPermission(PermissionEntity.WORK_ORDERS)
+        );
+        protectedWork.current = true;
+        return id;
+      }, true),
     saveStatusDraft: (id, input, revision) => {
       const writing = persistTime((repo) =>
         repo.saveStatusDraft(id, input, revision)
@@ -1813,6 +2028,12 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       persist(async () => {
         if (!repository) throw new OfflineError('OFFLINE_DISABLED');
         await repository.abandonOperation(id);
+        await fileStore.current?.cleanup();
+      }),
+    abandonDeletedCreationDraft: (workOrderId, id, revision) =>
+      persist(async () => {
+        if (!repository) throw new OfflineError('OFFLINE_DISABLED');
+        await repository.abandonDeletedCreationDraft(workOrderId, id, revision);
         await fileStore.current?.cleanup();
       }),
     downloadFile: async (workOrderId, id) => {

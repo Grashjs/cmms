@@ -1,5 +1,9 @@
 import type WorkOrder from '../models/workOrder';
-import type { Task } from '../models/tasks';
+import type { Priority } from '../models/workOrder';
+import type { AssetMiniDTO } from '../models/asset';
+import type { LocationMiniDTO } from '../models/location';
+import type { CustomField } from '../models/customField';
+import type { Task, TaskType } from '../models/tasks';
 import type Comment from '../models/comment';
 import type { AssetDTO } from '../models/asset';
 import type Labor from '../models/labor';
@@ -75,6 +79,18 @@ export interface ClosureRequirements {
   hasParts: boolean;
   hasCosts: boolean;
 }
+
+export function validClosureRequirements(closure: ClosureRequirements): boolean {
+  return (
+    !!closure &&
+    Array.isArray(closure.requiredFields) &&
+    closure.requiredFields.every((field) => typeof field === 'string') &&
+    ([
+      'askFeedback', 'requiredSignature', 'canChangeStatus',
+      'canCaptureSignature', 'hasParts', 'hasCosts'
+    ] as const).every((field) => typeof closure[field] === 'boolean')
+  );
+}
 export interface ClosureCheck {
   field:
     | 'completeFiles'
@@ -123,6 +139,7 @@ export interface OfflineStatusView {
   available: boolean;
   unavailableReason: string | null;
   closure: ClosureRequirements | null;
+  completionRulesAvailable: boolean;
   closureChecks: ClosureCheck[];
   serverRevision: number;
   serverStatus: WorkOrderStatus | null;
@@ -180,7 +197,70 @@ export type TimeOperation =
       time: TimePayload;
       predecessorOperationId?: string;
     });
+export interface WorkOrderCreationOptions {
+  observedAt?: string;
+  assets: (AssetMiniDTO & { locationId: number | null })[];
+  locations: LocationMiniDTO[];
+  customFields: CustomField[];
+  timePermissions?: TimePermissions | null;
+  closure?: ClosureRequirements | null;
+}
+
+export interface WorkOrderCreationReference {
+  id: number;
+  name: string;
+}
+
+export interface WorkOrderCreationInput {
+  title: string;
+  description?: string;
+  priority?: Priority;
+  dueDate?: string;
+  estimatedStartDate?: string;
+  estimatedDuration?: number;
+  assetId?: number;
+  locationId?: number;
+  requiredSignature?: boolean;
+  customFields: { id: number; value: string }[];
+  tasks?: { label: string; taskType: TaskType; options?: string[] }[];
+  completion?: {
+    primaryUser?: WorkOrderCreationReference;
+    assignedTo?: WorkOrderCreationReference[];
+    team?: WorkOrderCreationReference;
+    category?: WorkOrderCreationReference;
+    image?: WorkOrderCreationReference;
+    files?: WorkOrderCreationReference[];
+  };
+}
+
+export interface LocalWorkOrderCreation {
+  id: string;
+  localId?: number;
+  input: WorkOrderCreationInput;
+  status: OperationStatus | 'DRAFT';
+  attemptCount: number;
+  receipt?: OperationReceipt;
+}
+
+export function canEditWorkOrderCreation(creation?: LocalWorkOrderCreation) {
+  return (
+    !!creation &&
+    (['REJECTED', 'CONFLICT'].includes(creation.status) ||
+      (creation.status === 'QUEUED' && creation.attemptCount === 0))
+  );
+}
+
+export function canSyncWorkOrderCreation(creation?: LocalWorkOrderCreation) {
+  return !!creation &&
+    ['QUEUED', 'SENDING', 'UNKNOWN', 'APPLIED'].includes(creation.status);
+}
+
 export type OperationRequest =
+  | (Omit<OperationIdentity, 'workOrderId'> & {
+      type: 'CREATE_WORK_ORDER';
+      workOrderId?: never;
+      workOrderCreation: WorkOrderCreationInput;
+    })
   | TimeOperation
   | StatusOperation
   | (TaskOperationIdentity & { type: 'SET_TASK_VALUE'; value: string })
@@ -311,6 +391,11 @@ export interface OperationReceipt {
   timeResult?: TimeResult;
   startReceipt?: OperationReceipt;
   statusResult?: StatusResult;
+  createdWorkOrder?: {
+    id: number;
+    customId: string;
+    tasks?: { id: number; version: number }[];
+  };
   visibility?:
     | 'VISIBLE'
     | 'COMMENT_DELETED'
@@ -511,7 +596,7 @@ export type PreparedWorkOrderSummary = Omit<
   | 'labors'
   | 'timePermissions'
   | 'timerStatusRevision'
->;
+> & { creation?: { operationId: string; localId: number; prepared?: boolean } };
 
 export type PreparationSource = 'MANUAL' | 'OPEN' | 'NOTIFICATION';
 export interface PreparationRequest {
@@ -532,6 +617,7 @@ export interface WorkOrderActivity {
 
 export interface PendingWork {
   periodId?: string;
+  activeTimer?: boolean;
   operationType?: OperationRequest['type'];
   kind: 'DRAFT' | 'OPERATION';
   id: string;
@@ -551,6 +637,14 @@ export interface PendingWork {
   // Never expose a withdrawn target's title, server data or local value.
   label?: string;
   value?: string;
+}
+
+export function canSyncPendingWork(item: PendingWork) {
+  return item.kind === 'OPERATION' && (
+    ['SENDING', 'UNKNOWN', 'APPLIED'].includes(item.status) ||
+    (item.status === 'QUEUED' && item.targetAvailable &&
+      (!item.reason || item.reason === 'STATUS_DEPENDENCY_PENDING'))
+  );
 }
 
 export class OfflineError extends Error {
@@ -652,18 +746,7 @@ export function assertSnapshot(snapshot: OfflineSnapshot): void {
   }
   if (
     snapshot.closure &&
-    (!Array.isArray(snapshot.closure.requiredFields) ||
-      snapshot.closure.requiredFields.some(
-        (field) => typeof field !== 'string'
-      ) ||
-      [
-        'askFeedback',
-        'requiredSignature',
-        'canChangeStatus',
-        'canCaptureSignature',
-        'hasParts',
-        'hasCosts'
-      ].some((key) => typeof snapshot.closure![key] !== 'boolean') ||
+    (!validClosureRequirements(snapshot.closure) ||
       !Number.isSafeInteger(snapshot.timerStatusRevision) ||
       snapshot.timerStatusRevision! < 0)
   )

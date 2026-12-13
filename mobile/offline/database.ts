@@ -30,9 +30,17 @@ export class OfflineAssetRecord extends Model {
   static table = 'offline_assets';
 }
 
+class OfflineWorkOrderOptionsRecord extends Model {
+  static table = 'offline_work_order_options';
+}
+
 export const offlineSchema = appSchema({
   version: 1,
   tables: [
+    tableSchema({
+      name: 'offline_work_order_options',
+      columns: [{ name: 'payload', type: 'string' }]
+    }),
     tableSchema({
       name: 'offline_files',
       columns: [
@@ -131,6 +139,7 @@ export async function createOfflineDatabase(
       OfflineCleanupRecord,
       OfflineDraftClockRecord,
       OfflineFileRecord,
+      OfflineWorkOrderOptionsRecord,
       OfflineAssetRecord
     ]
   });

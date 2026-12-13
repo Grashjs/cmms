@@ -27,7 +27,7 @@ import { openLibraryWithPermission } from '../../utils/mediaPermissions';
 import InAppCamera from '../../components/InAppCamera';
 import { taskPatch } from '../../offline/runtime';
 import { useOffline } from '../../offline/OfflineProvider';
-import { useOfflineWorkOrder } from '../../offline/hooks';
+import { useOfflineWorkOrder, useWorkOrderId } from '../../offline/hooks';
 import { OfflineStatus } from '../../offline/components/OfflineWorkPanel';
 import { Button, Text } from 'react-native-paper';
 import { useSelector } from '../../store';
@@ -79,7 +79,8 @@ export default function TasksScreen({
   const { hasCreatePermission, hasFeature } = useAuth();
   const canAddFiles = hasCreatePermission(PermissionEntity.FILES) && hasFeature(PlanFeature.FILE);
 
-  const { tasksProps = EMPTY_TASKS, workOrderId } = route.params;
+  const { tasksProps = EMPTY_TASKS } = route.params;
+  const workOrderId = useWorkOrderId(route.params.workOrderId);
   const offline = useOffline();
   const prepared = useOfflineWorkOrder(workOrderId);
   const isPrepared =
@@ -135,6 +136,7 @@ export default function TasksScreen({
   useEffect(() => {
     if (
       offline.initialized &&
+      workOrderId > 0 &&
       !isPrepared &&
       !connectedTasks &&
       (!offline.enabled || offline.networkAvailable)

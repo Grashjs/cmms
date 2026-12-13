@@ -4,6 +4,9 @@ import com.grash.dto.TaskPatchDTO;
 import com.grash.exception.CustomException;
 import com.grash.mapper.TaskMapper;
 import com.grash.model.Task;
+import com.grash.model.TaskBase;
+import com.grash.model.WorkOrder;
+import com.grash.model.PreventiveMaintenance;
 import com.grash.model.User;
 import com.grash.model.enums.workflow.WFMainCondition;
 import com.grash.repository.TaskRepository;
@@ -29,6 +32,16 @@ public class TaskService {
     private final TaskMapper taskMapper;
     private final EntityManager em;
     private final WorkflowService workflowService;
+
+    @Transactional
+    public Task create(TaskBase base, WorkOrder workOrder, PreventiveMaintenance preventiveMaintenance) {
+        String value = switch (base.getTaskType()) {
+            case SUBTASK -> "OPEN";
+            case INSPECTION -> "FLAG";
+            default -> "";
+        };
+        return create(new Task(base, workOrder, preventiveMaintenance, value));
+    }
 
     @Transactional
     public Task create(Task Task) {

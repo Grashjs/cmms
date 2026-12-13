@@ -9,17 +9,28 @@ import java.util.UUID;
 import java.util.List;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonPropertyOrder({"operationId", "companyId", "userId", "workOrderId", "taskId", "type", "baseVersion", "value", "occurredAt", "notes", "content", "predecessorOperationId", "fileTransferIds", "addTransferIds", "imageChange", "time", "statusChange", "commentId", "baseCommentUpdatedAt"})
+@JsonPropertyOrder({"operationId", "companyId", "userId", "workOrderId", "taskId", "type", "baseVersion", "value", "occurredAt", "notes", "content", "predecessorOperationId", "fileTransferIds", "addTransferIds", "imageChange", "time", "statusChange", "commentId", "baseCommentUpdatedAt", "workOrderCreation"})
 public record MobileOfflineOperation(@NotNull UUID operationId, @NotNull @Positive Long companyId,
-                                     @NotNull @Positive Long userId, @NotNull @Positive Long workOrderId,
+                                     @NotNull @Positive Long userId, @Positive Long workOrderId,
                                      @Positive Long taskId, @NotNull Type type,
                                      @Min(0) Long baseVersion, String value,
                                      @NotNull Instant occurredAt, String notes, String content,
                                      UUID predecessorOperationId, List<UUID> fileTransferIds, List<UUID> addTransferIds, @jakarta.validation.Valid ImageChange imageChange,
                                      MobileOfflineTime time, MobileOfflineStatusChange statusChange,
-                                     @Positive Long commentId, Instant baseCommentUpdatedAt) {
+                                     @Positive Long commentId, Instant baseCommentUpdatedAt, MobileOfflineWorkOrderCreation workOrderCreation) {
     public enum Type { SET_TASK_VALUE, SET_TASK_NOTES, CREATE_COMMENT, UPDATE_COMMENT, DELETE_COMMENT, ADD_TASK_IMAGES, UPDATE_WORK_ORDER_ATTACHMENTS,
-        START_TIMER, STOP_TIMER, CREATE_MANUAL_TIME, CHANGE_WORK_ORDER_STATUS }
+        START_TIMER, STOP_TIMER, CREATE_MANUAL_TIME, CHANGE_WORK_ORDER_STATUS, CREATE_WORK_ORDER }
+
+    public MobileOfflineOperation(UUID operationId, Long companyId, Long userId, Long workOrderId,
+                                  Long taskId, Type type, Long baseVersion, String value, Instant occurredAt,
+                                  String notes, String content, UUID predecessorOperationId,
+                                  List<UUID> fileTransferIds, List<UUID> addTransferIds, ImageChange imageChange,
+                                  MobileOfflineTime time, MobileOfflineStatusChange statusChange,
+                                  Long commentId, Instant baseCommentUpdatedAt) {
+        this(operationId, companyId, userId, workOrderId, taskId, type, baseVersion, value, occurredAt,
+                notes, content, predecessorOperationId, fileTransferIds, addTransferIds, imageChange,
+                time, statusChange, commentId, baseCommentUpdatedAt, null);
+    }
 
     public MobileOfflineOperation(UUID operationId, Long companyId, Long userId, Long workOrderId,
                                   Long taskId, Type type, Long baseVersion, String value, Instant occurredAt,
@@ -66,7 +77,13 @@ public record MobileOfflineOperation(@NotNull UUID operationId, @NotNull @Positi
     @AssertTrue(message = "INVALID_OFFLINE_REQUEST")
     public boolean isShapeValid() {
         if (type == null || operationId == null || companyId == null || companyId <= 0 || userId == null || userId <= 0
-                || workOrderId == null || workOrderId <= 0 || occurredAt == null) return false;
+                || occurredAt == null) return false;
+        if (type == Type.CREATE_WORK_ORDER)
+            return workOrderId == null && workOrderCreation != null && taskId == null && time == null
+                    && statusChange == null && predecessorOperationId == null && fileTransferIds == null
+                    && addTransferIds == null && imageChange == null && commentId == null && baseCommentUpdatedAt == null
+                    && baseVersion == null && value == null && notes == null && content == null;
+        if (workOrderId == null || workOrderId <= 0 || workOrderCreation != null) return false;
         if ((fileTransferIds != null && fileTransferIds.stream().anyMatch(java.util.Objects::isNull))
                 || (addTransferIds != null && addTransferIds.stream().anyMatch(java.util.Objects::isNull))) return false;
         boolean noAttachments = fileTransferIds == null && addTransferIds == null && imageChange == null;

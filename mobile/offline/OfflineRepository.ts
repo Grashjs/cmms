@@ -1,11 +1,14 @@
 import { Database, Model, Q } from '@nozbe/watermelondb';
-import { combineLatest } from 'rxjs';
+import { combineLatest, merge } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import type WorkOrder from '../models/workOrder';
 import type Comment from '../models/comment';
 import {
   assertSnapshot,
   LocalOperation,
+  LocalWorkOrderCreation,
+  WorkOrderCreationInput,
+  WorkOrderCreationOptions,
   OfflineError,
   OfflineSnapshot,
   OfflineTask,
@@ -47,6 +50,7 @@ import {
   StatusOperation,
   OfflineStatusView,
   ClosureCheck,
+  validClosureRequirements,
   PreparationRequest,
   PreparationSource
 } from './types';
@@ -57,11 +61,18 @@ const DRAFTS = 'offline_drafts';
 const OPERATIONS = 'offline_operations';
 const FILES = 'offline_files';
 const ASSETS = 'offline_assets';
+const WORK_ORDER_OPTIONS = 'offline_work_order_options';
+const CREATION_PREFIX = 'local-work-order:';
 const attachmentDraftId = (workOrderId: number, taskId?: number) =>
   taskId == null
     ? `work-order:${workOrderId}:attachments`
     : `task:${taskId}:attachments`;
-type AssetAccess = { observedAt: string; canRead: boolean; canScan: boolean };
+type AssetAccess = {
+  observedAt: string;
+  canRead: boolean;
+  canScan: boolean;
+  lastDeniedAt?: string;
+};
 type AssetCopy = {
   asset: OfflineAsset;
   refs: number[];
@@ -71,6 +82,7 @@ type AssetCopy = {
 type StoredSnapshot = OfflineSnapshot & {
   keepCompletedCopy?: boolean;
   removeAfterOperationId?: string;
+  creation?: PreparedWorkOrderSummary['creation'] & { taskIds: number[] };
 };
 type PreparationQueue = {
   requests: PreparationRequest[];
@@ -378,15 +390,19 @@ export class OfflineRepository {
     this.assertStorage();
     await this.database.write(async () => {
       const workOrderId = String(snapshot.workOrder.id);
-      const [existing, count, oldTasks] = await Promise.all([
+      const [existing, oldTasks] = await Promise.all([
         this.find(WORK_ORDERS, workOrderId),
-        this.collection(WORK_ORDERS).query().fetchCount(),
         this.collection(TASKS)
           .query(Q.where('work_order_id', workOrderId))
           .fetch()
       ]);
-      if (!existing && count >= OFFLINE_LIMITS.preparedWorkOrders) {
-        throw new OfflineError('PREPARED_LIMIT');
+      if (!existing) {
+        const copies = await this.getPreparedWorkOrderSummaries();
+        if (
+          copies.filter(({ id }) => id > 0).length >=
+          OFFLINE_LIMITS.preparedWorkOrders
+        )
+          throw new OfflineError('PREPARED_LIMIT');
       }
       if (
         (expectedAvailabilityRevision !== undefined &&
@@ -518,7 +534,8 @@ export class OfflineRepository {
             (firstPreparation?.manual &&
               snapshot.workOrder.status === 'COMPLETE') ||
             undefined,
-          removeAfterOperationId
+          removeAfterOperationId,
+          creation: previousSnapshot?.creation
         }),
         prepared_at: snapshot.preparedAt,
         available: true,
@@ -743,12 +760,689 @@ export class OfflineRepository {
     return row;
   }
 
-  private createOperation(request: OperationRequest, revision: number) {
+  async storeWorkOrderCreationOptions(options: WorkOrderCreationOptions) {
+    this.assertStorage();
+    await this.database.write(async () => {
+      const row = await this.find(WORK_ORDER_OPTIONS, 'options');
+      const fields = { payload: JSON.stringify(options) };
+      await this.commit([
+        row
+          ? this.change(row, fields)
+          : this.create(WORK_ORDER_OPTIONS, 'options', fields)
+      ]);
+    });
+  }
+
+  async hasWorkOrderCreationOptions(): Promise<boolean> {
+    this.assertStorage();
+    return (await this.collection(WORK_ORDER_OPTIONS).query().fetchCount()) > 0;
+  }
+
+  async getWorkOrderCreationOptions(): Promise<WorkOrderCreationOptions> {
+    this.assertStorage();
+    return this.database.read(async () => {
+      const [row, authorization] = await Promise.all([
+        this.find(WORK_ORDER_OPTIONS, 'options'),
+        this.find(ASSETS, 'access')
+      ]);
+      const options: WorkOrderCreationOptions = row
+        ? json<WorkOrderCreationOptions>(row)
+        : { assets: [], locations: [], customFields: [] };
+      const access = authorization && json<AssetAccess>(authorization);
+      const deniedAt = access?.canRead ? access.lastDeniedAt : access?.observedAt;
+      const catalogueTime = options.observedAt
+        ? Date.parse(options.observedAt)
+        : -Infinity;
+      if (
+        row && deniedAt && Date.parse(deniedAt) >= catalogueTime
+      )
+        return { ...options, assets: [] };
+      if (row && !options.assets.length) return options;
+      if (!row && !access?.canRead) return options;
+      if (row) {
+        // A downloaded list is already permission-filtered. An empty list is
+        // authoritative, and older prepared projections must not add to it.
+        const assetRows = await this.collection(ASSETS)
+          .query(Q.where('id', Q.oneOf(options.assets.map(({ id }) => String(id)))))
+          .fetch();
+        const withdrawn = new Set(
+          assetRows.map((assetRow) => json<AssetCopy>(assetRow))
+            .filter((copy) => !copy.available && Date.parse(copy.observedAt) >= catalogueTime)
+            .map(({ asset }) => asset.id)
+        );
+        return {
+          ...options,
+          assets: options.assets.filter(({ id }) => !withdrawn.has(id))
+        };
+      }
+      const [rows, available] = await Promise.all([
+        this.collection(ASSETS).query(Q.where('id', Q.notEq('access'))).fetch(),
+        this.collection(WORK_ORDERS).query(Q.where('available', true)).fetchIds()
+      ]);
+      const copies = new Set(available.map(Number));
+      const assets: WorkOrderCreationOptions['assets'] = [];
+      for (const row of rows) {
+        const { asset, refs, available, observedAt } = json<AssetCopy>(row);
+        if (
+          !available || !refs.some((id) => copies.has(id)) ||
+          (deniedAt && Date.parse(observedAt) < Date.parse(deniedAt))
+        ) continue;
+        assets.push({
+          id: asset.id,
+          name: asset.name,
+          customId: asset.customId,
+          parentId: null,
+          locationId: null
+        });
+      }
+      return { ...options, assets };
+    });
+  }
+
+  observeWorkOrderCreationOptions() {
+    return combineLatest([
+      this.collection(WORK_ORDER_OPTIONS).query().observeWithColumns(['payload']),
+      this.collection(ASSETS).query().observeWithColumns(['payload']),
+      this.collection(WORK_ORDERS).query().observeWithColumns(['available'])
+    ]).pipe(switchMap(() => this.getWorkOrderCreationOptions()));
+  }
+
+  private async creationCopy(operationId: string) {
+    const rows = await this.collection(WORK_ORDERS).query().fetch();
+    return rows.find(
+      (row) => json<StoredSnapshot>(row).creation?.operationId === operationId
+    );
+  }
+
+  private localCreationSnapshot(
+    input: WorkOrderCreationInput,
+    options: WorkOrderCreationOptions | null,
+    userId: number,
+    creation: NonNullable<StoredSnapshot['creation']>,
+    canView: boolean
+  ): StoredSnapshot {
+    const at = new Date(this.now()).toISOString();
+    const workOrder: WorkOrder = {
+      id: creation.localId,
+      customId: '',
+      title: input.title,
+      description: input.description || '',
+      priority: input.priority || 'NONE',
+      dueDate: input.dueDate,
+      estimatedStartDate: input.estimatedStartDate,
+      estimatedDuration: input.estimatedDuration ?? 1,
+      createdAt: at,
+      createdBy: userId,
+      updatedAt: at,
+      updatedBy: userId,
+      requiredSignature: !!input.requiredSignature,
+      status: 'OPEN',
+      timerStatusRevision: 0,
+      archived: false,
+      category: null,
+      completedBy: null,
+      completedOn: null,
+      parentRequest: null,
+      parentPreventiveMaintenance: null,
+      signature: null,
+      feedback: null,
+      audioDescription: null,
+      image: null,
+      primaryUser: null,
+      team: null,
+      asset: options?.assets.find((item) => item.id === input.assetId),
+      location: options?.locations.find((item) => item.id === input.locationId),
+      files: [],
+      assignedTo: [],
+      customers: [],
+      customFieldValues: input.customFields.flatMap((value) => {
+        const field = options?.customFields.find(
+          (item) => item.id === value.id
+        );
+        return field ? [{ customField: field, value: value.value }] : [];
+      })
+    };
+    return {
+      creation,
+      workOrder,
+      tasks: (input.tasks ?? []).map((task, index) => {
+        const id = creation.taskIds[index];
+        return {
+          id,
+          version: 0,
+          value:
+            task.taskType === 'SUBTASK'
+              ? 'OPEN'
+              : task.taskType === 'INSPECTION'
+              ? 'FLAG'
+              : '',
+          notes: '',
+          images: [],
+          createdAt: at,
+          createdBy: userId,
+          updatedAt: at,
+          updatedBy: userId,
+          taskBase: {
+            id,
+            label: task.label,
+            taskType: task.taskType,
+            options: task.options?.map((label, optionId) => ({
+              id: optionId,
+              label
+            }))
+          }
+        };
+      }),
+      comments: [],
+      history: [],
+      labors: [],
+      preparedAt: at,
+      complete: true,
+      canEdit: canView,
+      canComment: canView,
+      timePermissions: canView
+        ? options?.timePermissions ?? NO_TIME_PERMISSIONS
+        : NO_TIME_PERMISSIONS,
+      timerStatusRevision: 0,
+      closure: {
+        requiredFields: [],
+        askFeedback: false,
+        requiredSignature: !!input.requiredSignature,
+        canChangeStatus: canView,
+        canCaptureSignature: false,
+        hasParts: false,
+        hasCosts: false
+      }
+    };
+  }
+
+  async commitWorkOrderCreation(
+    input: WorkOrderCreationInput,
+    companyId: number,
+    userId: number,
+    previousId?: string,
+    incomplete = false,
+    canView = true
+  ) {
+    this.assertStorage();
+    const options = incomplete
+      ? null
+      : await this.getWorkOrderCreationOptions();
+    return this.database.write(async () => {
+      const operationId = this.options.uuid();
+      const previous = previousId && (await this.find(OPERATIONS, previousId));
+      const draft =
+        previousId && !previous && (await this.find(DRAFTS, previousId));
+      if (previousId && !previous && !draft)
+        throw new OfflineError('OPERATION_MISSING');
+      let previousInput: WorkOrderCreationInput | undefined;
+      if (previous) {
+        const operation = this.operation(previous);
+        if (
+          operation.request.type !== 'CREATE_WORK_ORDER' ||
+          !this.canAbandonKnownOperation(operation)
+        )
+          throw new OfflineError('RESULT_UNKNOWN');
+        previousInput = operation.request.workOrderCreation;
+      }
+      if (
+        draft &&
+        !String(raw(draft, 'work_order_id')).startsWith(CREATION_PREFIX)
+      )
+        throw new OfflineError('OPERATION_MISSING');
+      const prior = previous || draft;
+      const existing = previous && (await this.creationCopy(previous.id));
+      const copy = existing ? json<StoredSnapshot>(existing) : null;
+      if (copy && incomplete) throw new OfflineError('INVALID_OFFLINE_REQUEST');
+      if (
+        copy && JSON.stringify(input.tasks ?? []) !== JSON.stringify(previousInput?.tasks ?? [])
+      )
+        throw new OfflineError('WORK_PENDING');
+      const key = prior
+        ? String(raw(prior, 'work_order_id'))
+        : CREATION_PREFIX + operationId;
+      if (utf8ByteLength(JSON.stringify(input)) > OFFLINE_LIMITS.snapshotBytes)
+        throw new OfflineError('REQUEST_TOO_LARGE');
+      const revision = await this.nextDraftRevision();
+      const taskCount = input.tasks?.length ?? 0;
+      const clock = revision.revision + (incomplete || copy ? 0 : taskCount);
+      const taskItems = (input.tasks ?? []).reduce((count, task) => count + 2 + (task.options?.length ?? 0), 1);
+      if (taskCount > OFFLINE_LIMITS.tasks || taskItems > OFFLINE_LIMITS.snapshotItems || !Number.isSafeInteger(clock))
+        throw new OfflineError('REQUEST_TOO_LARGE');
+      const snapshot = incomplete
+        ? null
+        : this.localCreationSnapshot(
+            input,
+            options,
+            userId,
+            {
+              operationId,
+              localId: copy?.creation.localId ?? -revision.revision,
+              taskIds:
+                copy?.creation.taskIds ??
+                (input.tasks ?? []).map(
+                  (_, index) => -revision.revision - index - 1
+                )
+            },
+            canView
+          );
+      const creation = incomplete
+        ? this.create(DRAFTS, operationId, {
+            work_order_id: key,
+            task_id: '',
+            revision: revision.revision,
+            payload: JSON.stringify(input)
+          })
+        : this.createOperation(
+            {
+              type: 'CREATE_WORK_ORDER',
+              operationId,
+              companyId,
+              userId,
+              occurredAt: new Date(this.now()).toISOString(),
+              workOrderCreation: input
+            },
+            revision.revision,
+            key
+          );
+      await this.commit([
+        creation,
+        this.clockChange({ ...revision, revision: clock }),
+        ...(snapshot
+          ? this.localCreationChanges(snapshot, existing || null)
+          : []),
+        ...(previous
+          ? [
+              this.change(previous, {
+                status: 'ABANDONED',
+                updated_at: this.now()
+              })
+            ]
+          : []),
+        ...(draft ? [draft.prepareDestroyPermanently()] : [])
+      ]);
+      return operationId;
+    });
+  }
+
+  private localCreationChanges(
+    snapshot: StoredSnapshot,
+    existing: Model | null
+  ) {
+    const { tasks, ...payload } = snapshot;
+    const removeAfterOperationId = existing
+      ? json<StoredSnapshot>(existing).removeAfterOperationId
+      : undefined;
+    const fields = {
+      payload: JSON.stringify({ ...payload, tasks: [], removeAfterOperationId }),
+      prepared_at: snapshot.preparedAt,
+      available: true,
+      unavailable_reason: null,
+      availability_revision: 0
+    };
+    const id = String(snapshot.workOrder.id);
+    return existing
+      ? [this.change(existing, fields)]
+      : [
+          this.create(WORK_ORDERS, id, fields),
+          ...tasks.map((task) =>
+            this.create(TASKS, String(task.id), {
+              work_order_id: id,
+              payload: JSON.stringify(task),
+              available: true,
+              unavailable_reason: null
+            })
+          )
+        ];
+  }
+
+  async pendingLocalCreations(): Promise<LocalOperation[]> {
+    this.assertStorage();
+    const copies = await this.getPreparedWorkOrderSummaries();
+    const operations = await Promise.all(
+      copies
+        .filter(
+          (copy) =>
+            copy.id < 0 &&
+            copy.creation &&
+            copy.unavailableReason !== 'TARGET_NOT_FOUND'
+        )
+        .map((copy) => this.getOperation(copy.creation.operationId))
+    );
+    return operations.filter((op) => op?.status === 'APPLIED');
+  }
+
+  async createdCopyOperationId(
+    workOrderId: number
+  ): Promise<string | undefined> {
+    const row = await this.find(WORK_ORDERS, String(workOrderId));
+    return row ? json<StoredSnapshot>(row).creation?.operationId : undefined;
+  }
+
+  async markLocalCreationUnavailable(operationId: string, reason: string) {
+    const row = await this.creationCopy(operationId);
+    if (
+      row &&
+      Number(row.id) < 0 &&
+      (raw(row, 'available') || raw(row, 'unavailable_reason') !== reason)
+    )
+      await this.markUnavailable(Number(row.id), reason);
+  }
+
+  async bindLocalCreation(
+    operationId: string,
+    snapshot: OfflineSnapshot,
+    allowed: () => boolean
+  ): Promise<boolean> {
+    this.assertStorage();
+    assertSnapshot(snapshot);
+    return this.database.write(async () => {
+      const copy = await this.creationCopy(operationId);
+      const receipt = (await this.getOperation(operationId))?.receipt;
+      const binding = receipt?.createdWorkOrder;
+      if (!copy || Number(copy.id) > 0 || !allowed()) return false;
+      const { creation, removeAfterOperationId } = json<StoredSnapshot>(copy);
+      const id = snapshot.workOrder.id;
+      const bindings = binding?.tasks ?? [];
+      if (
+        receipt?.status !== 'APPLIED' ||
+        binding?.id !== id ||
+        bindings.length !== creation.taskIds.length ||
+        new Set(bindings.map((task) => task.id)).size !== bindings.length ||
+        bindings.some(
+          (task) =>
+            !Number.isSafeInteger(task.id) ||
+            task.id <= 0 ||
+            !Number.isSafeInteger(task.version) ||
+            task.version < 0
+        )
+      )
+        throw new OfflineError('INVALID_RECEIPT');
+      const key = String(id);
+      const oldKey = copy.id;
+      const oldRows = (table: string) =>
+        this.collection(table).query(Q.where('work_order_id', oldKey)).fetch();
+      const [operations, drafts, tasks, files, canonical] = await Promise.all([
+        oldRows(OPERATIONS),
+        oldRows(DRAFTS),
+        oldRows(TASKS),
+        this.collection(FILES).query().fetch(),
+        this.find(WORK_ORDERS, key)
+      ]);
+      if (await this.find('offline_cleanup', key))
+        throw new OfflineError('WORK_PENDING');
+      const previousSnapshot = canonical
+        ? json<StoredSnapshot>(canonical)
+        : null;
+      if (
+        previousSnapshot?.creation &&
+        previousSnapshot.creation.operationId !== operationId
+      )
+        throw new OfflineError('TARGET_MISMATCH');
+      const taskByAlias = new Map(
+        creation.taskIds.map((alias, index) => [alias, bindings[index]])
+      );
+      const taskIdFor = (alias: number) => {
+        const task = taskByAlias.get(alias);
+        if (!task) throw new OfflineError('TASK_IDENTITY');
+        return task;
+      };
+      const requests = operations.map((row) => {
+        const operation = this.operation(row);
+        if (
+          operation.attemptCount ||
+          operation.request.workOrderId !== Number(oldKey)
+        )
+          throw new OfflineError('RESULT_UNKNOWN');
+        const request = {
+          ...operation.request,
+          workOrderId: id
+        } as OperationRequest;
+        if ('taskId' in request && request.taskId != null) {
+          const task = taskIdFor(request.taskId);
+          request.taskId = task.id;
+          if (isTaskOperation(request)) request.baseVersion = task.version;
+        }
+        if (request.type === 'STOP_TIMER' && request.time.startOperation)
+          request.time = {
+            ...request.time,
+            startOperation: { ...request.time.startOperation, workOrderId: id }
+          };
+        return { row, request };
+      });
+      const movedDrafts = [];
+      for (const row of drafts) {
+        const draft = json<
+          | TaskDraft
+          | AttachmentDraft
+          | TimerDraft
+          | ManualTimeDraft
+          | StatusDraft
+          | CommentDraft
+        >(row);
+        draft.workOrderId = id;
+        if ('taskId' in draft && draft.taskId != null) {
+          const task = taskIdFor(draft.taskId);
+          draft.taskId = task.id;
+          if ('baseVersion' in draft) draft.baseVersion = task.version;
+        }
+        switch ('kind' in draft ? draft.kind : undefined) {
+          case 'COMMENT':
+            draft.id = commentDraftId(id);
+            break;
+          case 'ATTACHMENTS':
+            draft.id = attachmentDraftId(id, (draft as AttachmentDraft).taskId);
+            break;
+          case 'TIMER':
+            draft.id = timerDraftId(id);
+            break;
+          case 'MANUAL_TIME':
+            draft.id = manualTimeDraftId(id);
+            break;
+          case 'STATUS':
+            draft.id = statusDraftId(id);
+            break;
+          default:
+            draft.id = draftId(
+              (draft as TaskDraft).taskId,
+              (draft as TaskDraft).field
+            );
+        }
+        if (await this.find(DRAFTS, draft.id))
+          throw new OfflineError('WORK_PENDING');
+        movedDrafts.push({ row, draft });
+      }
+      const movedFiles = files.flatMap((row) => {
+        const file = json<LocalFile>(row);
+        if (
+          file.importWorkOrderId !== Number(oldKey) &&
+          !file.workOrderIds.includes(Number(oldKey))
+        )
+          return [];
+        file.workOrderIds = file.workOrderIds.map((ref) =>
+          ref === Number(oldKey) ? id : ref
+        );
+        if (file.importWorkOrderId === Number(oldKey)) {
+          file.importWorkOrderId = id;
+          if (file.target?.kind === 'TASK')
+            file.target.taskId = taskIdFor(file.target.taskId).id;
+        }
+        return [{ row, file }];
+      });
+      const canonicalTasks = new Map(
+        snapshot.tasks.map((task) => [task.id, { task, available: true }])
+      );
+      for (const row of tasks) {
+        const previous = json<OfflineTask>(row);
+        const task = taskIdFor(previous.id);
+        if (!canonicalTasks.has(task.id))
+          canonicalTasks.set(task.id, {
+            task: { ...previous, ...task },
+            available: false
+          });
+      }
+      const existingTasks = new Map(
+        (
+          await this.collection(TASKS)
+            .query(Q.where('work_order_id', key))
+            .fetch()
+        ).map((row) => [Number(row.id), row])
+      );
+      for (const taskId of canonicalTasks.keys()) {
+        if (
+          !existingTasks.has(taskId) &&
+          (await this.find(TASKS, String(taskId)))
+        )
+          throw new OfflineError('TASK_IDENTITY');
+      }
+      if (!allowed()) return false;
+      const workOrderFields = {
+        payload: JSON.stringify({
+          ...snapshot,
+          creation: { ...creation, prepared: !!canonical },
+          keepCompletedCopy: previousSnapshot?.keepCompletedCopy,
+          removeAfterOperationId:
+            removeAfterOperationId ?? previousSnapshot?.removeAfterOperationId,
+          tasks: [],
+          assets: []
+        }),
+        prepared_at: snapshot.preparedAt,
+        available: true,
+        unavailable_reason: null,
+        availability_revision: Number(
+          canonical ? raw(canonical, 'availability_revision') : 0
+        )
+      };
+      // Only requests with zero attempts can be retargeted. Move their rows
+      // together with drafts, file references and the canonical projection.
+      const records = [
+        ...(await this.snapshotFileChanges(snapshot)),
+        ...(await this.snapshotAssetChanges(snapshot)),
+        canonical
+          ? this.change(canonical, workOrderFields)
+          : this.create(WORK_ORDERS, key, workOrderFields),
+        ...[...canonicalTasks.values()].map(({ task, available }) => {
+          const existing = existingTasks.get(task.id);
+          existingTasks.delete(task.id);
+          const previous = existing ? json<OfflineTask>(existing) : null;
+          const fields = {
+            work_order_id: key,
+            payload: JSON.stringify(
+              previous && previous.version > task.version ? previous : task
+            ),
+            available,
+            unavailable_reason: available ? null : 'TARGET_NOT_FOUND'
+          };
+          return existing
+            ? this.change(existing, fields)
+            : this.create(TASKS, String(task.id), fields);
+        }),
+        ...[...existingTasks.values()].map((row) =>
+          this.change(row, {
+            available: false,
+            unavailable_reason: 'TARGET_NOT_FOUND'
+          })
+        ),
+        ...requests.map(({ row, request }) =>
+          this.change(row, {
+            work_order_id: key,
+            task_id:
+              'taskId' in request && request.taskId != null
+                ? String(request.taskId)
+                : '',
+            request: JSON.stringify(request)
+          })
+        ),
+        ...movedDrafts.flatMap(({ row, draft }) => [
+          this.create(DRAFTS, draft.id, {
+            work_order_id: key,
+            task_id:
+              'taskId' in draft && draft.taskId != null
+                ? String(draft.taskId)
+                : '',
+            revision: draft.revision,
+            payload: JSON.stringify(draft)
+          }),
+          row.prepareDestroyPermanently()
+        ]),
+        ...movedFiles.map(({ row, file }) =>
+          this.change(row, { payload: JSON.stringify(file) })
+        ),
+        ...tasks.map((row) => row.prepareDestroyPermanently()),
+        copy.prepareDestroyPermanently()
+      ];
+      await this.commit(records);
+      return true;
+    });
+  }
+
+  observeWorkOrderCreations() {
+    const filter = Q.where('work_order_id', Q.like(CREATION_PREFIX + '%'));
+    return combineLatest([
+      this.collection(DRAFTS)
+        .query(filter)
+        .observeWithColumns(['payload', 'revision']),
+      this.collection(OPERATIONS)
+        .query(filter, Q.where('status', Q.notEq('ABANDONED')))
+        .observeWithColumns(['status', 'receipt', 'attempt_count']),
+      this.observePreparedWorkOrderSummaries()
+    ]).pipe(
+      map(([drafts, rows, copies]): LocalWorkOrderCreation[] => {
+        const localIds = new Map(
+          copies
+            .filter((copy) => copy.creation)
+            .map((copy) => [copy.creation.operationId, copy.id])
+        );
+        const records = [
+          ...drafts.map((row) => ({
+            revision: Number(raw(row, 'revision')),
+            item: {
+              id: row.id,
+              input: json<WorkOrderCreationInput>(row),
+              status: 'DRAFT' as const,
+              attemptCount: 0
+            }
+          })),
+          ...rows.flatMap((row) => {
+            const operation = this.operation(row);
+            if (operation.request.type !== 'CREATE_WORK_ORDER') return [];
+            return [
+              {
+                revision: Number(raw(row, 'submitted_revision')),
+                item: {
+                  id: operation.id,
+                  localId: localIds.get(operation.id),
+                  input: operation.request.workOrderCreation,
+                  status: operation.status,
+                  receipt: operation.receipt,
+                  attemptCount: operation.attemptCount
+                }
+              }
+            ];
+          })
+        ];
+        let confirmed = 0;
+        return records
+          .sort((a, b) => b.revision - a.revision)
+          .map(({ item }) => item)
+          .filter(
+            (item) =>
+              item.status !== 'APPLIED' || item.localId < 0 || ++confirmed <= 25
+          );
+      })
+    );
+  }
+
+  private createOperation(
+    request: OperationRequest,
+    revision: number,
+    key = String(request.workOrderId)
+  ) {
     if (utf8ByteLength(JSON.stringify(request)) > OFFLINE_LIMITS.snapshotBytes)
       throw new OfflineError('REQUEST_TOO_LARGE');
     const now = this.now();
     return this.create(OPERATIONS, request.operationId, {
-      work_order_id: String(request.workOrderId),
+      work_order_id: key,
       task_id:
         'taskId' in request && request.taskId != null
           ? String(request.taskId)
@@ -1052,12 +1746,32 @@ export class OfflineRepository {
     return checks;
   }
 
+  private async statusSnapshot(row: Model) {
+    const snapshot = json<OfflineSnapshot>(row);
+    if (snapshot.workOrder.id > 0)
+      return { snapshot, completionRulesAvailable: !!snapshot.closure };
+    const options = await this.find(WORK_ORDER_OPTIONS, 'options');
+    const rules = options
+      ? json<WorkOrderCreationOptions>(options).closure
+      : null;
+    if (!rules || !validClosureRequirements(rules))
+      return { snapshot, completionRulesAvailable: false };
+    snapshot.closure = {
+      ...rules,
+      requiredSignature: snapshot.workOrder.requiredSignature,
+      canChangeStatus: snapshot.canEdit && rules.canChangeStatus,
+      canCaptureSignature: snapshot.canEdit && rules.canCaptureSignature
+    };
+    return { snapshot, completionRulesAvailable: true };
+  }
+
   async getStatusView(workOrderId: number): Promise<OfflineStatusView> {
     this.assertStorage();
     return this.database.read(async () => {
       const row = await this.find(WORK_ORDERS, String(workOrderId));
       const available = !!row && !!raw(row, 'available');
-      const snapshot = available ? json<OfflineSnapshot>(row!) : null;
+      const observed = available ? await this.statusSnapshot(row!) : null;
+      const snapshot = observed?.snapshot;
       const draft = available
         ? await this.find(DRAFTS, statusDraftId(workOrderId))
         : null;
@@ -1074,6 +1788,7 @@ export class OfflineRepository {
               (row && raw(row, 'unavailable_reason')) || 'TARGET_UNAVAILABLE'
             ),
         closure: snapshot?.closure || null,
+        completionRulesAvailable: !!observed?.completionRulesAvailable,
         closureChecks: snapshot ? await this.closureChecks(snapshot) : [],
         serverRevision: snapshot?.timerStatusRevision || 0,
         serverStatus: snapshot?.workOrder.status || null,
@@ -1085,9 +1800,13 @@ export class OfflineRepository {
   }
 
   observeStatus(workOrderId: number) {
-    return this.changes().pipe(
-      switchMap(() => this.getStatusView(workOrderId))
-    );
+    const work = this.changes();
+    if (workOrderId > 0)
+      return work.pipe(switchMap(() => this.getStatusView(workOrderId)));
+    return merge(
+      work,
+      this.collection(WORK_ORDER_OPTIONS).query().observeWithColumns(['payload'])
+    ).pipe(switchMap(() => this.getStatusView(workOrderId)));
   }
 
   private async statusInput(
@@ -1095,9 +1814,11 @@ export class OfflineRepository {
     input: StatusInput,
     expectedRevision?: number | null
   ) {
-    const snapshot = json<OfflineSnapshot>(
+    const { snapshot, completionRulesAvailable } = await this.statusSnapshot(
       await this.usableWorkOrder(workOrderId, true)
     );
+    if (input.status === 'COMPLETE' && !completionRulesAvailable)
+      throw new OfflineError('STATUS_PREPARATION_REQUIRED');
     if (!snapshot.closure)
       throw new OfflineError('STATUS_PREPARATION_REQUIRED');
     if (!snapshot.closure.canChangeStatus)
@@ -2757,6 +3478,28 @@ export class OfflineRepository {
     return this.abandonDraftRow(commentDraftId(workOrderId), expectedRevision);
   }
 
+  async abandonDeletedCreationDraft(
+    workOrderId: number,
+    id: string,
+    revision: number
+  ) {
+    this.assertStorage();
+    const [copy, draft] = await this.database.read(() => Promise.all([
+      this.find(WORK_ORDERS, String(workOrderId)),
+      this.find(DRAFTS, id)
+    ]));
+    if (
+      workOrderId >= 0 || !copy || raw(copy, 'available') ||
+      raw(copy, 'unavailable_reason') !== 'TARGET_NOT_FOUND'
+    )
+      throw new OfflineError('TARGET_UNAVAILABLE');
+    if (!draft || raw(draft, 'work_order_id') !== String(workOrderId))
+      throw new OfflineError('DRAFT_CHANGED');
+    if (id === timerDraftId(workOrderId))
+      await this.abandonTimeDraft(workOrderId, revision);
+    else await this.abandonDraftRow(id, revision);
+  }
+
   private async blockedReason(
     operation: LocalOperation
   ): Promise<string | undefined> {
@@ -2816,7 +3559,15 @@ export class OfflineRepository {
     this.assertStorage();
     await this.database.write(async () => {
       const row = await this.find(OPERATIONS, operationId);
-      if (!row) return;
+      if (!row) {
+        const draft = await this.find(DRAFTS, operationId);
+        if (
+          draft &&
+          String(raw(draft, 'work_order_id')).startsWith(CREATION_PREFIX)
+        )
+          await this.commit([draft.prepareDestroyPermanently()]);
+        return;
+      }
       const operation = this.operation(row);
       if (
         !(
@@ -2830,6 +3581,28 @@ export class OfflineRepository {
         await this.abandonTimeOperationRows(row, operation);
         return;
       }
+      const creationCopy =
+        operation.request.type === 'CREATE_WORK_ORDER'
+          ? await this.creationCopy(operationId)
+          : null;
+      if (creationCopy && (await this.hasUnresolved(Number(creationCopy.id))))
+        throw new OfflineError('WORK_PENDING');
+      const creationTasks = creationCopy
+        ? await this.collection(TASKS)
+            .query(Q.where('work_order_id', creationCopy.id))
+            .fetch()
+        : [];
+      if (
+        creationCopy &&
+        (await this.collection(FILES).query().fetch()).some((row) => {
+          const file = json<LocalFile>(row);
+          return (
+            file.importWorkOrderId === Number(creationCopy.id) &&
+            file.status !== 'DELETING'
+          );
+        })
+      )
+        throw new OfflineError('WORK_PENDING');
       const drafts = !isTaskOperation(operation.request)
         ? []
         : await this.collection(DRAFTS)
@@ -2838,6 +3611,11 @@ export class OfflineRepository {
       const records = [
         this.change(row, { status: 'ABANDONED', updated_at: this.now() })
       ];
+      if (creationCopy)
+        records.push(
+          creationCopy.prepareDestroyPermanently(),
+          ...creationTasks.map((task) => task.prepareDestroyPermanently())
+        );
       const otherParents = (await this.unresolvedRows())
         .map((item) => this.operation(item))
         .filter((item) => item.id !== operationId);
@@ -3090,6 +3868,36 @@ export class OfflineRepository {
       if (!row) return [];
       const operation = this.operation(row);
       if (operation.status === 'ABANDONED') return [];
+      if (operation.request.type === 'CREATE_WORK_ORDER') {
+        const created = receipt.createdWorkOrder;
+        if (
+          receipt.task ||
+          (created &&
+            (!Number.isSafeInteger(created.id) ||
+              created.id <= 0 ||
+              !created.customId)) ||
+          (receipt.status === 'APPLIED' &&
+            !created &&
+            receipt.visibility !== 'WORK_ORDER_UNAVAILABLE') ||
+          (receipt.status !== 'APPLIED' && !!created) ||
+          (operation.receipt &&
+            (operation.receipt.status !== receipt.status ||
+              operation.receipt.receivedAt !== receipt.receivedAt ||
+              (created &&
+                operation.receipt.createdWorkOrder &&
+                operation.receipt.createdWorkOrder.id !== created.id)))
+        )
+          throw new OfflineError('INVALID_RECEIPT');
+        await this.commit([
+          this.change(row, {
+            status: receipt.status,
+            receipt: JSON.stringify(receipt),
+            snapshot_confirmed: true,
+            updated_at: this.now()
+          })
+        ]);
+        return [receipt];
+      }
       if (isStatusOperation(operation.request))
         return [await this.applyStatusReceipt(row, operation, receipt)];
       if (isTimeOperation(operation.request))
@@ -3305,6 +4113,8 @@ export class OfflineRepository {
       const operation = this.operation(row);
       if (
         !ACTIVE.includes(operation.status) ||
+        (operation.request.type !== 'CREATE_WORK_ORDER' &&
+          operation.request.workOrderId < 0) ||
         (operation.request.type === 'START_TIMER' &&
           (await this.isTimerStartClosed(operationId)))
       )
@@ -3353,7 +4163,12 @@ export class OfflineRepository {
     this.assertStorage();
     return (await this.unresolvedRows())
       .map((row) => this.operation(row))
-      .filter((operation) => ACTIVE.includes(operation.status));
+      .filter(
+        (operation) =>
+          ACTIVE.includes(operation.status) &&
+          (operation.request.type === 'CREATE_WORK_ORDER' ||
+            operation.request.workOrderId > 0)
+      );
   }
 
   async getFileReceiptsToRefresh(): Promise<LocalOperation[]> {
@@ -3487,6 +4302,7 @@ export class OfflineRepository {
       .map((row) => json<StoredSnapshot>(row))
       .filter(
         (copy) =>
+          copy.workOrder.id > 0 &&
           copy.workOrder.status === 'COMPLETE' &&
           (mode === 'closure'
             ? !!copy.removeAfterOperationId
@@ -3530,9 +4346,24 @@ export class OfflineRepository {
           .fetch(),
         this.readPreparationQueue()
       ]);
-      if (mode !== 'explicit') {
+      const snapshot = workOrder && json<StoredSnapshot>(workOrder);
+      const localCreation = snapshot?.creation;
+      const creationRow = localCreation
+        ? await this.find(OPERATIONS, localCreation.operationId)
+        : null;
+      if (workOrderId < 0) {
+        if (
+          mode !== 'explicit' ||
+          !localCreation ||
+          raw(workOrder, 'available') ||
+          raw(workOrder, 'unavailable_reason') !== 'TARGET_NOT_FOUND'
+        )
+          return false;
+        if (!creationRow || this.operation(creationRow).receipt?.status !== 'APPLIED')
+          return false;
+      }
+      if (mode !== 'explicit' || localCreation) {
         if (!workOrder || !allowed()) return false;
-        const snapshot = json<StoredSnapshot>(workOrder);
         if (mode === 'closure' || mode === 'capacity') {
           if (
             !raw(workOrder, 'available') ||
@@ -3564,13 +4395,15 @@ export class OfflineRepository {
             const file = json<LocalFile>(row);
             return (
               file.importWorkOrderId === workOrderId &&
-              !!file.target &&
+              (!!localCreation || !!file.target) &&
               file.serverFileId == null &&
               file.status !== 'DELETING'
             );
           })
-        )
+        ) {
+          if (mode === 'explicit') throw new OfflineError('WORK_PENDING');
           return false;
+        }
       }
       if (!allowed()) return false;
       // A request for an already imported copy can survive a crash before it is acknowledged.
@@ -3608,15 +4441,28 @@ export class OfflineRepository {
             : row.prepareDestroyPermanently()
         );
       }
+      const shouldRelease =
+        workOrderId > 0 && !cleanup && (!localCreation || localCreation.prepared);
+      const creationKey = creationRow && String(raw(creationRow, 'work_order_id'));
+      const settledCreations = creationKey?.startsWith(CREATION_PREFIX)
+        ? await this.collection(OPERATIONS)
+            .query(
+              Q.where('work_order_id', creationKey),
+              Q.where('status', Q.oneOf(['APPLIED', 'ABANDONED']))
+            )
+            .fetch()
+        : [];
+      if (!allowed()) return false;
       await this.commit([
         ...references,
         ...[
           ...(workOrder ? [workOrder] : []),
           ...drafts,
           ...tasks,
-          ...operations
+          ...operations,
+          ...settledCreations
         ].map((row) => row.prepareDestroyPermanently()),
-        ...(!cleanup
+        ...(shouldRelease
           ? [
               this.create('offline_cleanup', String(workOrderId), {
                 created_at: this.now(),
@@ -3849,10 +4695,16 @@ export class OfflineRepository {
 
   private workOrderSummary(row: Model): PreparedWorkOrderSummary {
     const available = !!raw(row, 'available');
+    const snapshot = json<StoredSnapshot>(row);
     return {
       id: Number(row.id),
       available,
-      workOrder: available ? json<OfflineSnapshot>(row).workOrder : null,
+      workOrder: available ? snapshot.workOrder : null,
+      creation: snapshot.creation && {
+        operationId: snapshot.creation.operationId,
+        localId: snapshot.creation.localId,
+        prepared: snapshot.creation.prepared
+      },
       preparedAt: String(raw(row, 'prepared_at')),
       unavailableReason: available
         ? null
@@ -3978,6 +4830,8 @@ export class OfflineRepository {
     ]);
     const items: PendingWork[] = [];
     for (const row of drafts) {
+      if (String(raw(row, 'work_order_id')).startsWith(CREATION_PREFIX))
+        continue;
       const draft = json<
         | TaskDraft
         | CommentDraft
@@ -4015,6 +4869,7 @@ export class OfflineRepository {
           id: draft.id,
           workOrderId: draft.workOrderId,
           field: 'time',
+          activeTimer: draft.kind === 'TIMER' && !draft.endedAt,
           draftRevision: draft.revision,
           targetAvailable: !!target?.available,
           reason: target?.unavailableReason || null,
@@ -4072,8 +4927,9 @@ export class OfflineRepository {
     for (const row of rows) {
       const operation = this.operation(row);
       const request = operation.request;
-      const commentMutation = request.type === 'UPDATE_COMMENT' ||
-        request.type === 'DELETE_COMMENT';
+      if (request.type === 'CREATE_WORK_ORDER') continue;
+      const commentMutation =
+        request.type === 'UPDATE_COMMENT' || request.type === 'DELETE_COMMENT';
       if (
         !UNRESOLVED.includes(operation.status) &&
         !waitsForSnapshot(operation)
@@ -4843,7 +5699,11 @@ export class OfflineRepository {
         payload: JSON.stringify({
           observedAt: snapshot.preparedAt,
           canRead: snapshot.canReadAssets === true,
-          canScan: snapshot.canScan === true
+          canScan: snapshot.canScan === true,
+          lastDeniedAt: snapshot.canReadAssets === true
+            ? previousAccess?.lastDeniedAt ??
+              (previousAccess?.canRead === false ? previousAccess.observedAt : undefined)
+            : snapshot.preparedAt
         } satisfies AssetAccess)
       };
       records.push(

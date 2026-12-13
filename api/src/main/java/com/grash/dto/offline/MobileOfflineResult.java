@@ -16,9 +16,33 @@ public record MobileOfflineResult(UUID operationId, Status status, String code, 
                                   @JsonInclude(JsonInclude.Include.NON_NULL) MobileOfflineFileUpload transfer,
                                   @JsonInclude(JsonInclude.Include.NON_NULL) MobileOfflineTimeResult timeResult,
                                   @JsonInclude(JsonInclude.Include.NON_NULL) MobileOfflineResult startReceipt,
-                                  @JsonInclude(JsonInclude.Include.NON_NULL) MobileOfflineStatusResult statusResult) {
+                                  @JsonInclude(JsonInclude.Include.NON_NULL) MobileOfflineStatusResult statusResult,
+                                  @JsonInclude(JsonInclude.Include.NON_NULL) CreatedWorkOrder createdWorkOrder) {
     public enum Status { APPLIED, CONFLICT, REJECTED }
     public enum Visibility { VISIBLE, COMMENT_DELETED, WORK_ORDER_UNAVAILABLE, FILE_DELETED, TARGET_UNAVAILABLE, LABOR_DELETED }
+
+    public record CreatedTask(long id, long version) {}
+
+    public record CreatedWorkOrder(long id, String customId,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) java.util.List<CreatedTask> tasks) {
+        public CreatedWorkOrder(long id, String customId) {
+            this(id, customId, null);
+        }
+    }
+
+    public MobileOfflineResult(UUID operationId, Status status, String code, TaskShowDTO task, Instant receivedAt,
+                               Long chainBaseVersion, Long commentId, Visibility visibility, Long fileId,
+                               List<Long> fileIds, Long imageId, MobileOfflineFileUpload transfer,
+                               MobileOfflineTimeResult timeResult, MobileOfflineResult startReceipt,
+                               MobileOfflineStatusResult statusResult) {
+        this(operationId, status, code, task, receivedAt, chainBaseVersion, commentId, visibility,
+                fileId, fileIds, imageId, transfer, timeResult, startReceipt, statusResult, null);
+    }
+
+    public MobileOfflineResult withCreatedWorkOrder(CreatedWorkOrder created) {
+        return new MobileOfflineResult(operationId, status, code, task, receivedAt, chainBaseVersion,
+                commentId, visibility, fileId, fileIds, imageId, transfer, timeResult, startReceipt, statusResult, created);
+    }
 
     public MobileOfflineResult(UUID operationId, Status status, String code, TaskShowDTO task, Instant receivedAt,
                                Long chainBaseVersion, Long commentId, Visibility visibility, Long fileId,
@@ -54,7 +78,7 @@ public record MobileOfflineResult(UUID operationId, Status status, String code, 
     }
 
     public MobileOfflineResult withVisibility(Visibility current) {
-        return new MobileOfflineResult(operationId, status, code, task, receivedAt, chainBaseVersion, commentId, current, fileId, fileIds, imageId, transfer, timeResult, startReceipt, statusResult);
+        return new MobileOfflineResult(operationId, status, code, task, receivedAt, chainBaseVersion, commentId, current, fileId, fileIds, imageId, transfer, timeResult, startReceipt, statusResult, createdWorkOrder);
     }
 
     public MobileOfflineResult withStartReceipt(MobileOfflineResult start) {

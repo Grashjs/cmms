@@ -12,6 +12,7 @@ import { Button, HelperText, Text, TextInput } from 'react-native-paper';
 import SignaturePad, { SignaturePadHandle, SignatureSaveState } from '../../components/form/SignaturePad';
 import { useOffline } from '../../offline/OfflineProvider';
 import { useOfflineStatus } from '../../offline/useOfflineStatus';
+import { useWorkOrderId } from '../../offline/hooks';
 import { assertSessionGeneration, sessionGeneration } from '../../offline/sessionBridge';
 import { OfflineError, StatusDraft, StatusInput } from '../../offline/types';
 import { offlineErrorKey } from '../../offline/errors';
@@ -152,10 +153,11 @@ export default function CompleteWorkOrderModal({
   );
 }
 
-function PreparedClosure({ workOrderId, navigation }) {
+function PreparedClosure({ workOrderId: routeId, navigation }) {
+  const workOrderId = useWorkOrderId(routeId);
   const status = useOfflineStatus(workOrderId);
   if (!status.view) return <View style={styles.container} />;
-  return <PreparedClosureEditor status={status} navigation={navigation} />;
+  return <PreparedClosureEditor key={workOrderId} status={status} navigation={navigation} />;
 }
 
 function PreparedClosureEditor({
@@ -194,7 +196,8 @@ function PreparedClosureEditor({
   const requirements = status.view.closure;
   const closureChecks = status.view.closureChecks;
   const missingRequirements = closureChecks.some((check) => check.state === 'missing');
-  const writable = offline.writable && status.view.available && !!requirements?.canChangeStatus;
+  const writable = offline.writable && status.view.available &&
+    status.view.completionRulesAvailable && !!requirements?.canChangeStatus;
 
   const save = async (next: StatusInput) => {
     assertSessionGeneration(generation);
@@ -308,6 +311,9 @@ function PreparedClosureEditor({
   return (
     <View style={styles.container}>
       <Text>{t('offline_closure_local')}</Text>
+      {requirements?.requiredSignature && !requirements.canCaptureSignature && (
+        <HelperText type="error">{t('offline_status_signature_forbidden')}</HelperText>
+      )}
       {closureChecks
         .filter((check) => check.state !== 'satisfied')
         .map((check) => (

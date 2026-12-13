@@ -2,6 +2,7 @@ package com.grash.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.grash.dto.TaskBaseDTO;
 import com.grash.dto.TaskPatchDTO;
 import com.grash.dto.comment.CommentPostDTO;
 import com.grash.dto.offline.*;
@@ -47,12 +48,42 @@ public class MobileOfflineService {
     private final org.springframework.context.ApplicationEventPublisher events;
     private final LaborService labors;
     private final com.grash.repository.LaborRepository laborRepository;
+    private TaskBaseService taskBases;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setTaskBaseService(TaskBaseService taskBases) {
+        this.taskBases = taskBases;
+    }
 
     public MobileOfflineEligibility eligibility(User user) {
         Instant now = Instant.now();
         Instant authorizedUntil = access.authorizationExpiry(user, now).orElse(null);
         return new MobileOfflineEligibility(true, authorizedUntil != null, user.getCompany().getId(), user.getId(),
                 now, authorizedUntil, MobileOfflineLimits.PILOT);
+    }
+
+    @Transactional // Refreshing a self-hosted license may update the Keygen request count.
+    public MobileOfflineAccessService.CreationOptions workOrderCreationOptions(User user) {
+        requireEligible(user);
+        Instant observedAt = Instant.now();
+        var choices = access.workOrderCreationOptions(user);
+        boolean canCreate = access.canCreateWorkOrders(user);
+        var options = new MobileOfflineAccessService.CreationOptions(choices.assets(), choices.locations(),
+                choices.customFields(), snapshots.timePermissions(user, canCreate),
+                canCreate ? snapshots.closureRequirements(user, true, false, false, false) : null, observedAt);
+        snapshots.verifyEncodedSize(options);
+        return options;
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public MobileOfflineSnapshot createdWorkOrder(UUID operationId, User user) {
+        requireEligible(user);
+        var created = repository.receipt(user.getCompany().getId(), user.getId(), operationId)
+                .map(this::decode)
+                .filter(result -> result.status() == APPLIED)
+                .map(MobileOfflineResult::createdWorkOrder)
+                .orElseThrow(() -> new CustomException("OPERATION_MISSING", HttpStatus.NOT_FOUND));
+        return snapshots.build(created.id(), user);
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -141,9 +172,44 @@ public class MobileOfflineService {
             return readable(saved, user);
         }
 
+        if (operation.type() == MobileOfflineOperation.Type.CREATE_WORK_ORDER)
+            return createWorkOrder(operation, user, receivedAt);
         MobileOfflineResult result = apply(operation, user, receivedAt, platform);
         repository.finishOperation(company, user.getId(), operation.operationId(), encode(result));
         return result;
+    }
+
+    private MobileOfflineResult createWorkOrder(MobileOfflineOperation operation, User user, Instant receivedAt) {
+        long company = user.getCompany().getId();
+        com.grash.dto.workOrder.WorkOrderPostDTO input;
+        try {
+            input = access.validateWorkOrderCreation(operation.workOrderCreation(), user);
+            workOrders.checkUsageBasedLimit(user.getCompany());
+        } catch (CustomException failure) {
+            String code = failure.getMessage();
+            var rejected = result(operation, REJECTED,
+                    code != null && code.matches("[A-Z_]+") ? code : "WORK_ORDER_CREATION_REFUSED", null, receivedAt);
+            repository.finishOperation(company, user.getId(), operation.operationId(), encode(rejected));
+            return rejected;
+        }
+        var created = workOrders.createByUser(input, user, operation.operationId());
+        var tasks = operation.workOrderCreation().tasks();
+        List<MobileOfflineResult.CreatedTask> createdTasks = null;
+        if (tasks != null) {
+            createdTasks = new ArrayList<>(tasks.size());
+            for (var definition : tasks) {
+                var taskBase = new TaskBaseDTO();
+                taskBase.setLabel(definition.label());
+                taskBase.setTaskType(definition.taskType());
+                taskBase.setOptions(definition.options());
+                var task = taskService.create(taskBases.createFromTaskBaseDTO(taskBase, user.getCompany()), created, null);
+                createdTasks.add(new MobileOfflineResult.CreatedTask(task.getId(), task.getVersion()));
+            }
+        }
+        var applied = result(operation, APPLIED, "WORK_ORDER_CREATED", null, receivedAt)
+                .withCreatedWorkOrder(new MobileOfflineResult.CreatedWorkOrder(created.getId(), created.getCustomId(), createdTasks));
+        repository.finishWorkOrderCreation(company, user.getId(), operation.operationId(), created.getId(), encode(applied));
+        return applied;
     }
 
     private MobileOfflineResult apply(MobileOfflineOperation operation, User user, Instant now, String platform) {
@@ -187,7 +253,7 @@ public class MobileOfflineService {
                 return result(operation, REJECTED, "INVALID_PREDECESSOR", null, now);
             var predecessor = repository.receipt(user.getCompany().getId(), user.getId(), operation.predecessorOperationId());
             if (predecessor.isEmpty() || predecessor.get().resultJson() == null
-                    || predecessor.get().workOrderId() != operation.workOrderId())
+                    || !Objects.equals(predecessor.get().workOrderId(), operation.workOrderId()))
                 return result(operation, REJECTED, "INVALID_PREDECESSOR", null, now);
             MobileOfflineResult previous = decode(predecessor.get());
             if (previous.status() != APPLIED || previous.task() == null || previous.commentId() != null
@@ -254,7 +320,7 @@ public class MobileOfflineService {
     private MobileOfflineResult acceptedDependency(UUID dependencyId, MobileOfflineOperation operation, User user) {
         if (dependencyId == null || dependencyId.equals(operation.operationId())) return null;
         var receipt = repository.receipt(user.getCompany().getId(), user.getId(), dependencyId);
-        if (receipt.isEmpty() || receipt.get().resultJson() == null || receipt.get().workOrderId() != operation.workOrderId()) return null;
+        if (receipt.isEmpty() || receipt.get().resultJson() == null || !Objects.equals(receipt.get().workOrderId(), operation.workOrderId())) return null;
         var result = decode(receipt.get());
         return result.status() == APPLIED ? result : null;
     }
@@ -313,7 +379,7 @@ public class MobileOfflineService {
             if (basis.predecessorOperationId().equals(basis.operationId()))
                 return result(operation, REJECTED, "INVALID_PREDECESSOR", null, now);
             var saved = repository.receipt(user.getCompany().getId(), user.getId(), basis.predecessorOperationId());
-            if (saved.isEmpty() || saved.get().resultJson() == null || saved.get().workOrderId() != operation.workOrderId())
+            if (saved.isEmpty() || saved.get().resultJson() == null || !Objects.equals(saved.get().workOrderId(), operation.workOrderId()))
                 return result(operation, REJECTED, "INVALID_PREDECESSOR", null, now);
             predecessor = decode(saved.get());
         }
@@ -428,7 +494,7 @@ public class MobileOfflineService {
             var result = decode(receipt);
             saved.put(receipt.operationId(), receipt);
             decoded.put(receipt.operationId(), result);
-            boolean allowed = visible.computeIfAbsent(receipt.workOrderId(), id -> access.canView(id, user));
+            boolean allowed = receipt.workOrderId() != null && visible.computeIfAbsent(receipt.workOrderId(), id -> access.canView(id, user));
             if (allowed && result.task() != null && result.task().getId() != null)
                 taskIds.add(result.task().getId());
         }
@@ -441,6 +507,7 @@ public class MobileOfflineService {
         for (UUID id : requested) {
             var receipt = saved.get(id);
             if (receipt == null) missing.add(id);
+            else if (receipt.workOrderId() == null) results.add(decoded.get(id));
             else results.add(readable(decoded.get(id), receipt.workOrderId(), user, visible.get(receipt.workOrderId()),
                     taskId -> Objects.equals(taskWorkOrders.get(taskId), receipt.workOrderId())));
         }
@@ -448,6 +515,7 @@ public class MobileOfflineService {
     }
 
     private MobileOfflineResult readable(MobileOfflineRepository.Receipt receipt, User user) {
+        if (receipt.workOrderId() == null) return decode(receipt);
         return readable(decode(receipt), receipt.workOrderId(), user, access.canView(receipt.workOrderId(), user),
                 taskId -> taskRepository.existsByIdAndCompany_IdAndWorkOrder_Id(taskId,
                         user.getCompany().getId(), receipt.workOrderId()));
@@ -455,6 +523,9 @@ public class MobileOfflineService {
 
     private MobileOfflineResult readable(MobileOfflineResult result, long workOrderId, User user,
                                          boolean workOrderVisible, LongPredicate taskExists) {
+        if (result.createdWorkOrder() != null)
+            return workOrderVisible ? result : result.withCreatedWorkOrder(null)
+                    .withVisibility(MobileOfflineResult.Visibility.WORK_ORDER_UNAVAILABLE);
         if (result.statusResult() != null) return workOrderVisible ? result : result.withoutStatusDetails();
         if (result.timeResult() != null || result.startReceipt() != null) {
             if (!workOrderVisible) return result.withoutTimeDetails();

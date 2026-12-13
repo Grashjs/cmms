@@ -10,12 +10,14 @@ import { sessionGeneration, assertSessionGeneration } from './sessionBridge';
 
 export function useOfflineCommentComposer({
   id,
+  routeId = id,
   isPrepared,
   prepared,
   connectedAvailable,
   canComposeComment
 }: {
   id: number;
+  routeId?: number;
   isPrepared: boolean;
   prepared: PreparedWorkOrderView | null;
   connectedAvailable: boolean;
@@ -33,7 +35,7 @@ export function useOfflineCommentComposer({
   const busy = useRef(false);
   const owner = useRef('');
   const generation = sessionGeneration();
-  const scope = `${generation}:${id}`;
+  const scope = `${generation}:${routeId}`;
   const presentation = useRef({ scope, isPrepared, revision: 0 });
   if (presentation.current.scope !== scope)
     presentation.current = { scope, isPrepared, revision: 0 };

@@ -1,11 +1,14 @@
 package com.grash.service;
 
+import com.grash.dto.offline.MobileOfflineWorkOrderCreation;
+import com.grash.exception.CustomException;
 import com.grash.model.Company;
 import com.grash.model.Role;
 import com.grash.model.Subscription;
 import com.grash.model.SubscriptionPlan;
 import com.grash.model.User;
 import com.grash.model.enums.RoleType;
+import com.grash.model.enums.PermissionEntity;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -15,6 +18,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -22,7 +26,8 @@ import static org.mockito.Mockito.*;
 class MobileOfflineAccessServiceTest {
     private final Instant now = Instant.parse("2026-12-11T12:00:00Z");
     private final LicenseService licenses = mock(LicenseService.class);
-    private final MobileOfflineAccessService access = new MobileOfflineAccessService(mock(EntityManager.class), licenses);
+    private final MobileOfflineAccessService access = new MobileOfflineAccessService(
+            mock(EntityManager.class), licenses, mock(WorkOrderService.class));
 
     @Test void activeCompanyPlansCoverEveryEnabledClientWithoutCheckingTheServerLicense() {
         ReflectionTestUtils.setField(access, "cloudVersion", true);
@@ -72,6 +77,17 @@ class MobileOfflineAccessServiceTest {
         assertTrue(access.authorizationExpiry(user, now).isEmpty());
         when(licenses.hasProfessionalOrBusinessLicense(now)).thenReturn(true);
         assertEquals(Optional.of(now.plus(Duration.ofDays(30))), access.authorizationExpiry(user, now));
+    }
+
+    @Test void offlineCreationRejectsAnEmptyOrOversizedTitleAfterCleaning() {
+        User creator = user("BUSINESS", true);
+        creator.getRole().setCreatePermissions(Set.of(PermissionEntity.WORK_ORDERS));
+        for (String title : List.of("<p> </p>", "R&D" + "x".repeat(252))) {
+            var input = new MobileOfflineWorkOrderCreation(title, null, null,
+                    null, null, 1.0, false, null, null, List.of());
+            assertEquals("INVALID_OFFLINE_REQUEST", assertThrows(CustomException.class,
+                    () -> access.validateWorkOrderCreation(input, creator)).getMessage());
+        }
     }
 
     private User user(String plan, boolean activated) {

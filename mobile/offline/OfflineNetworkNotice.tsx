@@ -5,13 +5,31 @@ import { CustomSnackBarContext } from '../contexts/CustomSnackBarContext';
 import useAuth from '../hooks/useAuth';
 import { useOffline } from './OfflineProvider';
 
-/** Show a notice only when network availability actually changes in the open app. */
 export function OfflineNetworkNotice() {
   const { isAuthenticated } = useAuth();
-  const { enabled, initialized, networkAvailable, error, errorSequence, syncSuccessSequence } = useOffline();
+  const {
+    enabled,
+    initialized,
+    networkAvailable,
+    error,
+    errorSequence,
+    syncSuccessSequence,
+    creationOptionsStatus
+  } = useOffline();
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const { t } = useTranslation();
   const previous = useRef<boolean | null>(null);
+  const previousOptionsStatus = useRef(creationOptionsStatus);
+
+  useEffect(() => {
+    const before = previousOptionsStatus.current;
+    previousOptionsStatus.current = creationOptionsStatus;
+    if (!isAuthenticated || AppState.currentState !== 'active') return;
+    if (creationOptionsStatus === 'downloading' && before !== 'downloading')
+      showSnackBar(t('offline_creation_options_downloading'), 'info');
+    if (creationOptionsStatus === 'ready' && before === 'downloading')
+      showSnackBar(t('offline_creation_options_ready'), 'success');
+  }, [creationOptionsStatus, isAuthenticated, showSnackBar, t]);
 
   const lastError = useRef(-1);
   useEffect(() => {

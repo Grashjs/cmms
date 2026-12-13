@@ -12,6 +12,7 @@ import useAuth from '../../hooks/useAuth';
 import { PermissionEntity } from '../../models/role';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { CustomSnackBarContext } from '../../contexts/CustomSnackBarContext';
+import { useOffline } from '../../offline/OfflineProvider';
 import { IconSource } from 'react-native-paper/lib/typescript/components/Icon';
 
 export default function CreateEntitiesSheet(
@@ -20,6 +21,13 @@ export default function CreateEntitiesSheet(
   const { t } = useTranslation();
   const { hasCreatePermission } = useAuth();
   const netInfo = useNetInfo();
+  const offline = useOffline();
+  const localOnly = offline.enabled && !offline.networkAvailable;
+  const canCreateLocally =
+    localOnly &&
+    offline.initialized &&
+    !offline.lockVisible &&
+    hasCreatePermission(PermissionEntity.WORK_ORDERS);
   const { showSnackBar } = useContext(CustomSnackBarContext);
   const actionSheetRef = useRef<ActionSheetRef>(null);
   const entities: {
@@ -78,10 +86,14 @@ export default function CreateEntitiesSheet(
           {t('create')}
         </Text>
         <Divider />
-        {netInfo.isInternetReachable ? (
+        {(localOnly ? canCreateLocally : netInfo.isInternetReachable) ? (
           <List.Section>
             {entities
-              .filter((entity) => hasCreatePermission(entity.entity))
+              .filter(
+                (entity) =>
+                  hasCreatePermission(entity.entity) &&
+                  (!localOnly || entity.goTo === 'AddWorkOrder')
+              )
               .map((entity, index) => (
                 <List.Item
                   key={index}
@@ -89,7 +101,11 @@ export default function CreateEntitiesSheet(
                   title={entity.title}
                   left={() => <List.Icon icon={entity.icon} />}
                   onPress={() => {
-                    props.payload.navigation.navigate(entity.goTo);
+                    if (localOnly)
+                      props.payload.navigation.navigate('AddWorkOrder', {
+                        offlineCreation: true
+                      });
+                    else props.payload.navigation.navigate(entity.goTo);
                     actionSheetRef.current.hide();
                   }}
                 />

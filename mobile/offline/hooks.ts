@@ -5,7 +5,9 @@ import type {
   WorkOrderActivity,
   TaskView,
   PendingWork,
-  TaskField
+  TaskField,
+  LocalWorkOrderCreation,
+  WorkOrderCreationOptions
 } from './types';
 import type WorkOrder from '../models/workOrder';
 
@@ -30,17 +32,28 @@ export function useProjectedWorkOrders(
 
 export function useOfflineWorkOrder(id: number) {
   const offline = useOffline();
-  const [value, setValue] = useState<PreparedWorkOrderView | null>(null);
+  const [value, setValue] = useState<{
+    owner: typeof offline.repository;
+    view: PreparedWorkOrderView | null;
+  }>();
   useEffect(() => {
-    setValue(null);
-    if (!offline.repository) return;
-    const subscription = offline.repository.observeWorkOrder(id).subscribe({
-      next: setValue,
-      error: () => setValue(null)
+    const owner = offline.repository;
+    if (!owner) return;
+    const subscription = owner.observeWorkOrder(id).subscribe({
+      next: (view) => setValue({ owner, view }),
+      error: () => setValue(undefined)
     });
     return () => subscription.unsubscribe();
   }, [offline.repository, id]);
-  return offline.readable ? value : null;
+  return offline.readable && value?.owner === offline.repository && value?.view?.id === id
+    ? value.view
+    : null;
+}
+
+export function useWorkOrderId(id: number) {
+  const { prepared } = useOffline();
+  if (id > 0) return id;
+  return prepared.find((item) => item.creation?.localId === id)?.id ?? id;
 }
 
 export function useOfflineTask(id: number, field: TaskField = 'value') {
@@ -63,16 +76,20 @@ export function usePendingWork(
   enabled = true
 ): PendingWork[] {
   const offline = useOffline();
-  const [value, setValue] = useState<PendingWork[]>([]);
+  const [value, setValue] = useState<{
+    owner: typeof offline.repository;
+    workOrderId?: number;
+    items: PendingWork[];
+  }>();
   useEffect(() => {
-    setValue([]);
-    if (!enabled || !offline.repository) return;
+    const owner = offline.repository;
+    if (!enabled || !owner) return;
     try {
-      const subscription = offline.repository
+      const subscription = owner
         .observePendingWork(workOrderId)
         .subscribe({
-          next: setValue,
-          error: () => setValue([])
+          next: (items) => setValue({ owner, workOrderId, items }),
+          error: () => setValue(undefined)
         });
       return () => subscription.unsubscribe();
     } catch (failure) {
@@ -81,7 +98,9 @@ export function usePendingWork(
         throw failure;
     }
   }, [offline.repository, workOrderId, enabled]);
-  return enabled && offline.readable ? value : [];
+  return enabled && offline.readable && value?.owner === offline.repository && value?.workOrderId === workOrderId
+    ? value?.items ?? []
+    : [];
 }
 
 export function useWorkOrderActivity() {
@@ -130,4 +149,50 @@ export function usePreparationsMissingFiles() {
   return repository && observed?.owner === repository
     ? observed.ids
     : undefined;
+}
+
+export function useWorkOrderCreations(enabled = true) {
+  const { repository } = useOffline();
+  const [observed, setObserved] = useState<{
+    owner: typeof repository;
+    items: LocalWorkOrderCreation[];
+  }>();
+  useEffect(() => {
+    if (!enabled || !repository) return;
+    try {
+      const subscription = repository.observeWorkOrderCreations().subscribe({
+        next: (items) => setObserved({ owner: repository, items }),
+        error: () => setObserved(undefined)
+      });
+      return () => subscription.unsubscribe();
+    } catch (failure) {
+      if (failure?.code !== 'OFFLINE_DISABLED') throw failure;
+    }
+  }, [enabled, repository]);
+  return enabled && repository && observed?.owner === repository
+    ? observed.items
+    : [];
+}
+
+export function useWorkOrderCreationOptions(enabled: boolean) {
+  const { repository } = useOffline();
+  const [observed, setObserved] = useState<{
+    owner: typeof repository;
+    options: WorkOrderCreationOptions | null;
+  }>();
+  useEffect(() => {
+    if (!enabled || !repository) return;
+    try {
+      const subscription = repository.observeWorkOrderCreationOptions().subscribe({
+        next: (options) => setObserved({ owner: repository, options }),
+        error: () => setObserved(undefined)
+      });
+      return () => subscription.unsubscribe();
+    } catch {
+      setObserved(undefined);
+    }
+  }, [enabled, repository]);
+  return enabled && repository && observed?.owner === repository
+    ? observed.options
+    : null;
 }

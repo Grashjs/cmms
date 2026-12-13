@@ -25,6 +25,9 @@ import AssetParts from './AssetParts';
 import { CustomSnackBarContext } from '../../../contexts/CustomSnackBarContext';
 import { useOffline } from '../../../offline/OfflineProvider';
 import { useOfflineAsset } from '../../../offline/useOfflineAsset';
+import useAuth from '../../../hooks/useAuth';
+import { PermissionEntity } from '../../../models/role';
+import { sessionGeneration } from '../../../offline/sessionBridge';
 
 export default function AssetDetailsHome({
   navigation,
@@ -34,6 +37,8 @@ export default function AssetDetailsHome({
 
   const { t } = useTranslation();
   const offline = useOffline();
+  const { hasCreatePermission } = useAuth();
+  const canCreateWorkOrder = hasCreatePermission(PermissionEntity.WORK_ORDERS);
   const localOnly = offline.enabled && !offline.networkAvailable;
   const local = useOfflineAsset(id);
   const { assetInfos, loadingGet } = useSelector((state) => state.assets);
@@ -91,12 +96,29 @@ export default function AssetDetailsHome({
     if (!localOnly && !assetProp) dispatch(getAssetDetails(id));
   }, [assetProp, id, localOnly]);
   useEffect(() => {
+    const generation = sessionGeneration();
     navigation.setOptions({
       title: (localOnly ? local.asset?.name : asset?.name) ?? t('loading'),
       headerRight: () =>
-        localOnly ? null : (
+        (!localOnly ||
+          (local.asset && offline.readable && canCreateWorkOrder)) && (
           <Pressable
             onPress={() => {
+              if (localOnly) {
+                SheetManager.show('asset-details-sheet', {
+                  payload: {
+                    offlineCreation: true,
+                    onCreateWorkOrder: () => {
+                      if (generation === sessionGeneration())
+                        navigation.push('AddWorkOrder', {
+                          asset: local.asset,
+                          offlineCreation: true
+                        });
+                    }
+                  }
+                });
+                return;
+              }
               SheetManager.show('asset-details-sheet', {
                 payload: {
                   onEdit: () => navigation.navigate('EditAsset', { asset }),
@@ -118,7 +140,7 @@ export default function AssetDetailsHome({
       setOpenDelete(false);
       void SheetManager.hide('asset-details-sheet');
     }
-  }, [asset, localOnly, local.asset]);
+  }, [asset, localOnly, local.asset, offline.readable, canCreateWorkOrder]);
 
   const onDeleteSuccess = () => {
     showSnackBar(t('asset_remove_success'), 'success');

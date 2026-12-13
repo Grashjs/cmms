@@ -251,14 +251,20 @@ export default function FileUpload({
       <View>
         {type === 'image' &&
           !!images.length &&
-          images.map((image) => (
-            <View key={image.uri} style={{ margin: 3 }}>
-              <Image source={{ uri: image.uri }} style={{ height: 200 }} />
+          images.map((image, index) => (
+            <View key={image.uri ?? index} style={{ margin: 3 }}>
+              {image.uri ? (
+                <Image source={{ uri: image.uri }} style={{ height: 200 }} />
+              ) : (
+                <Text>{image.name}</Text>
+              )}
               <IconButton
                 style={{ position: 'absolute', top: 10, right: 10 }}
                 onPress={() => {
                   onChangeInternal(
-                    images.filter((item) => item.uri !== image.uri),
+                    images.filter((item, itemIndex) =>
+                      image.uri ? item.uri !== image.uri : itemIndex !== index
+                    ),
                     'image'
                   );
                 }}
@@ -271,7 +277,7 @@ export default function FileUpload({
           !!files.length &&
           files.map((file, index) => (
             <View
-              key={file.uri} // <--- Use a unique key
+              key={file.uri ?? index}
               style={{
                 display: 'flex',
                 flexDirection: 'row',

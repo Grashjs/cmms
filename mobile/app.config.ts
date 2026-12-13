@@ -97,7 +97,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   ios: {
     bundleIdentifier: 'com.cmms.atlas',
-    buildNumber: '3',
+    buildNumber: '5',
     jsEngine: 'hermes',
     supportsTablet: false,
     runtimeVersion: 'appVersion',

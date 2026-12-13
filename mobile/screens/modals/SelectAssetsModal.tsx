@@ -23,6 +23,7 @@ import {
   SegmentedButtons,
   Text
 } from 'react-native-paper';
+import { useWorkOrderCreationOptions } from '../../offline/hooks';
 import { useAppTheme } from '../../custom-theme';
 import { boolean, number } from 'yup';
 
@@ -124,11 +125,26 @@ export default function SelectAssetsModal({
   navigation,
   route
 }: RootStackScreenProps<'SelectAssets'>) {
-  const { onChange, selected, multiple, locationId } = route.params;
+  const { onChange, selected, multiple, locationId, offlineCreation } =
+    route.params;
   const theme = useAppTheme();
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
-  const { assetsMini, loadingGet } = useSelector((state) => state.assets);
+  const { assetsMini: onlineAssets, loadingGet: loadingOnline } = useSelector(
+    (state) => state.assets
+  );
+  const options = useWorkOrderCreationOptions(offlineCreation);
+  const assetsMini = useMemo(
+    () =>
+      offlineCreation
+        ? (options?.assets ?? []).filter(
+            (asset) =>
+              locationId == null || asset.locationId === Number(locationId)
+          )
+        : onlineAssets,
+    [offlineCreation, options, locationId, onlineAssets]
+  );
+  const loadingGet = !offlineCreation && loadingOnline;
 
   const assetsHierarchy: AssetHierarchyNode[] = useMemo(() => {
     const assetMap = new Map(assetsMini.map((asset) => [asset.id, asset]));
@@ -170,8 +186,8 @@ export default function SelectAssetsModal({
   }, [selected]);
 
   useEffect(() => {
-    dispatch(getAssetsMini(locationId));
-  }, [locationId, dispatch]);
+    if (!offlineCreation) dispatch(getAssetsMini(locationId));
+  }, [locationId, dispatch, offlineCreation]);
 
   const currentlySelectedAssets = useMemo(
     () =>
@@ -186,18 +202,20 @@ export default function SelectAssetsModal({
     navigation.setOptions({
       headerRight: () => (
         <RNView style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <IconButton
-            icon="barcode-scan"
-            size={24}
-            onPress={() =>
-              navigation.replace('ScanAsset', {
-                onChange: (asset) => {
-                  onChange([asset]);
-                }
-              })
-            }
-            style={{ marginRight: 5 }}
-          />
+          {!offlineCreation && (
+            <IconButton
+              icon="barcode-scan"
+              size={24}
+              onPress={() =>
+                navigation.replace('ScanAsset', {
+                  onChange: (asset) => {
+                    onChange([asset]);
+                  }
+                })
+              }
+              style={{ marginRight: 5 }}
+            />
+          )}
           {multiple && (
             <Pressable
               disabled={!currentlySelectedAssets.length}
@@ -220,6 +238,7 @@ export default function SelectAssetsModal({
     });
   }, [
     currentlySelectedAssets,
+    offlineCreation,
     multiple,
     navigation,
     onChange,
@@ -269,11 +288,11 @@ export default function SelectAssetsModal({
   }, [assetsMap]);
 
   const onRefresh = useCallback(() => {
-    dispatch(getAssetsMini(locationId));
+    if (!offlineCreation) dispatch(getAssetsMini(locationId));
     if (view === 'hierarchy') {
       setCurrentHierarchyParent(null);
     }
-  }, [locationId, dispatch, view]);
+  }, [locationId, dispatch, view, offlineCreation]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -386,7 +405,9 @@ export default function SelectAssetsModal({
           refreshing={loadingGet}
           onRefresh={onRefresh}
           ListEmptyComponent={ListEmptyComponent}
-          ListFooterComponent={ListFooterComponent}
+          ListFooterComponent={
+            offlineCreation ? undefined : ListFooterComponent
+          }
           initialNumToRender={20}
           maxToRenderPerBatch={20}
           windowSize={10}
@@ -406,7 +427,9 @@ export default function SelectAssetsModal({
           refreshing={loadingGet}
           onRefresh={onRefresh}
           ListEmptyComponent={ListEmptyComponent}
-          ListFooterComponent={ListFooterComponent}
+          ListFooterComponent={
+            offlineCreation ? undefined : ListFooterComponent
+          }
           initialNumToRender={20}
           maxToRenderPerBatch={20}
           windowSize={10}

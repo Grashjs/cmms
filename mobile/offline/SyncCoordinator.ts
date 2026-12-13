@@ -30,6 +30,7 @@ interface SyncPolicy {
   onStateChanged?: (state: SyncState) => void;
   onError?: (error: unknown) => void;
   canPrepare?: () => boolean;
+  canBindCreation?: () => boolean;
   canRemoveCopy?: (id: number) => boolean;
   onPreparationQueueChanged?: (requests: PreparationRequest[]) => void;
 }
@@ -126,6 +127,20 @@ export class SyncCoordinator {
       return eligibility;
     });
   }
+  refreshWorkOrderCreationOptions(
+    allowed: () => boolean,
+    onDownload?: () => void
+  ): Promise<boolean> {
+    return this.enqueue(async () => {
+      if (!this.current() || !allowed()) return false;
+      onDownload?.();
+      const options = await this.api.workOrderCreationOptions();
+      if (!this.current() || !allowed()) return false;
+      await this.repository.storeWorkOrderCreationOptions(options);
+      return true;
+    });
+  }
+
   private async authorize(): Promise<boolean> {
     if (!this.connected() || !this.policy.enabled()) return false;
     const eligibility = await this.api.eligibility();
@@ -173,24 +188,27 @@ export class SyncCoordinator {
     downloadFiles = true,
     request?: PreparationRequest
   ) {
-    if (this.removing.has(workOrderId)) return;
+    if (workOrderId < 0 || this.removing.has(workOrderId)) return;
     let snapshot;
+    let creationId: string | undefined;
     try {
       const revision = await this.repository.getAvailabilityRevision(
         workOrderId
       );
       // Reserve a durable compensating release before a new server reservation
       // can be committed without a locally acknowledged snapshot.
-      const preparationToken = await this.repository.beginPreparation(
+      creationId = await this.repository.createdCopyOperationId(
         workOrderId
       );
+      const preparationToken = creationId
+        ? null
+        : await this.repository.beginPreparation(workOrderId);
       this.assertConnected();
       if (this.removing.has(workOrderId)) return;
-      snapshot = await this.api.prepare(workOrderId);
-      if (
-        request &&
-        !this.canPrepareTarget(snapshot.workOrder, request.source)
-      )
+      snapshot = creationId
+        ? await this.api.createdWorkOrder(creationId, workOrderId)
+        : await this.api.prepare(workOrderId);
+      if (request && !this.canPrepareTarget(snapshot.workOrder, request.source))
         throw new OfflineError('PREPARATION_NOT_NEEDED');
       if (this.current() && !this.removing.has(workOrderId)) {
         await this.repository.prepareSnapshot(
@@ -216,7 +234,9 @@ export class SyncCoordinator {
       } else if (
         this.current() &&
         error instanceof OfflineApiError &&
-        (error.status === 403 || error.status === 404)
+        (error.status === 403 ||
+          (error.status === 404 &&
+            (!creationId || error.code === 'TARGET_NOT_FOUND')))
       ) {
         await this.repository.markUnavailable(
           workOrderId,
@@ -273,16 +293,36 @@ export class SyncCoordinator {
       .sort(
         (a, b) => Number(b.source === 'MANUAL') - Number(a.source === 'MANUAL')
       );
+    const copies = await this.repository.getPreparedWorkOrderSummaries();
+    const copied = new Set(copies.map((item) => item.id));
+    const retained = new Set([...copied].filter((id) => id > 0));
+    const freeSlots = async (limit: number) => {
+      if (retained.size <= limit) return;
+      for (const candidate of await this.repository.getRetirementCandidates(
+        'capacity'
+      )) {
+        if (!this.canPrepareCopy() || retained.size <= limit) return;
+        if (
+          checked.has(candidate) &&
+          (await this.retireCopy(candidate, 'capacity'))
+        )
+          retained.delete(candidate);
+      }
+    };
+    // Binding a creation must succeed even when the retained copies are full.
+    // Only the ordinary retirement rules may bring the count back down.
+    await freeSlots(OFFLINE_LIMITS.preparedWorkOrders);
     if (!requests.length) return;
-    const prepared = new Set(
-      (await this.repository.getPreparedWorkOrderSummaries()).map(
-        (item) => item.id
+    const justCreated = new Set(
+      (await this.repository.pendingLocalCreations()).map(
+        (op) => op.receipt?.createdWorkOrder?.id
       )
     );
     for (const request of requests) {
       if (!this.canPrepareCopy()) return;
       const id = request.workOrderId;
-      if (prepared.has(id) || this.removing.has(id)) {
+      if (justCreated.has(id)) continue;
+      if (copied.has(id) || this.removing.has(id)) {
         await this.settlePreparation(request, null);
         continue;
       }
@@ -294,29 +334,17 @@ export class SyncCoordinator {
           await this.settlePreparation(request, null);
           continue;
         }
-        if (prepared.size >= OFFLINE_LIMITS.preparedWorkOrders) {
-          for (const candidate of await this.repository.getRetirementCandidates(
-            'capacity'
-          )) {
-            if (!this.canPrepareCopy()) return;
-            if (
-              checked.has(candidate) &&
-              (await this.retireCopy(candidate, 'capacity'))
-            ) {
-              prepared.delete(candidate);
-              break;
-            }
-          }
-        }
-        if (prepared.size >= OFFLINE_LIMITS.preparedWorkOrders) {
+        await freeSlots(OFFLINE_LIMITS.preparedWorkOrders - 1);
+        if (!this.canPrepareCopy()) return;
+        if (retained.size >= OFFLINE_LIMITS.preparedWorkOrders) {
           await this.settlePreparation(request, 'FULL');
           if (request.state !== 'FULL')
             this.policy.onError?.(new OfflineError('PREPARATION_QUEUE_FULL'));
           return;
         }
-        if (!this.canPrepareCopy()) return;
         if (await this.refreshOne(id, false, request)) {
-          prepared.add(id);
+          retained.add(id);
+          copied.add(id);
           await this.settlePreparation(request, null);
         }
       } catch (error) {
@@ -353,7 +381,7 @@ export class SyncCoordinator {
   }
 
   private async downloadPreparedFiles(workOrderId: number) {
-    if (!this.files) return;
+    if (!this.files || workOrderId < 0) return;
     let failure: unknown;
     for (const fileId of await this.repository.getPreparedFileIds(workOrderId)) {
       this.assertConnected();
@@ -391,6 +419,7 @@ export class SyncCoordinator {
     if (this.syncPromise) return this.syncPromise;
     this.syncPromise = this.enqueue(async () => {
       const workConfirmations = new Map<string, boolean>();
+      let firstRefreshError: unknown;
       try {
         while (this.requested && this.current()) {
           this.requested = false;
@@ -400,7 +429,8 @@ export class SyncCoordinator {
           }
           this.emit({ status: 'syncing' });
           try {
-            await this.syncPass(workConfirmations);
+            const refreshError = await this.syncPass(workConfirmations);
+            firstRefreshError ||= refreshError;
           } catch (error) {
             if (!(error instanceof OfflineError) || error.code !== 'SYNC_PAUSED')
               throw error;
@@ -409,12 +439,19 @@ export class SyncCoordinator {
           }
         }
         if (this.current()) {
+          if (firstRefreshError) throw firstRefreshError;
+          const awaitingBinding = workConfirmations.size > 0 &&
+            (await this.repository.pendingLocalCreations()).some((op) =>
+              workConfirmations.has(op.id)
+            );
+          if (!this.current()) return;
           this.retryIndex = 0;
           this.emit({
             status: 'idle',
             workSynchronized:
               this.connected() &&
               this.permissionConfirmed &&
+              !awaitingBinding &&
               workConfirmations.size > 0 &&
               [...workConfirmations.values()].every((confirmed) => confirmed)
           });
@@ -450,6 +487,71 @@ export class SyncCoordinator {
     }
   }
 
+  private async bindLocalCreations() {
+    const allowed = () =>
+      this.connected() &&
+      this.policy.enabled() &&
+      this.permissionConfirmed &&
+      (this.policy.canBindCreation?.() ?? true);
+    if (!allowed()) return { bound: false, error: undefined };
+    let bound = false;
+    let firstError: unknown;
+    for (const operation of await this.repository.pendingLocalCreations()) {
+      if (!allowed()) break;
+      const created = operation.receipt?.createdWorkOrder;
+      if (!created) {
+        await this.repository.markLocalCreationUnavailable(
+          operation.id,
+          'ACCESS_REVOKED'
+        );
+      }
+      try {
+        // The receipt may mask the work order ID. The authenticated lookup by
+        // operation ID still distinguishes a deletion from a loss of access.
+        const snapshot = await this.api.createdWorkOrder(
+          operation.id,
+          created?.id
+        );
+        if (
+          created &&
+          (await this.repository.bindLocalCreation(
+            operation.id,
+            snapshot,
+            allowed
+          ))
+        )
+          bound = true;
+      } catch (error) {
+        if (!this.current()) break;
+        if (
+          error instanceof OfflineApiError &&
+          ((error.status === 403 && error.code !== 'OFFLINE_NOT_AUTHORIZED') ||
+            (error.status === 404 && error.code === 'TARGET_NOT_FOUND'))
+        ) {
+          await this.repository.markLocalCreationUnavailable(
+            operation.id,
+            error.status === 404 ? 'TARGET_NOT_FOUND' : 'ACCESS_REVOKED'
+          );
+          continue;
+        }
+        if (
+          error instanceof OfflineApiError &&
+          error.code === 'OFFLINE_NOT_AUTHORIZED'
+        ) {
+          await this.authorizationRevoked();
+          throw error;
+        }
+        if (!this.connected() ||
+            (error instanceof OfflineApiError && [0, 401, 502, 503, 504].includes(error.status)))
+          throw error;
+        // A failed retrieval leaves this receipt durable and the other
+        // creations eligible for binding in the same pass.
+        firstError ||= error;
+      }
+    }
+    return { bound, error: firstError };
+  }
+
   private async syncPass(workConfirmations: Map<string, boolean>) {
     await this.policy.ensureServerSession?.();
     if (!this.connected()) return;
@@ -472,7 +574,10 @@ export class SyncCoordinator {
       ...(await this.repository.getCommentReceiptsToRefresh()),
       ...(await this.repository.getFileReceiptsToRefresh()),
       ...(await this.repository.getTimeReceiptsToRefresh()),
-      ...(await this.repository.getStatusReceiptsToRefresh())
+      ...(await this.repository.getStatusReceiptsToRefresh()),
+      ...(await this.repository.pendingLocalCreations()).filter(
+        (op) => !op.receipt?.createdWorkOrder
+      )
     ];
     // Receipts are read even while the feature is disabled. Missing is NOT an
     // assurance of non-application, and never makes an operation abandonable.
@@ -501,7 +606,7 @@ export class SyncCoordinator {
     }
     await this.releases();
     if (!(await this.authorize())) return;
-    let firstRefreshError: unknown;
+    let { error: firstRefreshError } = await this.bindLocalCreations();
     const checkedPreparations = new Set<number>();
     for (const workOrder of await this.repository.getPreparedWorkOrderSummaries()) {
       if (!this.connected() || !this.policy.enabled()) return;
@@ -521,6 +626,7 @@ export class SyncCoordinator {
       }
     }
     const commentsToRefresh = new Set<number>();
+    let createdWorkOrder = false;
     for (const operation of await readActiveOperations()) {
       if (
         !this.connected() ||
@@ -574,9 +680,11 @@ export class SyncCoordinator {
       )
         continue;
       const target =
-        !isTaskOperation(request) &&
-        'taskId' in request &&
-        request.taskId != null
+        request.type === 'CREATE_WORK_ORDER'
+          ? null
+          : !isTaskOperation(request) &&
+            'taskId' in request &&
+            request.taskId != null
           ? await this.repository.getTask(request.taskId, 'notes')
           : !isTaskOperation(request)
           ? await this.repository.getWorkOrderProjection(request.workOrderId)
@@ -589,6 +697,7 @@ export class SyncCoordinator {
       // terminal receipt, even when the local target was removed or is read-only.
       if (
         operation.attemptCount === 0 &&
+        request.type !== 'CREATE_WORK_ORDER' &&
         !isTimeOperation(request) &&
         (!target?.available ||
           !(request.type === 'CREATE_COMMENT'
@@ -642,8 +751,11 @@ export class SyncCoordinator {
             : await this.api.sendOperation(attempt.request);
         if (!this.current()) return; // reconciled through its receipt next login
         await this.applyReceipt(result, workConfirmations);
+        if (request.type === 'CREATE_WORK_ORDER' && result.status === 'APPLIED')
+          createdWorkOrder = true;
         if (
           request.type !== 'UPLOAD_FILE' &&
+          request.type !== 'CREATE_WORK_ORDER' &&
           !isTaskOperation(request) &&
           result.status === 'APPLIED'
         )
@@ -657,6 +769,11 @@ export class SyncCoordinator {
           await this.authorizationRevoked();
         throw error;
       }
+    }
+    if (createdWorkOrder) {
+      const binding = await this.bindLocalCreations();
+      if (binding.bound) this.requested = true;
+      firstRefreshError ||= binding.error;
     }
     // A refresh failure must never turn a durable creation receipt into UNKNOWN.
     for (const workOrderId of commentsToRefresh) {
@@ -681,7 +798,7 @@ export class SyncCoordinator {
       }
     }
     await this.files?.cleanup();
-    if (firstRefreshError) throw firstRefreshError;
+    return firstRefreshError;
   }
 
   prepare(workOrderId: number): Promise<void> {

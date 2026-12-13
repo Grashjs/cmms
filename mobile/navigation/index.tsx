@@ -32,6 +32,7 @@ import CreateLocationScreen from '../screens/locations/CreateLocationScreen';
 import CreateMeterScreen from '../screens/meters/CreateMeterScreen';
 import CreatePartScreen from '../screens/parts/CreatePartScreen';
 import WorkOrderStatsScreen from '../screens/WorkOrderStatsScreen';
+import OfflineWorkScreen from '../screens/OfflineWorkScreen';
 import {
   AuthStackParamList,
   RootStackParamList,
@@ -243,6 +244,14 @@ function RootNavigator() {
         name="WorkOrderStats"
         component={WorkOrderStatsScreen}
         options={{ title: t('stats') }}
+      />
+      <Stack.Screen
+        name="OfflineWork"
+        component={OfflineWorkScreen}
+        options={{
+          title: t('offline_work_to_sync'),
+          headerRight: () => <OfflineHeaderIndicator />
+        }}
       />
       <Stack.Screen
         name="Meters"

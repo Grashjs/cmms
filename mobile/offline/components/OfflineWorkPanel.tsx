@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, Card, Dialog, Portal, Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useOffline } from '../OfflineProvider';
 import { usePendingWork } from '../hooks';
-import { offlineErrorKey } from '../errors';
+import { offlineErrorKey, workOrderCreationStatusKey } from '../errors';
 import { sessionGeneration } from '../sessionBridge';
-import type { PendingWork, TaskField } from '../types';
+import type { LocalWorkOrderCreation, PendingWork, TaskField } from '../types';
+import { canEditWorkOrderCreation, canSyncPendingWork, canSyncWorkOrderCreation } from '../types';
 import { OfflineFileOperationReview } from './OfflineFileOperationReview';
 import { OfflineStatusOperationReview } from './OfflineStatusOperationReview';
 
@@ -60,17 +62,29 @@ function summary(items: PendingWork[]) {
   return [...result.values()];
 }
 
-export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
+export function OfflineWorkPanel({
+  workOrderId,
+  creation
+}: {
+  workOrderId: number;
+  creation?: LocalWorkOrderCreation;
+}) {
   const offline = useOffline();
-  const items = summary(usePendingWork(workOrderId));
+  const navigation = useNavigation();
+  const pendingWork = usePendingWork(workOrderId);
   const { t, i18n } = useTranslation();
-  const syncing =
-    offline.syncing &&
-    items.some(
-      (item) =>
-        item.kind === 'OPERATION' &&
-        ['QUEUED', 'UNKNOWN', 'SENDING'].includes(item.status)
+  const deletedCreation =
+    workOrderId < 0 &&
+    creation?.status === 'APPLIED' &&
+    offline.prepared.some(
+      (copy) =>
+        copy.id === workOrderId && copy.unavailableReason === 'TARGET_NOT_FOUND'
     );
+  const items = deletedCreation ? pendingWork : summary(pendingWork);
+  const canSync = workOrderId > 0
+    ? pendingWork.some(canSyncPendingWork)
+    : !deletedCreation && canSyncWorkOrderCreation(creation);
+  const syncing = offline.syncing && canSync;
   const [busy, setBusy] = useState(false);
   const [comparison, setComparison] = useState<{
     item: PendingWork;
@@ -146,24 +160,57 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
       void run(() => offline.resolveCommentMutation(
         selected.item.id, selected.updatedAt, keepLocal));
   };
-  const discard = (item: PendingWork) =>
+  const discard = (action: () => Promise<void>, afterDiscard?: () => void) => {
+    const generation = sessionGeneration();
     Alert.alert(t('offline_discard'), t('offline_discard_confirm'), [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('offline_discard'),
         style: 'destructive',
-        onPress: () => void run(() => offline.abandonOperation(item.id))
+        onPress: () => {
+          if (generation !== sessionGeneration()) return;
+          void run(async () => {
+            await action();
+            if (generation === sessionGeneration()) afterDiscard?.();
+          });
+        }
       }
     ]);
+  };
   return (
     <Card style={{ marginVertical: 10 }}>
       <Card.Content>
-        {!!items.length && (
+        {(creation || !!items.length) && (
           <Text variant="titleMedium">{t('offline_pending')}</Text>
         )}
-        {!items.length && <Text>{t('offline_nothing_to_sync')}</Text>}
+        {creation && (
+          <Text>{`${t('work_order')} · ${t(
+            creation.status === 'APPLIED' && !deletedCreation
+              ? 'offline_refresh_pending'
+              : workOrderCreationStatusKey[creation.status]
+          )}`}</Text>
+        )}
+        {(creation?.status === 'REJECTED' || creation?.status === 'CONFLICT') &&
+          creation.receipt?.code && (
+            <Text variant="bodySmall">
+              {t(offlineErrorKey({ code: creation.receipt.code }))}
+            </Text>
+          )}
+        {offline.writable && canEditWorkOrderCreation(creation) && (
+          <Button
+            disabled={busy}
+            onPress={() => discard(() => offline.abandonOperation(creation.id), () => {
+              if (navigation.isFocused()) navigation.goBack();
+            })}
+          >
+            {t('offline_discard')}
+          </Button>
+        )}
+        {!creation && !items.length && (
+          <Text>{t('offline_nothing_to_sync')}</Text>
+        )}
         {items.map((item) => {
-          if (item.kind === 'DRAFT')
+          if (item.kind === 'DRAFT' && !deletedCreation)
             return <OfflineStatusOperationReview key={item.id} item={item} />;
           const taskField = item.field === 'value' || item.field === 'notes';
           const issue =
@@ -217,7 +264,7 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
                       .filter(Boolean).join(' · ')} → ${value || ''}`
                   : t('offline_unavailable')}
               </Text>
-              <Text variant="labelSmall">{t(state)}</Text>
+              <Text variant="labelSmall">{deletedCreation ? label : t(state)}</Text>
               {issue && item.targetAvailable && item.reason && (
                 <Text>{t(offlineErrorKey({ code: item.reason }))}</Text>
               )}
@@ -243,8 +290,12 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
               {issue && item.targetAvailable && !taskField && (
                 <OfflineFileOperationReview item={item} />
               )}
-              {issue && !taskField && item.canAbandon && (
-                <Button disabled={busy} onPress={() => discard(item)}>
+              {(deletedCreation || (issue && !taskField)) && item.canAbandon && (
+                <Button disabled={busy || !offline.writable} onPress={() => discard(
+                  () => item.kind === 'DRAFT'
+                    ? offline.abandonDeletedCreationDraft(workOrderId, item.id, item.draftRevision)
+                    : offline.abandonOperation(item.id)
+                )}>
                   {t('offline_discard')}
                 </Button>
               )}
@@ -253,29 +304,41 @@ export function OfflineWorkPanel({ workOrderId }: { workOrderId: number }) {
         })}
         <Button
           disabled={
-            !items.length || busy || offline.syncing || !offline.networkAvailable
+            !canSync ||
+            !offline.writable ||
+            busy ||
+            offline.syncing ||
+            !offline.networkAvailable
           }
           loading={syncing}
           onPress={() => void run(offline.sync)}
         >
           {t(syncing ? 'offline_syncing' : 'offline_sync')}
         </Button>
-        <Button
-          disabled={busy}
-          onPress={() =>
-            Alert.alert(t('offline_remove'), t('offline_withdraw_warning'), [
-              { text: t('cancel'), style: 'cancel' },
-              {
-                text: t('offline_remove'),
-                style: 'destructive',
-                onPress: () =>
-                  void run(() => offline.removePreparation(workOrderId))
-              }
-            ])
-          }
-        >
-          {t('offline_remove')}
-        </Button>
+        {(workOrderId > 0 || (deletedCreation && !pendingWork.length)) && (
+          <Button
+            disabled={busy}
+            onPress={() =>
+              Alert.alert(
+                t('offline_remove'),
+                t(
+                  deletedCreation ? 'offline_remove_confirm' : 'offline_withdraw_warning'
+                ),
+                [
+                  { text: t('cancel'), style: 'cancel' },
+                  {
+                    text: t('offline_remove'),
+                    style: 'destructive',
+                    onPress: () =>
+                      void run(() => offline.removePreparation(workOrderId))
+                  }
+                ]
+              )
+            }
+          >
+            {t('offline_remove')}
+          </Button>
+        )}
       </Card.Content>
       {comparison &&
         items.some(

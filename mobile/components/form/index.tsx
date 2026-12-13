@@ -58,6 +58,7 @@ interface OwnProps {
   navigation: any;
   fieldOverrides?: Record<string, ReactNode>;
   readOnly?: boolean;
+  offlineWorkOrderCreation?: 'local' | 'connected';
   submitDisabled?: boolean;
   preserveFileIds?: boolean;
   onSignatureInput?: () => void;
@@ -239,6 +240,8 @@ export default function Form(props: OwnProps) {
         break;
       case 'location':
         screenPath = 'SelectLocations';
+        if (props.offlineWorkOrderCreation === 'local')
+          additionalNavigationOptions = { offlineCreation: true };
         onChange = (values: LocationMiniDTO[]) => {
           const value = values.map((location) => ({
             label: location.name,
@@ -267,6 +270,7 @@ export default function Form(props: OwnProps) {
           handleChange(formik, field.name, field.multiple ? value : value[0]);
         };
         additionalNavigationOptions = {
+          ...(props.offlineWorkOrderCreation === 'local' ? { offlineCreation: true } : {}),
           locationId: field.relatedFields
             ? formik.values[field.relatedFields[0].field]?.value ?? null
             : null
@@ -285,6 +289,8 @@ export default function Form(props: OwnProps) {
         break;
       case 'task':
         screenPath = 'SelectTasksOrChecklist';
+        if (props.offlineWorkOrderCreation)
+          additionalNavigationOptions = { offlineCreation: true };
         onChange = (values: Task[]) => {
           const value = values.map((task) => ({
             label: task.taskBase.label,
@@ -600,6 +606,9 @@ export default function Form(props: OwnProps) {
                           ) ?? []
                         }
                         onChange={(files) => {
+                          if (props.readOnly) return;
+                          if (props.offlineWorkOrderCreation)
+                            props.onChange?.({ field: field.name, e: files });
                           formik.setFieldValue(field.name, files);
                         }}
                       />
