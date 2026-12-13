@@ -630,7 +630,7 @@ class PartServiceTest {
             part.setNonStock(true);
             when(partRepository.findById(1L)).thenReturn(Optional.of(part));
 
-            partService.consumePart(1L, 5, buildWorkOrder(), Locale.ENGLISH, false);
+            partService.consumePart(1L, 5, buildWorkOrder(), Locale.ENGLISH);
 
             verify(partRepository, never()).save(any());
             verify(webhookDispatchService, never()).dispatchWebhook(any(), any(), any(), any(), any(), any(),
@@ -644,7 +644,7 @@ class PartServiceTest {
             when(partRepository.findById(1L)).thenReturn(Optional.of(part));
 
             CustomException ex = assertThrows(CustomException.class,
-                    () -> partService.consumePart(1L, 10, buildWorkOrder(), Locale.ENGLISH, false));
+                    () -> partService.consumePart(1L, 10, buildWorkOrder(), Locale.ENGLISH));
 
             assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
         }
@@ -658,7 +658,7 @@ class PartServiceTest {
             when(partRepository.save(part)).thenReturn(part);
             stubShowDto();
 
-            partService.consumePart(1L, 3, wo, Locale.ENGLISH, false);
+            partService.consumePart(1L, 3, wo, Locale.ENGLISH);
 
             assertEquals(7, part.getQuantity());
             verify(partTransactionService).create(any(PartTransaction.class));
@@ -686,7 +686,7 @@ class PartServiceTest {
             stubMessageKeys();
             stubShowDto();
 
-            partService.consumePart(1L, 3, wo, Locale.ENGLISH, false);
+            partService.consumePart(1L, 3, wo, Locale.ENGLISH);
 
             verify(notificationService).createMultiple(anyList(), eq(true), anyString());
             verify(mailService).sendMessageUsingThymeleafTemplate(any(String[].class), anyString(), anyMap(),
@@ -694,21 +694,84 @@ class PartServiceTest {
         }
 
         @Test
-        void consumeZero_deletesLatestTransaction() {
+        void consumeZero_isNoOpAndKeepsTransactions() {
             Part part = buildPart(1L);
             part.setQuantity(10);
             WorkOrder wo = buildWorkOrder();
-            PartTransaction transaction = new PartTransaction(part, wo, 2);
-            transaction.setId(3L);
-            transaction.setCreatedAt(new Date(0L));
             when(partRepository.findById(1L)).thenReturn(Optional.of(part));
-            when(partTransactionService.findByWorkOrderAndPart(10L, 1L))
-                    .thenReturn(Collections.singletonList(transaction));
 
-            partService.consumePart(1L, 0, wo, Locale.ENGLISH, false);
+            partService.consumePart(1L, 0, wo, Locale.ENGLISH);
 
-            verify(partTransactionService).delete(3L);
+            assertEquals(10, part.getQuantity());
+            verify(partTransactionService, never()).delete(anyLong());
+            verify(partTransactionService, never()).save(any());
+            verify(partTransactionService, never()).create(any());
             verify(partRepository, never()).save(any());
+        }
+
+        @Test
+        void releaseMoreThanLatestTransaction_deletesNewestAndReducesOlder() {
+            Part part = buildPart(1L);
+            part.setQuantity(10);
+            WorkOrder wo = buildWorkOrder();
+            PartTransaction older = new PartTransaction(part, wo, 3);
+            older.setId(3L);
+            older.setCreatedAt(new Date(0L));
+            PartTransaction newer = new PartTransaction(part, wo, 2);
+            newer.setId(4L);
+            newer.setCreatedAt(new Date(1000L));
+            when(partRepository.findById(1L)).thenReturn(Optional.of(part));
+            when(partTransactionService.findByWorkOrderAndPart(10L, 1L)).thenReturn(Arrays.asList(older, newer));
+            when(partRepository.save(part)).thenReturn(part);
+            stubShowDto();
+
+            partService.consumePart(1L, -4, wo, Locale.ENGLISH);
+
+            assertEquals(14, part.getQuantity());
+            verify(partTransactionService).delete(4L);
+            assertEquals(1, older.getQuantity());
+            verify(partTransactionService).save(older);
+        }
+
+        @Test
+        void releaseWholeLine_deletesEveryTransactionOfThatLine() {
+            Part part = buildPart(1L);
+            part.setQuantity(10);
+            WorkOrder wo = buildWorkOrder();
+            PartTransaction first = new PartTransaction(part, wo, 1);
+            first.setId(3L);
+            first.setCreatedAt(new Date(0L));
+            PartTransaction second = new PartTransaction(part, wo, 2);
+            second.setId(4L);
+            second.setCreatedAt(new Date(1000L));
+            when(partRepository.findById(1L)).thenReturn(Optional.of(part));
+            when(partTransactionService.findByWorkOrderAndPart(10L, 1L)).thenReturn(Arrays.asList(first, second));
+            when(partRepository.save(part)).thenReturn(part);
+            stubShowDto();
+
+            partService.consumePart(1L, -3, wo, Locale.ENGLISH);
+
+            assertEquals(13, part.getQuantity());
+            verify(partTransactionService).delete(3L);
+            verify(partTransactionService).delete(4L);
+            verify(partTransactionService, never()).save(any());
+        }
+
+        @Test
+        void releaseWithoutTransactions_returnsStockWithoutFailing() {
+            Part part = buildPart(1L);
+            part.setQuantity(10);
+            WorkOrder wo = buildWorkOrder();
+            when(partRepository.findById(1L)).thenReturn(Optional.of(part));
+            when(partTransactionService.findByWorkOrderAndPart(10L, 1L)).thenReturn(Collections.emptyList());
+            when(partRepository.save(part)).thenReturn(part);
+            stubShowDto();
+
+            partService.consumePart(1L, -2, wo, Locale.ENGLISH);
+
+            assertEquals(12, part.getQuantity());
+            verify(partRepository).save(part);
+            verify(partTransactionService, never()).delete(anyLong());
         }
 
         @Test
@@ -725,7 +788,7 @@ class PartServiceTest {
             when(partRepository.save(part)).thenReturn(part);
             stubShowDto();
 
-            partService.consumePart(1L, -1, wo, Locale.ENGLISH, false);
+            partService.consumePart(1L, -1, wo, Locale.ENGLISH);
 
             assertEquals(1, transaction.getQuantity());
             verify(partTransactionService).save(transaction);
