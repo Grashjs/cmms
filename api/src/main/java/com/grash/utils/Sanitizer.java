@@ -68,7 +68,6 @@ public final class Sanitizer {
     private static void sanitizeWorkOrderBase(WorkOrderBase workOrderBase) {
         workOrderBase.setTitle(cleanText(workOrderBase.getTitle()));
         workOrderBase.setDescription(cleanText(workOrderBase.getDescription()));
-        sanitizeCustomFieldValues(workOrderBase.getCustomFieldValues());
     }
 
     private static void sanitizeCustomFieldValues(Collection<CustomFieldValue> customFieldValues) {
@@ -80,21 +79,37 @@ public final class Sanitizer {
 
     public static void sanitizeRequest(Request request) {
         sanitizeWorkOrderBase(request);
+        sanitizeCustomFieldValues(request.getCustomFieldValues());
         request.setContact(cleanText(request.getContact()));
         request.setCancellationReason(cleanText(request.getCancellationReason()));
     }
 
     public static void sanitizeWorkOrder(WorkOrder workOrder) {
+        sanitizeWorkOrderImportFields(workOrder);
+        sanitizeCustomFieldValues(workOrder.getCustomFieldValues());
+    }
+
+    private static void sanitizeWorkOrderImportFields(WorkOrder workOrder) {
         sanitizeWorkOrderBase(workOrder);
         workOrder.setFeedback(cleanText(workOrder.getFeedback()));
     }
 
     public static void sanitizePreventiveMaintenance(PreventiveMaintenance preventiveMaintenance) {
+        sanitizePreventiveMaintenanceImportFields(preventiveMaintenance);
+        sanitizeCustomFieldValues(preventiveMaintenance.getCustomFieldValues());
+    }
+
+    private static void sanitizePreventiveMaintenanceImportFields(PreventiveMaintenance preventiveMaintenance) {
         sanitizeWorkOrderBase(preventiveMaintenance);
         preventiveMaintenance.setName(cleanText(preventiveMaintenance.getName()));
     }
 
     public static void sanitizeAsset(Asset asset) {
+        sanitizeAssetImportFields(asset);
+        sanitizeCustomFieldValues(asset.getCustomFieldValues());
+    }
+
+    private static void sanitizeAssetImportFields(Asset asset) {
         asset.setName(cleanText(asset.getName()));
         asset.setDescription(cleanText(asset.getDescription()));
         asset.setArea(cleanText(asset.getArea()));
@@ -103,28 +118,39 @@ public final class Sanitizer {
         asset.setPower(cleanText(asset.getPower()));
         asset.setManufacturer(cleanText(asset.getManufacturer()));
         asset.setSerialNumber(cleanText(asset.getSerialNumber()));
-        sanitizeCustomFieldValues(asset.getCustomFieldValues());
     }
 
     public static void sanitizeLocation(Location location) {
-        location.setName(cleanText(location.getName()));
-        location.setAddress(cleanText(location.getAddress()));
+        sanitizeLocationImportFields(location);
         sanitizeCustomFieldValues(location.getCustomFieldValues());
     }
 
+    private static void sanitizeLocationImportFields(Location location) {
+        location.setName(cleanText(location.getName()));
+        location.setAddress(cleanText(location.getAddress()));
+    }
+
     public static void sanitizePart(Part part) {
+        sanitizePartImportFields(part);
+        sanitizeCustomFieldValues(part.getCustomFieldValues());
+    }
+
+    private static void sanitizePartImportFields(Part part) {
         part.setName(cleanText(part.getName()));
         part.setDescription(cleanText(part.getDescription()));
         part.setArea(cleanText(part.getArea()));
         part.setAdditionalInfos(cleanText(part.getAdditionalInfos()));
         part.setUnit(cleanText(part.getUnit()));
-        sanitizeCustomFieldValues(part.getCustomFieldValues());
     }
 
     public static void sanitizeMeter(Meter meter) {
+        sanitizeMeterImportFields(meter);
+        sanitizeCustomFieldValues(meter.getCustomFieldValues());
+    }
+
+    private static void sanitizeMeterImportFields(Meter meter) {
         meter.setName(cleanText(meter.getName()));
         meter.setUnit(cleanText(meter.getUnit()));
-        sanitizeCustomFieldValues(meter.getCustomFieldValues());
     }
 
     private static void sanitizeBasicInfos(BasicInfos basicInfos) {

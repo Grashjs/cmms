@@ -17,6 +17,7 @@ import { PlanFeature } from '../models/subscriptionPlan';
 import { Image, TouchableOpacity } from 'react-native';
 import type { ReactNode } from 'react';
 import { sessionChangeInProgress, sessionGeneration } from '../offline/sessionBridge';
+import { sanitizeDecimalInput } from '../utils/validators';
 
 interface SingleTaskProps {
   task: Task;
@@ -68,8 +69,7 @@ export default function SingleTask({
         task.taskBase.taskType === 'METER' ||
         task.taskBase.taskType === 'NUMBER'
       ) {
-        formattedValue =
-          newValue?.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1') ?? '';
+        formattedValue = sanitizeDecimalInput(newValue);
         setInputValue(formattedValue);
       } else setInputValue(formattedValue);
       if (localCommitOnSave) {

@@ -8,10 +8,12 @@ import com.grash.dto.PreventiveMaintenancePatchDTO;
 import com.grash.dto.PreventiveMaintenancePostDTO;
 import com.grash.dto.PreventiveMaintenanceShowDTO;
 import com.grash.dto.cutomField.CustomFieldValuePostDTO;
+import com.grash.dto.imports.ImportIssue;
 import com.grash.dto.imports.PreventiveMaintenanceImportDTO;
 import com.grash.dto.workOrder.WorkOrderPostDTO;
 import com.grash.dto.license.LicenseEntitlement;
 import com.grash.exception.CustomException;
+import com.grash.exception.ImportValidationException;
 import com.grash.mapper.PreventiveMaintenanceMapper;
 import com.grash.model.*;
 import com.grash.model.enums.*;
@@ -42,6 +44,7 @@ import java.util.concurrent.TimeUnit;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static com.grash.utils.Consts.usageBasedFreeLimits;
@@ -412,8 +415,8 @@ public class PreventiveMaintenanceService {
         return preventiveMaintenanceRepository.findByIdInAndCompany_Id(ids, companyId);
     }
 
-    public void importPreventiveMaintenance(PreventiveMaintenance preventiveMaintenance,
-                                            PreventiveMaintenanceImportDTO pmImportDTO, Company company) {
+    public void populateImportFields(PreventiveMaintenance preventiveMaintenance,
+                                      PreventiveMaintenanceImportDTO pmImportDTO, Company company, int row) {
         checkUsageBasedLimit(company);
         Helper.populateWorkOrderBaseFromImportDTO(preventiveMaintenance, pmImportDTO, company, locationService,
                 teamService, userService, assetService, workOrderCategoryService);
@@ -426,16 +429,30 @@ public class PreventiveMaintenanceService {
         schedule.setDueDateDelay(pmImportDTO.getDueDateDelay() == null ? null :
                 pmImportDTO.getDueDateDelay().intValue());
         schedule.setEndsOn(Helper.getDateFromExcelDate(pmImportDTO.getEndsOn()));
-        schedule.setRecurrenceType(RecurrenceType.valueOf(pmImportDTO.getRecurrenceType().toUpperCase()));
-        schedule.setRecurrenceBasedOn(RecurrenceBasedOn.valueOf(pmImportDTO.getRecurrenceBasedOn().trim().replaceAll(
-                "\\s+", "_").toUpperCase()));
-        schedule.setDaysOfWeek(pmImportDTO.getDaysOfWeek().stream().map(this::getDayOfWeekNumber).collect(Collectors.toList()));
+        schedule.setRecurrenceType(parseScheduleValue(row, "recurrenceType", () ->
+                RecurrenceType.valueOf(pmImportDTO.getRecurrenceType().toUpperCase(Locale.ROOT))));
+        schedule.setRecurrenceBasedOn(parseScheduleValue(row, "recurrenceBasedOn", () ->
+                RecurrenceBasedOn.valueOf(pmImportDTO.getRecurrenceBasedOn().trim().replaceAll("\\s+", "_")
+                        .toUpperCase(Locale.ROOT))));
+        schedule.setDaysOfWeek(parseScheduleValue(row, "daysOfWeek", () ->
+                pmImportDTO.getDaysOfWeek().stream().map(this::getDayOfWeekNumber).collect(Collectors.toList())));
 
         preventiveMaintenance.setCustomId("PM" + String.format("%06d",
                 customSequenceService.getNextPreventiveMaintenanceSequence(company)));
         Sanitizer.sanitizePreventiveMaintenance(preventiveMaintenance);
+    }
 
-        PreventiveMaintenance savedPM = preventiveMaintenanceRepository.save(preventiveMaintenance);
+    private static <T> T parseScheduleValue(int row, String field, Supplier<T> parser) {
+        try {
+            return parser.get();
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new ImportValidationException(List.of(new ImportIssue(row, null, field, null,
+                    "Use one of the values shown in the import template.", "template_value", null)));
+        }
+    }
+
+    public void saveImported(PreventiveMaintenance preventiveMaintenance) {
+        PreventiveMaintenance savedPM = preventiveMaintenanceRepository.saveAndFlush(preventiveMaintenance);
         scheduleService.reScheduleWorkOrder(savedPM.getSchedule());
     }
 

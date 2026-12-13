@@ -2,22 +2,20 @@ package com.grash.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.grash.model.enums.PermissionEntity;
-import com.grash.model.enums.RoleCode;
-import com.grash.model.enums.RoleType;
-import com.grash.utils.Helper;
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.ToString;
+import lombok.Setter;
 
 import jakarta.persistence.*;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.List;
 
+// Keep identity-based equality: configuration entities and custom fields point back here.
 @Entity
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @Schema(description = "Company settings and configuration entity")
 public class CompanySettings {
@@ -39,7 +37,6 @@ public class CompanySettings {
     private UiConfiguration uiConfiguration = new UiConfiguration(this);
     @OneToOne(fetch = FetchType.LAZY)
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    @ToString.Exclude
     private Company company;
 
 //    @OneToOne

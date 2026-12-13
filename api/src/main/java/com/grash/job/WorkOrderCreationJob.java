@@ -14,6 +14,8 @@ import org.springframework.scheduling.quartz.QuartzJobBean;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Date;
+
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -35,6 +37,10 @@ public class WorkOrderCreationJob extends QuartzJobBean {
         }
         if (schedule.isDisabled()) {
             log.info("Skipping work order creation, schedule {} is disabled.", scheduleId);
+            return;
+        }
+        if (schedule.getEndsOn() != null && schedule.getEndsOn().before(new Date())) {
+            log.info("Skipping work order creation, schedule {} ended on {}.", scheduleId, schedule.getEndsOn());
             return;
         }
         if (!scheduleService.checkIfWeeklyShouldRun(schedule)) {

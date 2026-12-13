@@ -1,5 +1,6 @@
 package com.grash.controller;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.grash.dto.imports.*;
 import com.grash.dto.SuccessResponse;
 import com.grash.model.User;
@@ -11,6 +12,8 @@ import com.grash.service.ImportService;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,6 +30,22 @@ public class ImportController {
 
     private final AsyncImportService asyncImportService;
     private final ImportService importService;
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ImportFailure invalidImportBody(HttpMessageNotReadableException exception) {
+        if (exception.getCause() instanceof JsonMappingException mapping) {
+            Integer index = mapping.getPath().stream().map(JsonMappingException.Reference::getIndex)
+                    .filter(i -> i >= 0).findFirst().orElse(null);
+            String field = mapping.getPath().stream().map(JsonMappingException.Reference::getFieldName)
+                    .filter(name -> name != null).findFirst().orElse(null);
+            if (index != null) {
+                return new ImportFailure("invalid_data", List.of(new ImportIssue(null, index, field, null,
+                        "Check the value and column mapping.", "invalid_value", null)));
+            }
+        }
+        return new ImportFailure("invalid_data");
+    }
 
     @PostMapping("/work-orders")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
@@ -86,7 +105,8 @@ public class ImportController {
     @GetMapping("/download-template")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public byte[] downloadTemplate(@Parameter(description = "Language for the import template") @RequestParam Language language,
-                                   @Parameter(description = "Entity type to import") @RequestParam ImportEntity importEntity) throws IOException {
-        return importService.getTemplate(language, importEntity);
+                                    @Parameter(description = "Entity type to import") @RequestParam ImportEntity importEntity,
+                                    @Parameter(hidden = true) @CurrentUser User user) throws IOException {
+        return importService.getTemplate(language, importEntity, user.getCompany());
     }
 }

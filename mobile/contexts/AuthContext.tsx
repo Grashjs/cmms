@@ -12,7 +12,8 @@ import api, {
   AUTH_REQUEST_TIMEOUT_MS,
   authHeader,
   Options,
-  refreshAccessToken
+  refreshAccessToken,
+  setSessionExpiredHandler
 } from '../utils/api';
 import { verify } from '../utils/jwt';
 import { Alert, AppState, Linking, Platform } from 'react-native';
@@ -821,7 +822,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       userSettings: null
     }).catch(() => undefined);
   };
-  const getInfos = async (): Promise<void> => {
+  const getInfos = async (sessionExpired = false): Promise<void> => {
     const generation = sessionGeneration();
     const serverUrl = await getApiUrl();
     let snapshot: BootstrapSnapshot | null = null;
@@ -906,16 +907,26 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
           userSettings: snapshot.userSettings
         }
       });
-    } else
-      dispatch({
-        type: 'INITIALIZE',
-        payload: {
-          isAuthenticated: false,
-          user: null,
-          companySettings: null,
-          company: null
+    } else {
+      if (sessionExpired) await beforeSessionChange('logout');
+      try {
+        if (sessionExpired) {
+          globalDispatch(revertAll());
+          Sentry.setUser(null);
         }
-      });
+        dispatch({
+          type: 'INITIALIZE',
+          payload: {
+            isAuthenticated: false,
+            user: null,
+            companySettings: null,
+            company: null
+          }
+        });
+      } finally {
+        if (sessionExpired) finishSessionChange();
+      }
+    }
   };
   const switchAccount = async (id: number): Promise<void> => {
     const generation = sessionGeneration();
@@ -1034,9 +1045,9 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       globalDispatch(revertAll());
       Sentry.setUser(null);
       dispatch({ type: 'LOGOUT' });
-      // The existing backend invalidates every session for this user. Await the
-      // bounded best-effort request before allowing a new login on this device.
-      if (credentials?.accessToken) {
+      // Only revoke this device's session. A request without a refresh token
+      // takes the legacy server path that revokes all sessions.
+      if (credentials?.accessToken && credentials.refreshToken?.trim()) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
         try {
@@ -1046,7 +1057,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${credentials.accessToken}`
             },
-            body: '{}',
+            body: JSON.stringify({ refreshToken: credentials.refreshToken }),
             signal: controller.signal
           });
         } catch {
@@ -1496,6 +1507,14 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   useEffect(() => {
     getInfos();
   }, []);
+
+  useEffect(
+    () =>
+      setSessionExpiredHandler(() => {
+        void getInfos(true).catch(() => undefined);
+      }),
+    []
+  );
 
   return (
     <AuthContext.Provider

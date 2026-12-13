@@ -100,6 +100,7 @@ public class WorkOrderService {
     private final IntercomService intercomService;
     private final ReviewEligibilityService reviewEligibilityService;
     private final BrandingService brandingService;
+    private final LocationFilterService locationFilterService;
     private final WorkOrderHistoryService workOrderHistoryService;
     private final SpringTemplateEngine thymeleafTemplateEngine;
     private final StorageServiceFactory storageServiceFactory;
@@ -414,6 +415,7 @@ public class WorkOrderService {
     }
 
     public Page<WorkOrder> findBySearchCriteria(SearchCriteria searchCriteria) {
+        locationFilterService.expandLocationFilters(searchCriteria);
         SpecificationBuilder<WorkOrder> builder = new SpecificationBuilder<>();
         searchCriteria.getFilterFields().forEach(builder::with);
         Pageable page = PageRequest.of(searchCriteria.getPageNum(), searchCriteria.getPageSize(),
@@ -422,6 +424,7 @@ public class WorkOrderService {
     }
 
     public Page<WorkOrder> findBySearchCriteriaWithEntityGraph(SearchCriteria searchCriteria) {
+        locationFilterService.expandLocationFilters(searchCriteria);
         SpecificationBuilder<WorkOrder> builder = new SpecificationBuilder<>();
         searchCriteria.getFilterFields().forEach(builder::with);
         Pageable page = PageRequest.of(searchCriteria.getPageNum(), searchCriteria.getPageSize(),
@@ -1033,7 +1036,10 @@ public class WorkOrderService {
                         else assetService.stopDownTime(asset.getId(), Helper.getLocale(user), effects);
                     }
                 }
-                if (mutableWO.getParentPreventiveMaintenance() != null) {
+                if (mutableWO.getParentPreventiveMaintenance() != null
+                        && (operationId != null || mutableWO.getAsset() != null)
+                        && savedWorkOrderStatusBefore != Status.COMPLETE
+                        && isLatestWorkOrderOfPM(mutableWO)) {
                     Long scheduleId = mutableWO.getParentPreventiveMaintenance().getSchedule().getId();
                     Date completedDate = new Date(mutableWO.getCompletedOn().getTime());
                     if (operationId == null)
@@ -1105,6 +1111,15 @@ public class WorkOrderService {
             }
         }
         return patchedWorkOrder;
+    }
+
+    /**
+     * Only the newest work order of a preventive maintenance drives a completion-based schedule. Completing an
+     * older one (or a reopened one) after the next work order was already generated must not schedule another.
+     */
+    private boolean isLatestWorkOrderOfPM(WorkOrder workOrder) {
+        Page<WorkOrder> latest = findLastByPM(workOrder.getParentPreventiveMaintenance().getId(), 1);
+        return latest.hasContent() && latest.getContent().get(0).getId().equals(workOrder.getId());
     }
 
     public void generatePdfStream(Long id, User user, ReportConfig config, OutputStream outputStream) {

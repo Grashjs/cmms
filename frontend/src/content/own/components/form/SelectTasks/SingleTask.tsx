@@ -61,10 +61,18 @@ export default function SingleTask({
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const { user, hasCreatePermission, hasFeature } = useAuth();
 
-  const changeHandler = useRef(handleChange);
-  changeHandler.current = handleChange;
-  const debouncedChangeHandler = useMemo(() => debounce((value: string, revision?: number) =>
-    changeHandler.current?.(value, task.id, revision), 1500), [task.id]);
+  const latestProps = useRef({ handleChange, preview });
+  latestProps.current = { handleChange, preview };
+
+  const debouncedChangeHandler = useMemo(
+    () =>
+      debounce((value: string, revision?: number) => {
+        const { handleChange, preview } = latestProps.current;
+        if (!preview) handleChange?.(value, task.id, revision);
+      }, 1500),
+    [task.id]
+  );
+  // Send a value typed right before the panel closes instead of dropping it.
   useEffect(() => () => debouncedChangeHandler.flush(), [debouncedChangeHandler]);
 
   const subtaskOptions = [

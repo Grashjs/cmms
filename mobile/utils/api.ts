@@ -144,6 +144,19 @@ function isRefreshRequest(url: string): boolean {
 }
 
 let onConflictError: (() => void) | null = null;
+let onSessionExpired: (() => void) | null = null;
+
+/**
+ * Registers a callback invoked when a request is rejected with 401 and the
+ * session cannot be recovered after a confirmed authentication failure.
+ * The auth context can still restore a valid local authorization.
+ */
+export function setSessionExpiredHandler(handler: () => void): () => void {
+  onSessionExpired = handler;
+  return () => {
+    onSessionExpired = null;
+  };
+}
 
 export function setConflictErrorHandler(handler: () => void): () => void {
   onConflictError = handler;
@@ -178,12 +191,12 @@ async function doFetch<T>(
     assertNotAborted(signal);
     assertSessionGeneration(generation);
     if (!response.ok) {
-      if (
+      const unauthorized =
         response.status === 401 &&
         !publicRoute &&
-        !retried &&
-        !isRefreshRequest(url)
-      ) {
+        credentials !== null &&
+        !isRefreshRequest(url);
+      if (unauthorized && !retried) {
         const refreshed = await refreshAccessToken(serverUrl);
         assertNotAborted(signal);
         assertSessionGeneration(generation);
@@ -209,7 +222,25 @@ async function doFetch<T>(
       }
       assertNotAborted(signal);
       assertSessionGeneration(generation);
-      const err = new Error(JSON.stringify(body));
+      if (unauthorized && onSessionExpired) {
+        let expired = false;
+        await setCredentials((current) => {
+          // Refresh clears a rejected token. A transient failure leaves it intact.
+          if (!current) expired = true;
+          else if (
+            (retried || !credentials.refreshToken) &&
+            current.accessToken === credentials.accessToken &&
+            current.refreshToken === credentials.refreshToken
+          ) {
+            expired = true;
+            return null;
+          }
+        }, serverUrl, generation);
+        assertNotAborted(signal);
+        assertSessionGeneration(generation);
+        if (expired) onSessionExpired?.();
+      }
+      const err = new Error(body == null ? '' : JSON.stringify(body));
       (err as any).status = response.status;
       throw err;
     }
@@ -318,11 +349,22 @@ export const getErrorMessage = (
 ): string => {
   if (error instanceof OfflineError)
     return String(i18next.t(offlineErrorKey(error)));
+  const raw: unknown = error?.message;
+  if (typeof raw !== 'string' || raw.trim() === '' || raw === 'null') {
+    return defaultMessage;
+  }
   try {
-    const parsed = JSON.parse(error.message);
-    return parsed?.message ?? error.message ?? defaultMessage;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return typeof parsed.message === 'string' && parsed.message.trim() !== ''
+        ? parsed.message
+        : defaultMessage;
+    }
+    return typeof parsed === 'string' && parsed.trim() !== ''
+      ? parsed
+      : defaultMessage;
   } catch {
-    return error.message ?? defaultMessage;
+    return raw;
   }
 };
 

@@ -1,15 +1,12 @@
 package com.grash.dto.workOrder;
 
-import com.grash.dto.IdDTO;
 import com.grash.dto.WorkOrderBasePatchDTO;
 import com.grash.dto.cutomField.CustomFieldValuePostDTO;
-import com.grash.model.User;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
 @Data
@@ -36,14 +33,6 @@ public class WorkOrderPatchDTO extends WorkOrderBasePatchDTO {
         filesPresent = true;
     }
 
-    //    @Schema(description = "User who completed the work order", implementation = IdDTO.class)
-//    //TODO remove or implement user changing completion details in frontends
-//    @Deprecated
-//    private User completedBy;
-//    @Schema(description = "Date and time when the work order was completed")
-//    //TODO remove or implement user changing completion details in frontends
-//    @Deprecated
-//    private Date completedOn;
     @Schema(description = "Whether the work order is archived")
     private boolean archived;
     private List<CustomFieldValuePostDTO> customFields = new ArrayList<>();
