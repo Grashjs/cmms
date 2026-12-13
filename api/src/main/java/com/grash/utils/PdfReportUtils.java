@@ -45,7 +45,9 @@ public final class PdfReportUtils {
             "/fonts/Inter-Regular.ttf",
             "/fonts/Inter-Medium.ttf",
             "/fonts/Inter-SemiBold.ttf",
-            "/fonts/Inter-Bold.ttf");
+            "/fonts/Inter-Bold.ttf",
+            "/fonts/NotoSansSC-Regular.ttf",
+            "/fonts/NotoSansSC-Bold.ttf");
     private static final List<String> REPORT_CJK_FONTS = List.of(
             "STSong-Light",        // Simplified Chinese
             "MSung-Light",         // Traditional Chinese
