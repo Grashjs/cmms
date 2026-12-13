@@ -211,6 +211,21 @@ public class WorkOrderService {
 
             WorkOrder newWorkOrder = workOrderMapper.updateWorkOrder(savedWorkOrder, workOrder);
             Sanitizer.sanitizeWorkOrder(newWorkOrder);
+            if (workOrder.getAssetStatus() != null && newWorkOrder.getAsset() != null) {
+                Long assetId = newWorkOrder.getAsset().getId();
+                assetService.findById(assetId).ifPresent(asset -> {
+                    if (!workOrder.getAssetStatus().equals(asset.getStatus())) {
+                        if (workOrder.getAssetStatus().isReallyDown() && !asset.getStatus().isReallyDown()) {
+                            assetService.triggerDownTime(assetId, Helper.getLocale(user), workOrder.getAssetStatus());
+                        } else if (!workOrder.getAssetStatus().isReallyDown() && asset.getStatus().isReallyDown()) {
+                            assetService.stopDownTime(assetId, Helper.getLocale(user));
+                        } else {
+                            asset.setStatus(workOrder.getAssetStatus());
+                            assetService.save(asset);
+                        }
+                    }
+                });
+            }
             if (!workOrder.getCustomFields().isEmpty()) {
                 setWOCustomFields(newWorkOrder, workOrder.getCustomFields(), user.getCompany());
             }
