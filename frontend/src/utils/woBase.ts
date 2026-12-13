@@ -163,6 +163,12 @@ export const getWOBaseValues = <T extends WorkOrderBase>(t: any, entity: T) => {
           value: entity.asset?.id.toString()
         }
       : null,
+    assetStatus: entity?.assetStatus
+      ? {
+          label: t(entity.assetStatus),
+          value: entity.assetStatus
+        }
+      : null,
     image: entity?.image,
     files: entity?.files,
     ...getCustomFieldsValues(entity)
