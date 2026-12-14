@@ -76,7 +76,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Atlas CMMS',
   slug: 'atlas-cmms',
-  version: '1.0.48',
+  version: '1.0.49',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'atlascmms',
