@@ -272,6 +272,8 @@ function WorkOrders() {
     sortField: 'updatedAt',
     direction: 'DESC'
   });
+  const criteriaRef = useRef(criteria);
+  criteriaRef.current = criteria;
 
   const {
     sorting,
@@ -462,7 +464,7 @@ function WorkOrders() {
     if (copyWorkOrderData) handleOpenDetails(newWorkOrder.id);
     setCopyWorkOrderData(null);
     setCalendarRefreshTrigger((trigger) => trigger + 1);
-    dispatch(getWorkOrders(criteria));
+    dispatch(getWorkOrders(criteriaRef.current));
     showSnackBar(t('wo_create_success'), 'success');
   };
   const onCreationFailure = (err) =>
@@ -479,8 +481,6 @@ function WorkOrders() {
   const onDeleteFailure = (err) =>
     showSnackBar(t('wo_delete_failure'), 'error');
 
-  const criteriaRef = useRef(criteria);
-  criteriaRef.current = criteria;
   const debouncedQueryChange = useMemo(
     () =>
       debounce((event) => {
