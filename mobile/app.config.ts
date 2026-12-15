@@ -9,7 +9,18 @@ const clarityId = process.env.CLARITY_ID;
 const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST;
 const sentryDsn = process.env.SENTRY_DSN;
 const sentryEnvironment = process.env.SENTRY_ENVIRONMENT || 'production';
-const gitHash = execSync('git rev-parse --short HEAD').toString().trim();
+let gitHash = process.env.EAS_BUILD_GIT_COMMIT_HASH?.slice(0, 7);
+if (!gitHash) {
+  try {
+    gitHash = execSync('git rev-parse --short HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+      .toString()
+      .trim();
+  } catch {
+    gitHash = 'no-vcs';
+  }
+}
 const sentryRelease = process.env.SENTRY_RELEASE || gitHash;
 
 const androidGoogleServicesPath = path.resolve(
