@@ -1,5 +1,6 @@
 import { createContext, FC, useEffect } from 'react';
-import { Zoom } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import { IconButton, Zoom } from '@mui/material';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { setConflictErrorHandler } from '../utils/api';
@@ -34,7 +35,20 @@ export const CustomSnackBarProvider: FC = ({ children }) => {
       // errors and warnings stay a bit longer so they can be read.
       autoHideDuration: type === 'success' ? 2000 : 4000,
       // Let users dismiss it right away to reach the controls underneath.
-      onClick: () => closeSnackbar(key)
+      onClick: () => closeSnackbar(key),
+      action: (snackbarKey) => (
+        <IconButton
+          aria-label={t('close')}
+          color="inherit"
+          size="small"
+          onClick={(event) => {
+            event.stopPropagation();
+            closeSnackbar(snackbarKey);
+          }}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      )
     });
   };
 
