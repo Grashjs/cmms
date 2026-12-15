@@ -331,7 +331,17 @@ public class ScheduleService {
     // CHAINING METHOD (Updated to use the shared notification method)
     // =========================================================================================
 
+    /** The JDBC Quartz job store shares the work order and receipt transaction. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void scheduleNextWorkOrderJobForOfflineCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, true);
+    }
+
     public void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, false);
+    }
+
+    private void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate, boolean requireScheduling) {
         Optional<Schedule> scheduleOpt = scheduleRepository.findById(scheduleId);
         if (scheduleOpt.isEmpty()) return;
 
@@ -396,16 +406,20 @@ public class ScheduleService {
                     .getCompanySettings().getGeneralPreferences().getDaysBeforePrevMaintNotification();
 
             if (daysBeforePMNotification > 0) {
-                scheduleNotificationJob(
-                        nextRunDate, // The calculated WO start date
-                        oneShotSchedule,
-                        schedule,
-                        daysBeforePMNotification,
-                        timeZone);
+                try {
+                    scheduleNotificationJob(nextRunDate, oneShotSchedule, schedule,
+                            daysBeforePMNotification, timeZone);
+                } catch (ObjectAlreadyExistsException alreadyScheduled) {
+                    if (!requireScheduling) throw alreadyScheduled;
+                    // The existing schedule reminder does not block the next work order.
+                    log.warn("A preventive maintenance reminder is already scheduled for {}", scheduleId);
+                }
             }
 
         } catch (SchedulerException e) {
             log.error("Failed to chain next schedule for ID " + schedule.getId(), e);
+            if (requireScheduling)
+                throw new CustomException("MAINTENANCE_SCHEDULING_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 

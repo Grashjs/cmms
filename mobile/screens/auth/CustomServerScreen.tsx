@@ -18,6 +18,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppTheme } from '../../custom-theme';
 import { useDispatch } from '../../store';
 import { getInstanceConfig } from '../../slices/instanceConfig';
+import {
+  beforeSessionChange,
+  finishSessionChange
+} from '../../offline/sessionBridge';
+import {
+  canonicalizeServerUrl,
+  revokeServerLocalAccess
+} from '../../offline/accessPolicy';
+import { getCredentials, setCredentials } from '../../utils/credentialStore';
+import { defaultApiUrl } from '../../config';
+import { Platform } from 'react-native';
+import { revertAll } from '../../utils/redux';
 
 export default function CustomServerScreen({
   navigation
@@ -27,6 +39,48 @@ export default function CustomServerScreen({
   const theme = useAppTheme();
   const [currentUrl, setCurrentUrl] = useState<string>('');
   const dispatch = useDispatch();
+
+  const changeServer = async (url: string | null) => {
+    const canonical = url ? canonicalizeServerUrl(url) : null;
+    const selectedServer = canonical || canonicalizeServerUrl(defaultApiUrl);
+    const previousUrl = await AsyncStorage.getItem('customApiUrl');
+    let previousServer: string | null = null;
+    try {
+      previousServer = canonicalizeServerUrl(previousUrl || defaultApiUrl);
+    } catch {
+      // An invalid legacy URL has no valid secure context.
+    }
+    const saveUrl = (value: string | null) =>
+      value === null
+        ? AsyncStorage.removeItem('customApiUrl')
+        : AsyncStorage.setItem('customApiUrl', value);
+    if (previousServer === selectedServer) {
+      await saveUrl(canonical);
+      return;
+    }
+
+    await beforeSessionChange('server');
+    try {
+      // Do not let legacy credentials follow the user to the new server.
+      if (Platform.OS !== 'web') {
+        if (previousServer) await getCredentials(previousServer);
+        await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'companyId']);
+      }
+      await saveUrl(canonical);
+      try {
+        if (previousServer) {
+          if (Platform.OS !== 'web') await revokeServerLocalAccess(previousServer);
+          await setCredentials(null, previousServer);
+        }
+      } catch (error) {
+        await saveUrl(previousUrl);
+        throw error;
+      }
+      dispatch(revertAll());
+    } finally {
+      finishSessionChange();
+    }
+  };
 
   useEffect(() => {
     // Load the current custom URL if it exists
@@ -71,7 +125,7 @@ export default function CustomServerScreen({
               }
 
               // Save the custom URL to AsyncStorage
-              await AsyncStorage.setItem('customApiUrl', url);
+              await changeServer(url);
               showSnackBar(t('server_url_saved'), 'success');
 
               dispatch(getInstanceConfig());
@@ -136,10 +190,14 @@ export default function CustomServerScreen({
                 <Button
                   mode="outlined"
                   onPress={async () => {
-                    await AsyncStorage.removeItem('customApiUrl');
-                    setCurrentUrl('');
-                    dispatch(getInstanceConfig());
-                    showSnackBar(t('server_url_reset'), 'success');
+                    try {
+                      await changeServer(null);
+                      setCurrentUrl('');
+                      dispatch(getInstanceConfig());
+                      showSnackBar(t('server_url_reset'), 'success');
+                    } catch {
+                      showSnackBar(t('error_saving_url'), 'error');
+                    }
                   }}
                   style={{ marginTop: 20 }}
                   color={theme.colors.error}

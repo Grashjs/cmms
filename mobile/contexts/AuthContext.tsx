@@ -9,13 +9,31 @@ import {
 } from 'react';
 import { OwnUser, UserResponseDTO } from '../models/user';
 import api, {
+  AUTH_REQUEST_TIMEOUT_MS,
   authHeader,
+  Options,
   refreshAccessToken,
   setSessionExpiredHandler
 } from '../utils/api';
 import { verify } from '../utils/jwt';
 import { Alert, AppState, Linking, Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
+import { OfflineError } from '../offline/types';
+import { getCredentials, setCredentials } from '../utils/credentialStore';
+import {
+  BootstrapSnapshot,
+  rememberOnlineIdentity,
+  restoreLocalAuthorization,
+  revokeServerLocalAccess
+} from '../offline/accessPolicy';
+import { readOfflinePreference } from '../offline/preference';
+import {
+  assertSessionGeneration,
+  beforeSessionChange,
+  finishSessionChange,
+  sessionChangeInProgress,
+  sessionGeneration
+} from '../offline/sessionBridge';
 import {
   getCompanySettings,
   getUserInfos,
@@ -62,6 +80,7 @@ import Part from '../models/part';
 import Request from '../models/request';
 
 interface AuthState {
+  localSession: boolean;
   isInitialized: boolean;
   isAuthenticated: boolean;
   user: UserResponseDTO | null;
@@ -81,12 +100,14 @@ interface AuthResponse {
 }
 
 interface AuthContextValue extends AuthState {
+  resumeServerSession: () => Promise<BootstrapSnapshot>;
   method: 'JWT';
   login: (email: string, password: string, ldap?: boolean) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   reviewEligible: boolean;
   register: (values: any) => Promise<void>;
   getInfos: () => void;
+  getServerSession: () => Promise<BootstrapSnapshot | null>;
   deleteAccount: () => Promise<void>;
   switchAccount: (id: number) => Promise<void>;
   patchUserSettings: (values: Partial<UserSettings>) => Promise<UserSettings>;
@@ -136,6 +157,8 @@ interface AuthProviderProps {
 type InitializeAction = {
   type: 'INITIALIZE';
   payload: {
+    localSession?: boolean;
+    userSettings?: UserSettings | null;
     isAuthenticated: boolean;
     user: UserResponseDTO | null;
     companySettings: CompanySettings | null;
@@ -269,6 +292,7 @@ type Action =
   | ReviewEligibleAction;
 
 const initialAuthState: AuthState = {
+  localSession: false,
   isAuthenticated: false,
   isInitialized: false,
   user: null,
@@ -278,25 +302,11 @@ const initialAuthState: AuthState = {
   reviewEligible: false
 };
 
-const setSession = (
+const setSession = async (
   accessToken: string | null,
   refreshToken: string | null
-): void => {
-  if (accessToken) {
-    AsyncStorage.setItem('accessToken', accessToken);
-  } else {
-    AsyncStorage.removeItem('accessToken');
-    AsyncStorage.removeItem('companyId');
-  }
-  if (refreshToken) {
-    AsyncStorage.setItem('refreshToken', refreshToken);
-  } else {
-    AsyncStorage.removeItem('refreshToken');
-  }
-};
-
-const setCompanyId = (companyId: number) => {
-  AsyncStorage.setItem('companyId', companyId.toString());
+): Promise<void> => {
+  await setCredentials(accessToken ? { accessToken, refreshToken } : null);
 };
 
 const handlers: Record<
@@ -310,6 +320,8 @@ const handlers: Record<
       ...state,
       isAuthenticated,
       isInitialized: true,
+      localSession: action.payload.localSession ?? false,
+      userSettings: action.payload.userSettings ?? null,
       user,
       companySettings,
       company
@@ -321,6 +333,7 @@ const handlers: Record<
     return {
       ...state,
       isAuthenticated: true,
+      localSession: false,
       user,
       companySettings,
       company
@@ -329,7 +342,11 @@ const handlers: Record<
   LOGOUT: (state: AuthState): AuthState => ({
     ...state,
     isAuthenticated: false,
-    user: null
+    localSession: false,
+    user: null,
+    company: null,
+    companySettings: null,
+    userSettings: null
   }),
   REGISTER: (state: AuthState, action: RegisterAction): AuthState => {
     const { user, companySettings, company } = action.payload;
@@ -337,6 +354,7 @@ const handlers: Record<
     return {
       ...state,
       isAuthenticated: true,
+      localSession: false,
       user,
       companySettings,
       company
@@ -513,11 +531,15 @@ const reducer = (state: AuthState, action: Action): AuthState =>
 const AuthContext = createContext<AuthContextValue>({
   ...initialAuthState,
   method: 'JWT',
+  resumeServerSession: async () => {
+    throw new OfflineError('AUTHENTICATION_REQUIRED');
+  },
   login: (email?: string, password?: string, ldap?: boolean) =>
     Promise.resolve(),
   logout: () => Promise.resolve(),
   register: () => Promise.resolve(),
   getInfos: () => Promise.resolve(),
+  getServerSession: () => Promise.resolve(null),
   deleteAccount: () => Promise.resolve(),
   patchUserSettings: () => Promise.resolve(null),
   patchCompany: () => Promise.resolve(),
@@ -550,10 +572,13 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   const { children } = props;
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(reducer, initialAuthState);
+  const serverSessionCheck = useRef<{
+    generation: number;
+    request: Promise<BootstrapSnapshot>;
+  } | null>(null);
   const appState = useRef(AppState.currentState);
   const [openedSettings, setOpenedSettings] = useState<boolean>(false);
   const globalDispatch = useDispatch();
-  const [stompClient, setStompClient] = useState(null);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (
@@ -576,57 +601,55 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     };
   }, [openedSettings]);
   useEffect(() => {
-    const disconnect = () => {
-      if (stompClient) {
-        stompClient.disconnect();
-        setStompClient(null);
-      }
-    };
+    if (!state.user || state.localSession) return;
+    const email = state.user.email;
+    const statsForAssignedWorkOrders = state.userSettings?.statsForAssignedWorkOrders;
+    const generation = sessionGeneration();
+    let active = true;
+    let client: ReturnType<typeof Stomp.over>;
+    const isCurrent = () =>
+      active && generation === sessionGeneration() && !sessionChangeInProgress();
     const registerStompClient = async () => {
-      if (state?.user) {
-        if (!stompClient) {
-          // Get the current API URL
-          const currentApiUrl = await getApiUrl();
-          const socket = new SockJS(`${currentApiUrl}ws`);
-          const client = Stomp.over(socket);
-          client.connect(
-            { token: await AsyncStorage.getItem('accessToken') },
-            function (frame) {
-              const subscription = client.subscribe(
-                `/user/${state.user.email}/notifications`,
-                function (message) {
-                  const notification: Notification = JSON.parse(message.body);
-                  globalDispatch(newReceivedNotification(notification));
-                  if (notification.notificationType === 'WORK_ORDER') {
-                    if (
-                      state.userSettings?.statsForAssignedWorkOrders !==
-                      undefined
-                    )
-                      globalDispatch(
-                        getMobileOverviewStats(
-                          state.userSettings.statsForAssignedWorkOrders
-                        )
-                      );
-                  }
-                }
-              );
-              setStompClient(client);
-            }
-          );
+      const currentApiUrl = await getApiUrl();
+      if (!isCurrent()) return;
+      const credentials = await getCredentials(currentApiUrl);
+      if (!isCurrent() || !credentials?.accessToken) return;
+      client = Stomp.over(new SockJS(`${currentApiUrl}ws`));
+      client.connect({ token: credentials.accessToken }, () => {
+        if (!isCurrent()) {
+          void client.deactivate();
+          return;
         }
-      } else {
-        disconnect();
-      }
+        client.subscribe(`/user/${email}/notifications`, (message) => {
+          if (!isCurrent()) return;
+          const notification: Notification = JSON.parse(message.body);
+          globalDispatch(newReceivedNotification(notification));
+          if (notification.notificationType === 'WORK_ORDER' &&
+              statsForAssignedWorkOrders !== undefined)
+            globalDispatch(getMobileOverviewStats(statsForAssignedWorkOrders));
+        });
+      });
     };
-    registerStompClient();
-    return disconnect;
-  }, [state?.user?.id, state?.userSettings, stompClient]);
+    void registerStompClient().catch(() => undefined);
+    return () => {
+      active = false;
+      void client?.deactivate();
+    };
+  }, [state.user?.id, state.user?.email, state.userSettings?.statsForAssignedWorkOrders, state.localSession]);
   const switchLanguage = ({ lng }: { lng: any }) => {
     internationalization.changeLanguage(lng);
   };
-  const updateUserInfos = async () => {
-    const user = await getUserInfos();
-    setCompanyId(user.companyId);
+  const updateUserInfos = async (options?: Options) => {
+    const generation = sessionGeneration();
+    const serverUrl = await getApiUrl();
+    assertSessionGeneration(generation);
+    const user = await getUserInfos(options);
+    assertSessionGeneration(generation);
+    await setCredentials(
+      (current) => current ? { ...current, companyId: user.companyId, userId: user.id } : undefined,
+      serverUrl,
+      generation
+    );
     return user;
   };
 
@@ -707,8 +730,10 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   };
   const setupUser = async (
     user: UserResponseDTO,
-    companySettings: CompanySettings
+    companySettings: CompanySettings,
+    options?: Options
   ) => {
+    const generation = sessionGeneration();
     switchLanguage({
       lng:
         user.language?.toLowerCase() ||
@@ -717,6 +742,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     checkPushNotificationState();
     globalDispatch(getCustomFields());
     getApiUrl().then((apiUrl) => {
+      if (generation !== sessionGeneration()) return;
       if (apiUrl.toLowerCase().includes('api.atlas-cmms.com')) {
         const clarityId = Constants.expoConfig.extra.CLARITY_ID;
         if (clarityId) {
@@ -733,50 +759,161 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       }
     });
     try {
-      await api.post('reviews/session', {});
+      await api.post('reviews/session', {}, options);
+      assertSessionGeneration(generation);
       api
-        .get<{ eligible: boolean }>('reviews/eligibility')
-        .then(({ eligible }) =>
-          dispatch({ type: 'REVIEW_ELIGIBLE', payload: eligible })
-        );
+        .get<{ eligible: boolean }>('reviews/eligibility', options)
+        .then(({ eligible }) => {
+          assertSessionGeneration(generation);
+          dispatch({ type: 'REVIEW_ELIGIBLE', payload: eligible });
+        })
+        .catch(() => {
+          /* Reviews must not prevent access to the application. */
+        });
     } catch (e) {
       console.error('Review eligibility check failed', e);
     }
   };
-  const getInfos = async (): Promise<void> => {
-    // AsyncStorage.clear();
-
+  const getServerSession = async (): Promise<BootstrapSnapshot | null> => {
+    if (state.localSession || !state.user || !state.company) return null;
+    const generation = sessionGeneration();
+    const serverUrl = await getApiUrl();
     try {
-      const accessToken = await AsyncStorage.getItem('accessToken');
-      const refreshToken = await AsyncStorage.getItem('refreshToken');
-
-      let authenticated = false;
-      if (accessToken && (await verify(accessToken))) {
-        authenticated = true;
-      } else if (refreshToken) {
-        const refreshed = await refreshAccessToken();
-        if (refreshed) {
-          authenticated = true;
-        }
+      assertSessionGeneration(generation);
+    } catch {
+      return null;
+    }
+    const credentials = await getCredentials(serverUrl);
+    if (
+      !credentials ||
+      credentials.companyId !== state.user.companyId ||
+      credentials.userId !== state.user.id
+    )
+      return null;
+    try {
+      assertSessionGeneration(generation);
+    } catch {
+      return null;
+    }
+    return {
+      context: {
+        serverUrl,
+        companyId: state.user.companyId,
+        userId: state.user.id
+      },
+      user: state.user,
+      company: state.company,
+      companySettings: state.companySettings,
+      userSettings: state.userSettings
+    };
+  };
+  const rememberSession = async (
+    user: UserResponseDTO,
+    company: Company,
+    serverUrl: string
+  ) => {
+    if (Platform.OS === 'web') return;
+    // Local identity storage must not block connected login.
+    await rememberOnlineIdentity({
+      context: { serverUrl, companyId: user.companyId, userId: user.id },
+      user,
+      company,
+      companySettings: company.companySettings,
+      userSettings: null
+    }).catch(() => undefined);
+  };
+  const getInfos = async (sessionExpired = false): Promise<void> => {
+    const generation = sessionGeneration();
+    const serverUrl = await getApiUrl();
+    let snapshot: BootstrapSnapshot | null = null;
+    const bootstrap = new AbortController();
+    const deadline = setTimeout(
+      () => bootstrap.abort(),
+      3 * AUTH_REQUEST_TIMEOUT_MS
+    );
+    const options = {
+      timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
+      signal: bootstrap.signal
+    };
+    try {
+      if (Platform.OS !== 'web') {
+        const network = await NetInfo.fetch().catch(() => null);
+        if (network?.isConnected === false)
+          throw new OfflineError('NETWORK_UNAVAILABLE');
       }
-
+      const credentials = await getCredentials(serverUrl);
+      const authenticated =
+        (credentials?.accessToken && (await verify(credentials.accessToken))) ||
+        (credentials?.refreshToken && (await refreshAccessToken(serverUrl)));
+      assertSessionGeneration(generation);
       if (authenticated) {
-        const newAccessToken = await AsyncStorage.getItem('accessToken');
-        const newRefreshToken = await AsyncStorage.getItem('refreshToken');
-        setSession(newAccessToken, newRefreshToken);
-        const user = await updateUserInfos();
-        const company = await api.get<Company>(`companies/${user.companyId}`);
-        await setupUser(user, company.companySettings);
+        const user = await updateUserInfos(options);
+        assertSessionGeneration(generation);
+        const company = await api.get<Company>(
+          `companies/${user.companyId}`,
+          options
+        );
+        assertSessionGeneration(generation);
+        await rememberSession(user, company, serverUrl);
+        assertSessionGeneration(generation);
+        await setupUser(user, company.companySettings, options);
+        assertSessionGeneration(generation);
         dispatch({
           type: 'INITIALIZE',
           payload: {
             isAuthenticated: true,
+            localSession: false,
             user,
             companySettings: company.companySettings,
             company
           }
         });
-      } else {
+        return;
+      }
+    } catch (error) {
+      // The server may be unreachable. Local access is a separate, time-bounded authorization.
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (generation !== sessionGeneration()) return;
+    if (Platform.OS !== 'web') {
+      snapshot = await restoreLocalAuthorization(serverUrl).catch(() => null);
+      // The provider keeps a preference read failure behind its lock and allows a retry.
+      if (
+        snapshot &&
+        !(await readOfflinePreference(snapshot.context).catch(() => true))
+      )
+        snapshot = null;
+    }
+    try {
+      assertSessionGeneration(generation);
+    } catch {
+      return;
+    }
+    if (snapshot) {
+      switchLanguage({
+        lng:
+          snapshot.user.language?.toLowerCase() ||
+          snapshot.companySettings.generalPreferences.language.toLowerCase()
+      });
+      dispatch({
+        type: 'INITIALIZE',
+        payload: {
+          isAuthenticated: true,
+          localSession: true,
+          user: snapshot.user,
+          company: snapshot.company,
+          companySettings: snapshot.companySettings,
+          userSettings: snapshot.userSettings
+        }
+      });
+    } else {
+      if (sessionExpired) await beforeSessionChange('logout');
+      try {
+        if (sessionExpired) {
+          globalDispatch(revertAll());
+          Sentry.setUser(null);
+        }
         dispatch({
           type: 'INITIALIZE',
           payload: {
@@ -786,47 +923,56 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
             company: null
           }
         });
+      } finally {
+        if (sessionExpired) finishSessionChange();
       }
-    } catch (err) {
-      console.error(err);
-      dispatch({
-        type: 'INITIALIZE',
-        payload: {
-          isAuthenticated: false,
-          user: null,
-          companySettings: null,
-          company: null
-        }
-      });
     }
   };
   const switchAccount = async (id: number): Promise<void> => {
+    const generation = sessionGeneration();
     const response = await api.get<AuthResponse>(
       `auth/switch-account?id=${id}`
     );
-    const { accessToken, refreshToken } = response;
-    return loginInternal(accessToken, refreshToken);
+    assertSessionGeneration(generation);
+    await loginInternal(response.accessToken, response.refreshToken, 'account');
   };
-  const loginInternal = async (accessToken: string, refreshToken: string) => {
-    globalDispatch(revertAll());
-    setSession(accessToken, refreshToken);
+  const loginInternal = async (
+    accessToken: string,
+    refreshToken: string,
+    reason: 'login' | 'account' = 'login'
+  ) => {
+    await beforeSessionChange(reason);
+    try {
+      if (Platform.OS !== 'web') await revokeServerLocalAccess(await getApiUrl());
+      globalDispatch(revertAll());
+      dispatch({ type: 'LOGOUT' });
+      await setSession(accessToken, refreshToken);
+    } finally {
+      finishSessionChange();
+    }
+    const generation = sessionGeneration();
+    const serverUrl = await getApiUrl();
+    assertSessionGeneration(generation);
     const user = await updateUserInfos();
+    assertSessionGeneration(generation);
     const company = await api.get<Company>(`companies/${user.companyId}`);
+    assertSessionGeneration(generation);
+    await rememberSession(user, company, serverUrl);
+    assertSessionGeneration(generation);
     await setupUser(user, company.companySettings);
+    assertSessionGeneration(generation);
     dispatch({
       type: 'LOGIN',
-      payload: {
-        user,
-        companySettings: company.companySettings,
-        company
-      }
+      payload: { user, companySettings: company.companySettings, company }
     });
   };
+
   const login = async (
     email: string,
     password: string,
     ldap?: boolean
   ): Promise<void> => {
+    const generation = sessionGeneration();
     const response = await api.post<AuthResponse>(
       `auth/signin${ldap ? '-ldap' : ''}`,
       ldap
@@ -839,31 +985,89 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
             type: 'client',
             password
           },
-      { headers: await authHeader(true) }
+      { publicRoute: true, headers: await authHeader(true) }
     );
+    assertSessionGeneration(generation);
     const { accessToken, refreshToken } = response;
     return loginInternal(accessToken, refreshToken);
   };
 
+  const resumeServerSession = (): Promise<BootstrapSnapshot> => {
+    const generation = sessionGeneration();
+    if (serverSessionCheck.current?.generation === generation)
+      return serverSessionCheck.current.request;
+    const request = (async () => {
+      if (!state.user || !state.company)
+        throw new OfflineError('AUTHENTICATION_REQUIRED');
+      const serverUrl = await getApiUrl();
+      assertSessionGeneration(generation);
+      // auth/me already retries with a refreshed token when the server returns 401.
+      const options = { timeoutMs: AUTH_REQUEST_TIMEOUT_MS };
+      const user = await getUserInfos(options);
+      assertSessionGeneration(generation);
+      if (user.id !== state.user.id || user.companyId !== state.user.companyId)
+        throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
+
+      const company = state.localSession
+        ? await api.get<Company>(`companies/${user.companyId}`, options)
+        : state.company;
+      assertSessionGeneration(generation);
+      if (Number(company?.id) !== user.companyId)
+        throw new OfflineError('OFFLINE_CONTEXT_MISMATCH');
+
+      const snapshot = {
+        context: { serverUrl, userId: user.id, companyId: user.companyId },
+        user,
+        company,
+        companySettings: company.companySettings,
+        userSettings: state.userSettings
+      };
+      if (state.localSession)
+        dispatch({
+          type: 'INITIALIZE',
+          payload: { ...snapshot, isAuthenticated: true, localSession: false }
+        });
+      return snapshot;
+    })().finally(() => {
+      if (serverSessionCheck.current?.request === request) serverSessionCheck.current = null;
+    });
+    serverSessionCheck.current = { generation, request };
+    return request;
+  };
+
   const logout = async (): Promise<void> => {
+    await beforeSessionChange('logout');
     try {
-      // Send the refresh token so the server closes only this device's
-      // session; other devices of the same user stay signed in.
-      await api.post(
-        'auth/logout',
-        { refreshToken: await AsyncStorage.getItem('refreshToken') },
-        undefined,
-        true
-      );
-    } catch {
-      // Server-side logout is best-effort; the local session is the source
-      // of truth for the device.
-    } finally {
-      // Always clear the local session, even when the server is unreachable
-      // (offline / dead zone) — otherwise the user is stuck logged in.
-      setSession(null, null);
+      const url = await getApiUrl();
+      const credentials = await getCredentials(url).catch(() => null);
+      if (Platform.OS !== 'web') await revokeServerLocalAccess(url);
+      await setCredentials(null, url);
+      globalDispatch(revertAll());
       Sentry.setUser(null);
       dispatch({ type: 'LOGOUT' });
+      // Only revoke this device's session. A request without a refresh token
+      // takes the legacy server path that revokes all sessions.
+      if (credentials?.accessToken && credentials.refreshToken?.trim()) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          await fetch(url + 'auth/logout', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${credentials.accessToken}`
+            },
+            body: JSON.stringify({ refreshToken: credentials.refreshToken }),
+            signal: controller.signal
+          });
+        } catch {
+          /* Local logout does not depend on network availability. */
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+    } finally {
+      finishSessionChange();
     }
   };
 
@@ -887,29 +1091,18 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
         timeZone: moment.tz.guess(),
         utmParams: { referrer: `${Platform.OS}_app` }
       },
-      { headers: await authHeader(true) }
+      { publicRoute: true, headers: await authHeader(true) }
     );
     const { message, success, refreshToken } = response;
     if (message.startsWith('Successful')) {
       return;
     } else {
-      setSession(message, refreshToken);
-      const user = await updateUserInfos();
-      const company = await api.get<Company>(`companies/${user.companyId}`);
-      await setupUser(user, company.companySettings);
+      await loginInternal(message, refreshToken);
       await analytics().logEvent('sign_up', {
         email: values.email,
         firstName: values.firstName,
         lastName: values.lastName,
         employeesCount: values.employeesCount
-      });
-      dispatch({
-        type: 'REGISTER',
-        payload: {
-          user,
-          companySettings: company.companySettings,
-          company
-        }
       });
     }
   };
@@ -985,18 +1178,27 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     oldPassword: string;
     newPassword: string;
   }): Promise<boolean> => {
+    const generation = sessionGeneration();
+    const serverUrl = await getApiUrl();
+    assertSessionGeneration(generation);
     const response = await api.post<{
       accessToken: string;
       refreshToken: string;
     }>(`auth/updatepwd`, values);
     const { accessToken, refreshToken } = response;
-    setSession(accessToken, refreshToken);
+    assertSessionGeneration(generation);
+    const credentials = await getCredentials(serverUrl);
+    await setCredentials(
+      { ...credentials, accessToken, refreshToken },
+      serverUrl,
+      generation
+    );
     return true;
   };
   const resetPassword = async (email: string): Promise<boolean> => {
     const response = await api.get<{ success: boolean }>(
       `auth/resetpwd?email=${email}`,
-      { headers: await authHeader(true) }
+      { publicRoute: true, headers: await authHeader(true) }
     );
     const { success } = response;
     return success;
@@ -1308,13 +1510,8 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
 
   useEffect(
     () =>
-      // The session was revoked or expired and could not be refreshed (e.g. the
-      // user signed out on another device): clear it locally and go to login
-      // instead of leaving the user on a page where every request fails.
       setSessionExpiredHandler(() => {
-        setSession(null, null);
-        Sentry.setUser(null);
-        dispatch({ type: 'LOGOUT' });
+        void getInfos(true).catch(() => undefined);
       }),
     []
   );
@@ -1324,10 +1521,12 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       value={{
         ...state,
         method: 'JWT',
+        resumeServerSession,
         login,
         logout,
         register,
         getInfos,
+        getServerSession,
         deleteAccount,
         patchUser,
         patchSubscription,

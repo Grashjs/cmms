@@ -33,8 +33,14 @@ declare global {
 
 export type RootStackParamList = {
   Root: NavigatorScreenParams<RootTabParamList> | undefined;
-  AddWorkOrder: { location?: Location; asset?: AssetDTO };
+  AddWorkOrder: {
+    location?: Pick<Location, 'id' | 'name'>;
+    asset?: Pick<AssetDTO, 'id' | 'name'>;
+    offlineCreation?: boolean;
+    localCreationId?: string;
+  };
   WorkOrderStats: undefined;
+  OfflineWork: undefined;
   EditWorkOrder: { workOrder: WorkOrder; tasks: Task[] };
   EditRequest: { request: Request };
   EditAsset: { asset: AssetDTO };
@@ -73,7 +79,12 @@ export type RootStackParamList = {
         onSuccess?: (user: UserMiniDTO) => void; //unused. May be used in the future
       }
     | undefined;
-  WODetails: { id: number; workOrderProp?: WorkOrder };
+  WODetails: {
+    id: number;
+    workOrderProp?: WorkOrder;
+    openedFromPush?: boolean;
+    localWorkOnly?: boolean;
+  };
   AssetDetails: { id: number; assetProp?: AssetDTO };
   LocationDetails: { id: number; locationProp?: Location };
   RequestDetails: { id: number; requestProp?: Request };
@@ -90,7 +101,7 @@ export type RootStackParamList = {
   VendorDetails: { id: number; vendorProp?: Vendor };
   Modal: undefined;
   Tasks: {
-    tasksProps: Task[];
+    tasksProps?: Task[];
     workOrderId: number;
   };
   SelectParts: { onChange: (parts: PartMiniDTO[]) => void; selected: number[] };
@@ -120,21 +131,28 @@ export type RootStackParamList = {
     multiple: boolean;
   };
   SelectLocations: {
+    offlineCreation?: boolean;
     onChange: (locations: LocationMiniDTO[]) => void;
     selected: number[];
     multiple: boolean;
   };
   SelectAssets: {
+    offlineCreation?: boolean;
     onChange: (assets: AssetMiniDTO[]) => void;
     selected: number[];
     multiple: boolean;
     locationId: number | null;
   };
-  SelectTasks: { onChange: (tasks: Task[]) => void; selected: Task[] };
+  SelectTasks: {
+    onChange: (tasks: Task[]) => void;
+    selected: Task[];
+    offlineCreation?: boolean;
+  };
   SelectChecklists: { onChange: (tasks: Task[]) => void; selected: Task[] };
   SelectTasksOrChecklist: {
     onChange: (tasks: Task[]) => void;
     selected: Task[];
+    offlineCreation?: boolean;
   };
   SelectCategories: {
     onChange: (categories: Category[]) => void;
@@ -145,7 +163,10 @@ export type RootStackParamList = {
   SelectNfc: { onChange: (value: string) => void };
   SelectBarcode: { onChange: (value: string) => void };
   CompleteWorkOrder: {
-    onComplete: (
+    workOrderId?: number;
+    connectedWorkOrderId?: number;
+    onReviewStatus?: (guard: import('./models/workOrder').WorkOrderStatusGuard) => void;
+    onComplete?: (
       signature: string | undefined,
       feedback: string | undefined
     ) => Promise<any>;
@@ -159,7 +180,7 @@ export type RootStackParamList = {
   PeopleTeams: undefined;
   VendorsCustomers: undefined;
   Notifications: undefined;
-  Settings: undefined;
+  Settings: { highlightOffline?: boolean } | undefined;
   WorkOrderFilters: {
     filterFields: FilterField[];
     onFilterChange: (filterFields: FilterField[]) => void;
@@ -167,7 +188,7 @@ export type RootStackParamList = {
   };
   AddAdditionalCost: { workOrderId: number };
   EditAdditionalCost: { workOrderId: number; additionalCost: AdditionalCost };
-  AddAdditionalTime: { workOrderId: number };
+  AddAdditionalTime: { workOrderId: number; connectedOnly?: boolean };
   EditAdditionalTime: { workOrderId: number; labor: Labor };
   ScanAsset: {
     onChange?: (asset: AssetMiniDTO) => void;
