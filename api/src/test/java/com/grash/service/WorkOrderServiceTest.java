@@ -1786,6 +1786,66 @@ class WorkOrderServiceTest {
 
             verify(workOrderRepository).saveAndFlush(argThat(wo -> "WO000001".equals(wo.getCustomId())));
         }
+
+        @Test
+        void createdAsComplete_setsCompletedOnAndCompletedBy() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            mapped.setStatus(Status.COMPLETE);
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company, user);
+
+            assertNotNull(created.getCompletedOn());
+            assertEquals(user, created.getCompletedBy());
+        }
+
+        @Test
+        void createdAsOpen_clearsCompletionData() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            mapped.setStatus(Status.OPEN);
+            mapped.setCompletedOn(new Date());
+            mapped.setCompletedBy(user);
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company, user);
+
+            assertNull(created.getCompletedOn());
+            assertNull(created.getCompletedBy());
+        }
+
+        @Test
+        void clientCannotLinkPreventiveMaintenanceOrFirstReaction() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            PreventiveMaintenance pm = new PreventiveMaintenance();
+            pm.setId(5L);
+            mapped.setParentPreventiveMaintenance(pm);
+            mapped.setFirstTimeToReact(new Date());
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company);
+
+            assertNull(created.getParentPreventiveMaintenance());
+            assertNull(created.getFirstTimeToReact());
+        }
+
+        @Test
+        void isCompliant_completeWithoutCompletedOn_doesNotThrow() {
+            WorkOrder wo = buildWorkOrder(1L);
+            wo.setStatus(Status.COMPLETE);
+            wo.setDueDate(new Date());
+            wo.setCompletedOn(null);
+
+            assertFalse(assertDoesNotThrow(wo::isCompliant));
+        }
     }
 
     @Nested
