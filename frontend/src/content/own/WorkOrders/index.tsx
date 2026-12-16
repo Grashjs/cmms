@@ -825,7 +825,18 @@ function WorkOrders() {
                       taskBase: { ...task.taskBase, id: null }
                     })),
                     ...getWOBaseValues(t, copyWorkOrderData),
-                    id: null
+                    id: null,
+                    // A copy is a new job: don't carry over the original's lifecycle
+                    customId: null,
+                    status: 'OPEN',
+                    completedBy: null,
+                    completedOn: null,
+                    signature: null,
+                    feedback: null,
+                    archived: false,
+                    parentRequest: null,
+                    parentPreventiveMaintenance: null,
+                    firstTimeToReact: null
                   }
                 : {
                     requiredSignature: false,

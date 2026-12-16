@@ -93,7 +93,9 @@ public class WorkOrder extends WorkOrderBase {
 
     @JsonIgnore
     public boolean isCompliant() {
-        return this.getDueDate() == null || this.getCompletedOn().before(this.getDueDate());
+        // completedOn can be missing on complete work orders saved before it was always set
+        return this.getDueDate() == null
+                || (this.getCompletedOn() != null && this.getCompletedOn().before(this.getDueDate()));
     }
 
     @JsonIgnore
