@@ -249,6 +249,8 @@ const locale = {
   column_view: 'Column View',
   wo_create_success: 'The Work Order has been created successfully',
   wo_create_failure: "The Work Order couldn't be created",
+  wo_list_refresh_failure:
+    "The Work Order was created, but the list couldn't be refreshed",
   changes_saved_success: 'The changes have been saved',
   wo_update_failure: "The Work Order couldn't be edited",
   wo_delete_success: 'The Work Order has been deleted successfully',

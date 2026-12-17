@@ -259,6 +259,8 @@ function WorkOrders() {
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [openDrawerForSingleWO, setOpenDrawerForSingleWO] =
     useState<boolean>(false);
+  const [requestedWorkOrderId, setRequestedWorkOrderId] =
+    useState<number | null>(null);
 
   // Use the table state hook for TanStack Table
   const initialCriteria: SearchCriteria = {
@@ -349,8 +351,12 @@ function WorkOrders() {
       (workOrder) => workOrder.id === id
     );
     if (foundWorkOrder) {
+      setRequestedWorkOrderId(null);
+      setOpenDrawerForSingleWO(false);
+      setOpenDrawerFromUrl(true);
       handleOpenDrawer(foundWorkOrder);
     } else {
+      setRequestedWorkOrderId(id);
       setOpenDrawerFromUrl(false);
       setOpenDrawerForSingleWO(true);
       dispatch(getSingleWorkOrder(id));
@@ -360,6 +366,8 @@ function WorkOrders() {
     window.history.replaceState(null, 'WorkOrder', `/app/work-orders`);
     setOpenDrawer(false);
     setOpenDrawerForSingleWO(false);
+    setRequestedWorkOrderId(null);
+    setOpenDrawerFromUrl(false);
   };
   const handleCloseFilterDrawer = () => setOpenFilterDrawer(false);
   useEffect(() => {
@@ -380,30 +388,45 @@ function WorkOrders() {
   };
   useEffect(() => {
     if (workOrderId && isNumeric(workOrderId)) {
+      const requestedId = Number(workOrderId);
+      setRequestedWorkOrderId(requestedId);
       setOpenDrawerForSingleWO(true);
-      dispatch(getSingleWorkOrder(Number(workOrderId)));
+      dispatch(getSingleWorkOrder(requestedId));
     }
   }, [workOrderId]);
 
   //see changes in ui on edit
   useEffect(() => {
-    if (singleWorkOrder || workOrders.content.length) {
-      const currentInContent = workOrders.content.find(
-        (workOrder) => workOrder.id === currentWorkOrder?.id
-      );
-      const updatedWorkOrder = openDrawerForSingleWO
-        ? singleWorkOrder ?? currentInContent
-        : currentInContent;
-      if (updatedWorkOrder) {
-        if (openDrawerFromUrl) {
-          setCurrentWorkOrder(updatedWorkOrder);
-        } else {
-          handleOpenDrawer(updatedWorkOrder);
-          setOpenDrawerFromUrl(true);
-        }
+    if (!openDrawer && !openDrawerForSingleWO) return;
+
+    const currentInContent = workOrders.content.find(
+      (workOrder) =>
+        workOrder.id ===
+        (openDrawerForSingleWO ? requestedWorkOrderId : currentWorkOrder?.id)
+    );
+    const requestedSingleWorkOrder =
+      singleWorkOrder?.id === requestedWorkOrderId ? singleWorkOrder : undefined;
+    const updatedWorkOrder = openDrawerForSingleWO
+      ? requestedSingleWorkOrder ?? currentInContent
+      : currentInContent;
+
+    if (updatedWorkOrder) {
+      if (openDrawerFromUrl) {
+        setCurrentWorkOrder(updatedWorkOrder);
+      } else {
+        handleOpenDrawer(updatedWorkOrder);
+        setOpenDrawerFromUrl(true);
       }
     }
-  }, [singleWorkOrder, workOrders.content]);
+  }, [
+    singleWorkOrder,
+    workOrders.content,
+    currentWorkOrder?.id,
+    openDrawer,
+    openDrawerForSingleWO,
+    openDrawerFromUrl,
+    requestedWorkOrderId
+  ]);
 
   useEffect(() => {
     if (locationParam || assetParam) {
@@ -464,7 +487,9 @@ function WorkOrders() {
     if (copyWorkOrderData) handleOpenDetails(newWorkOrder.id);
     setCopyWorkOrderData(null);
     setCalendarRefreshTrigger((trigger) => trigger + 1);
-    dispatch(getWorkOrders(criteriaRef.current));
+    dispatch(getWorkOrders(criteriaRef.current)).catch(() => {
+      showSnackBar(t('wo_list_refresh_failure'), 'error');
+    });
     showSnackBar(t('wo_create_success'), 'success');
   };
   const onCreationFailure = (err) =>
