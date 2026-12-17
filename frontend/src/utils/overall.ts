@@ -138,9 +138,27 @@ export const onSearchQueryChange = <T>(
   const query = event.target.value;
   const [firstField, ...otherFields] = fieldsToSearch;
   setCriteria((prevState) => {
+    // Remove only this helper's generated OR clause; panel filters can use
+    // the same fields.
     let newFilterFields: FilterField[] = prevState.filterFields.filter(
-      // @ts-ignore
-      (filterField) => !fieldsToSearch.includes(filterField.field)
+      (filterField) => {
+        if (
+          filterField.field !== firstField ||
+          filterField.operation !== 'cn' ||
+          filterField.alternatives?.length !== otherFields.length
+        ) {
+          return true;
+        }
+
+        return !otherFields.every((field, index) => {
+          const alternative = filterField.alternatives[index];
+          return (
+            alternative.field === field &&
+            alternative.operation === 'cn' &&
+            alternative.value === filterField.value
+          );
+        });
+      }
     );
     if (query)
       newFilterFields = [
