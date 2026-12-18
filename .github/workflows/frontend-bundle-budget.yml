@@ -1,0 +1,34 @@
+name: Frontend bundle budget
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-bundle-budget.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bundle-budget:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - run: node --test scripts/check-bundle.test.cjs
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          CI: 'false'
+      - run: npm run check:bundle
