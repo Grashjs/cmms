@@ -381,6 +381,8 @@ const SelectAssetModal: React.FC<SelectAssetModalProps> = ({
             onPaginationChange={() => {}}
             totalRows={filteredTableData.length}
             hidePagination
+            virtualizeRows={filteredTableData.length > 50}
+            virtualScrollResetKey={JSON.stringify([search, locationId])}
           />
         </Box>
       </DialogContent>
