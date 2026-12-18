@@ -62,6 +62,22 @@ test('fails only the total limit when a lazy chunk grows', (t) => {
   assert.doesNotMatch(result.stderr, /Startup JavaScript/);
 });
 
+test('counts a root script toward the total budget without raising startup bytes', (t) => {
+  const files = fixture(t);
+  files.write('worker.js', lazy);
+  files.write('worker.js.map', 'This source map is excluded.');
+  const expandedTotal = totalBytes + gzipSync(lazy).length;
+
+  const passing = files.run({ startupGzipBytes: startupBytes, totalGzipBytes: expandedTotal });
+  assert.equal(passing.status, 0, passing.stderr);
+  assert.match(passing.stdout, new RegExp(`Total JavaScript: ${expandedTotal} / ${expandedTotal}`));
+
+  const failing = files.run();
+  assert.equal(failing.status, 1);
+  assert.match(failing.stderr, /Total JavaScript: .* exceeds/);
+  assert.doesNotMatch(failing.stderr, /Startup JavaScript/);
+});
+
 test('rejects missing or invalid build inputs', (t) => {
   const files = fixture(t);
   files.remove('static/js/main.js');

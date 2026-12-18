@@ -13,7 +13,7 @@ function readJson(file) {
 function collectJavaScript(directory, prefix, sizes) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    const key = `${prefix}/${entry.name}`;
+    const key = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       collectJavaScript(file, key, sizes);
     } else if (entry.isFile() && entry.name.endsWith('.js')) {
@@ -25,6 +25,9 @@ function collectJavaScript(directory, prefix, sizes) {
 }
 
 function measure(build) {
+  if (!fs.lstatSync(build).isDirectory()) {
+    throw new Error(`Expected a build directory at ${build}`);
+  }
   const manifest = readJson(path.join(build, 'asset-manifest.json'));
   if (
     !Array.isArray(manifest?.entrypoints) ||
@@ -38,18 +41,13 @@ function measure(build) {
   }
 
   const sizes = new Map();
-  for (const directory of ['static', 'static/js']) {
-    if (!fs.lstatSync(path.join(build, directory)).isDirectory()) {
-      throw new Error(`Expected a build directory at ${directory}`);
-    }
-  }
-  collectJavaScript(path.join(build, 'static', 'js'), 'static/js', sizes);
+  collectJavaScript(build, '', sizes);
 
   let startupGzipBytes = 0;
   for (const entry of startup) {
     const bytes = sizes.get(entry);
     if (bytes === undefined) {
-      throw new Error(`JavaScript entrypoint missing from build/static/js: ${entry}`);
+      throw new Error(`JavaScript entrypoint missing from build output: ${entry}`);
     }
     startupGzipBytes += bytes;
   }
