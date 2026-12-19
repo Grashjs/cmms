@@ -1140,6 +1140,8 @@ const locale = {
   related_orders_loading: 'Loading links…',
   related_orders_previous: 'Previous page',
   related_orders_next: 'Next page',
+  related_orders_pending_required:
+    'Links can only be changed while the purchase order is pending.',
   related_orders_save_failed:
     'Saved {{saved}} links. Could not save {{failed}}. Retry the remaining selections. {{reason}}',
   an_error_occured: 'An error occurred.',

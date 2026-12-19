@@ -55,6 +55,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [unlinkError, setUnlinkError] = useState('');
   const [retry, setRetry] = useState(0);
   const fromPO = source === 'purchaseOrder';
   const endpoint = fromPO
@@ -81,10 +82,14 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
         if (!request.signal.aborted) setLoading(false);
       });
     return () => request.abort();
-  }, [endpoint, errorFallback, retry]);
+  }, [endpoint, errorFallback, retry, canLink]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!canLink) setUnlinkTarget(null);
+  }, [canLink]);
+
+  useEffect(() => {
+    if (!open || !canLink) return;
     const request = new AbortController();
     setSearching(true);
     setResults(null);
@@ -145,7 +150,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
       clearTimeout(timer);
       request.abort();
     };
-  }, [open, pageNumber, query, fromPO, hasEditPermission, errorFallback]);
+  }, [open, canLink, pageNumber, query, fromPO, hasEditPermission, errorFallback]);
 
   function closeDialog() {
     setOpen(false);
@@ -163,14 +168,23 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
     }`;
   }
 
+  function mutationError(failure: unknown) {
+    const message = getErrorMessage(failure, errorFallback);
+    return message === 'conflict_error'
+      ? t('related_orders_pending_required')
+      : message;
+  }
+
   async function unlinkOrder(target: number) {
+    if (!canLink || busy || loading) return;
     setBusy(true);
-    setError('');
+    setUnlinkError('');
     try {
       await api.deletes(linkPath(target), { raw: true });
       setRetry((value) => value + 1);
     } catch (failure) {
-      setError(getErrorMessage(failure, errorFallback));
+      setUnlinkError(mutationError(failure));
+      setRetry((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -190,7 +204,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
           await api.put(linkPath(order.id), { raw: true });
         } catch (failure) {
           failed.push(order);
-          if (!reason) reason = getErrorMessage(failure, errorFallback);
+          if (!reason) reason = mutationError(failure);
         }
       }
       setRetry((value) => value + 1);
@@ -218,6 +232,11 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="h3">{title}</Typography>
+      {unlinkError && (
+        <Alert severity="error" role="alert" onClose={() => setUnlinkError('')}>
+          {unlinkError}
+        </Alert>
+      )}
       {error && (
         <Alert
           severity="error"
@@ -252,7 +271,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
             >
               {order.title ?? order.name} (#{order.id})
             </Link>
-            {order.canUnlink && (
+            {canLink && order.canUnlink && (
               <Button
                 disabled={busy || loading}
                 onClick={() => setUnlinkTarget(order)}
@@ -263,7 +282,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
           </ListItem>
         ))}
       </List>
-      {unlinkTarget && (
+      {canLink && unlinkTarget && (
         <ConfirmDialog
           open
           question={t('confirm_unlink_order', {

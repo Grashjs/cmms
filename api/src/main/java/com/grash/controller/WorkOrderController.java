@@ -11,6 +11,7 @@ import com.grash.mapper.FileMapper;
 import com.grash.mapper.WorkOrderMapper;
 import com.grash.model.*;
 import com.grash.model.enums.PermissionEntity;
+import com.grash.model.enums.RoleCode;
 import com.grash.model.enums.RoleType;
 import com.grash.service.*;
 import com.grash.utils.TenantAspectUtils;
@@ -53,6 +54,7 @@ public class WorkOrderController {
                                                                  " orders") @RequestBody SearchCriteria searchCriteria,
                                                          HttpServletRequest req) {
         User user = userService.whoami(req);
+        requireSearchAccess(user);
         return ResponseEntity.ok(TenantAspectUtils.executeWithDisabledCompanyCheck(() ->
                 workOrderService.findBySearchCriteriaWithEntityGraph(workOrderService.getSearchCriteria(user,
                         searchCriteria)).map(workOrderMapper::toShowDto)
@@ -65,11 +67,21 @@ public class WorkOrderController {
                                                                          "filtering work orders") @RequestBody SearchCriteria searchCriteria,
                                                                  HttpServletRequest req) {
         User user = userService.whoami(req);
+        requireSearchAccess(user);
         return ResponseEntity.ok(TenantAspectUtils.executeWithDisabledCompanyCheck(() ->
                 workOrderService.findBySearchCriteria(workOrderService.getSearchCriteria(user,
                                 searchCriteria))
                         .map(workOrderMapper::toBaseMiniDto)
         ));
+    }
+
+    private void requireSearchAccess(User user) {
+        var role = user.getRole();
+        if (role.getRoleType() == RoleType.ROLE_CLIENT
+                && role.getCode() != RoleCode.REQUESTER
+                && !role.getViewPermissions().contains(PermissionEntity.WORK_ORDERS)) {
+            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
+        }
     }
 
     @PostMapping("/events")
