@@ -81,6 +81,7 @@ import {
 } from '../../../../utils/urlPaths';
 import CompleteWOModal from './CompleteWOModal';
 import useAuth from '../../../../hooks/useAuth';
+import RelatedOrders from '../../components/RelatedOrders';
 import { PermissionEntity } from '../../../../models/owns/role';
 import { getSingleUserMini } from '../../../../slices/user';
 import FilesList from '../../components/FilesList';
@@ -169,7 +170,7 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
   const dispatch = useDispatch();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const openMenu = Boolean(anchorEl);
-  const { companySettings, hasFeature } = useAuth();
+  const { companySettings, hasFeature, hasViewPermission } = useAuth();
   const { workOrderConfiguration, generalPreferences } = companySettings;
   const [generatingReport, setGeneratingReport] = useState<boolean>(false);
   const [openEditPrimaryTime, setOpenEditPrimaryTime] =
@@ -1146,6 +1147,16 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                   )}
                 </Fragment>
               )}
+              {!user.superAccountRelations.length &&
+                hasFeature(PlanFeature.PURCHASE_ORDER) &&
+                hasViewPermission(PermissionEntity.PURCHASE_ORDERS) && (
+                  <RelatedOrders
+                    key={workOrder.id}
+                    id={workOrder.id}
+                    source="workOrder"
+                    canLink={hasEditPermission(PermissionEntity.WORK_ORDERS, workOrder)}
+                  />
+                )}
             </Box>
             <Box>
               <Divider sx={{ mt: 2 }} />
