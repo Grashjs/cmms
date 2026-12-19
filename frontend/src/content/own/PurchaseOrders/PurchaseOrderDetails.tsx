@@ -42,6 +42,14 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
     props;
   const { t }: { t: any } = useTranslation();
   const { getFormattedDate } = useContext(CompanySettingsContext);
+  const formatSavedFieldDate = (value: string, hideTime?: boolean) => {
+    try {
+      return getFormattedDate(value, hideTime);
+    } catch (error) {
+      if (error instanceof RangeError) return value;
+      throw error;
+    }
+  };
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const { hasEditPermission, hasDeletePermission, hasViewPermission } =
@@ -284,7 +292,8 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
               />
             ))}
             {getCustomFieldValuesForDetails(
-              purchaseOrder.customFieldValues, getFormattedDate
+              purchaseOrder.customFieldValues,
+              formatSavedFieldDate
             ).map((field, index) => (
               <BasicField key={index} {...field} />
             ))}

@@ -124,6 +124,56 @@ class PurchaseOrderCustomFieldsIntegrationTest extends AbstractIntegrationTest {
                 () -> controller.reorder(List.of(definition.getId()), request)).getHttpStatus());
     }
 
+    @Test
+    void rejectsRequiredChoiceDefinitionWithoutUsableOptions() {
+        var posted = new CustomFieldPostDTO();
+        posted.setLabel("Cost Center");
+        posted.setEntityType(CustomFieldEntityType.PURCHASE_REQUEST);
+        posted.setFieldType(CustomFieldType.SINGLE_CHOICE);
+        posted.setRequired(true);
+        for (var options : List.of(List.<String>of(), List.of(" ", "\t"))) {
+            posted.setOptions(options);
+            assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                    () -> definitions.create(posted, company.getCompanySettings())).getHttpStatus());
+        }
+    }
+
+    @Test
+    void rejectsRemovingLastOptionFromRequiredChoiceDefinition() {
+        var field = choiceField();
+        var updated = new CustomFieldPatchDTO();
+        updated.setLabel(field.getLabel());
+        updated.setFieldType(CustomFieldType.SINGLE_CHOICE);
+        updated.setRequired(true);
+        updated.setOptions(List.of());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                () -> definitions.update(field.getId(), updated)).getHttpStatus());
+    }
+
+    @Test
+    void preservesOnlyTheExistingRetiredChoiceOnUpdate() {
+        var field = choiceField();
+        var order = orders.create(post(List.of(value(field, "Retired"))), company);
+        field.setOptions(List.of("Current"));
+        em.flush();
+
+        var unrelatedEdit = patch(List.of(value(field, "Retired")));
+        unrelatedEdit.setName("New name");
+        var saved = orders.update(order.getId(), unrelatedEdit);
+        assertEquals("New name", saved.getName());
+        assertEquals("Retired", saved.getCustomFieldValues().get(0).getValue());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                () -> orders.update(order.getId(), patch(List.of(value(field, "Unknown"))))).getHttpStatus());
+    }
+
+    private CustomField choiceField() {
+        var definition = field(company, CustomFieldEntityType.PURCHASE_REQUEST, true);
+        definition.setFieldType(CustomFieldType.SINGLE_CHOICE);
+        definition.setOptions(new java.util.ArrayList<>(List.of("Retired", "Current")));
+        em.flush();
+        return definition;
+    }
+
     private Company company(String name) {
         var subscription = Subscription.builder().usersCount(5).subscriptionPlan(plan).build();
         em.persist(subscription);

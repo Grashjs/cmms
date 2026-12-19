@@ -9,6 +9,7 @@ import com.grash.model.Company;
 import com.grash.model.CustomField;
 import com.grash.model.CustomFieldValue;
 import com.grash.model.enums.CustomFieldEntityType;
+import com.grash.model.enums.CustomFieldType;
 import com.grash.repository.CustomFieldRepository;
 import jakarta.persistence.LockModeType;
 import java.util.List;
@@ -88,7 +89,12 @@ public class PurchaseOrderService {
             if (item.getValue() == null || item.getValue().isBlank()) continue;
             String normalized;
             try {
-                normalized = CustomFieldValueNormalizer.normalize(definition, item.getValue());
+                boolean unchangedChoice = definition.getFieldType() == CustomFieldType.SINGLE_CHOICE
+                        && purchaseOrder.getCustomFieldValues().stream().anyMatch(saved ->
+                        definition.getId().equals(saved.getCustomField().getId())
+                                && item.getValue().equals(saved.getValue()));
+                normalized = unchangedChoice ? item.getValue()
+                        : CustomFieldValueNormalizer.normalize(definition, item.getValue());
             } catch (IllegalArgumentException | java.time.format.DateTimeParseException e) {
                 throw new CustomException("Invalid value for " + definition.getLabel(), HttpStatus.BAD_REQUEST);
             }
