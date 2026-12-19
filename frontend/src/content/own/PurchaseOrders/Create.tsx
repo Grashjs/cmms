@@ -1,7 +1,9 @@
 import { Helmet } from 'react-helmet-async';
 import { Card, Grid } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import { IField } from '../type';
+import { IField, getCustomFieldsIFields, getCustomFieldsRequiredShape } from '../type';
+import { CustomFieldEntityType } from '../../../models/owns/customField';
+import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from './customFields';
 import { useContext, useEffect } from 'react';
 import { TitleContext } from '../../../contexts/TitleContext';
 import {
@@ -29,6 +31,7 @@ function CreatePurchaseOrder() {
   const navigate = useNavigate();
   const { hasCreatePermission, hasFeature, hasViewPermission } = useAuth();
   const { showSnackBar } = useContext(CustomSnackBarContext);
+  const fieldState = usePurchaseOrderFields(hasFeature(PlanFeature.PURCHASE_ORDER) && hasCreatePermission(PermissionEntity.PURCHASE_ORDERS));
   useEffect(() => {
     setTitle(t('new_po'));
   }, []);
@@ -203,12 +206,13 @@ function CreatePurchaseOrder() {
         label: t('approve_while_submitting')
       });
     }
-    return fields;
+    return [...fields, ...getCustomFieldsIFields(fieldState.fields ?? [], CustomFieldEntityType.PURCHASE_REQUEST)];
   };
   const shape = {
     name: Yup.string().required(t('required_name')),
     shippingFax: Yup.string().matches(phoneRegExp, t('invalid_fax')),
-    shippingPhone: Yup.string().matches(phoneRegExp, t('invalid_phone'))
+    shippingPhone: Yup.string().matches(phoneRegExp, t('invalid_phone')),
+    ...getCustomFieldsRequiredShape(fieldState.fields ?? [], CustomFieldEntityType.PURCHASE_REQUEST, t)
   };
   if (hasFeature(PlanFeature.PURCHASE_ORDER)) {
     if (hasCreatePermission(PermissionEntity.PURCHASE_ORDERS))
@@ -234,7 +238,7 @@ function CreatePurchaseOrder() {
                   justifyContent: 'space-between'
                 }}
               >
-                <Form
+                {fieldState.fields ? <Form
                   fields={getFields()}
                   validation={Yup.object().shape(shape)}
                   submitText={t('submit')}
@@ -263,7 +267,7 @@ function CreatePurchaseOrder() {
                       values,
                       'approveOnSubmit'
                     );
-                    return dispatch(addPurchaseOrder(values))
+                    return dispatch(addPurchaseOrder(formatPurchaseOrderFields(values)))
                       .then((id: number) => {
                         dispatch(
                           editPOPartQuantities(id, values.partQuantities)
@@ -278,7 +282,7 @@ function CreatePurchaseOrder() {
                       })
                       .catch(onCreationFailure);
                   }}
-                />
+                /> : <CustomFieldLoadState {...fieldState} />}
               </Card>
             </Grid>
           </Grid>

@@ -110,6 +110,27 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
     .filter((cf) => cf.entityType === entityType)
     .sort((a, b) => a.order - b.order);
 
+  const isPurchaseOrder = entityType === CustomFieldEntityType.PURCHASE_REQUEST;
+  const canReorder =
+    !isPurchaseOrder ||
+    filteredCustomFields.every((field) => hasEditPermission(PermissionEntity.SETTINGS, field));
+
+  const validationSchema = Yup.object({
+    label: Yup.string().required(t('required_field')),
+    fieldType: Yup.string().required(t('required_field')),
+    options: Yup.array().when(['fieldType', 'required'], {
+      is: (type: CustomFieldType, required: boolean) =>
+        isPurchaseOrder && required && type === CustomFieldType.SINGLE_CHOICE,
+      then: (schema) =>
+        schema.test(
+          'usable-option',
+          t('required_field'),
+          (options) =>
+            options?.some((option) => typeof option === 'string' && !!option.trim()) ?? false
+        )
+    })
+  });
+
   const handleDelete = (id: number) => {
     dispatch(deleteCustomField(id))
       .then(onDeleteSuccess)
@@ -149,7 +170,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
   };
 
   const handleDragEnd = (result: DropResult) => {
-    if (!result.destination) return;
+    if (!result.destination || !canReorder) return;
 
     const items = Array.from(filteredCustomFields);
     const [reorderedItem] = items.splice(result.source.index, 1);
@@ -209,6 +230,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                       key={customField.id}
                       draggableId={String(customField.id)}
                       index={index}
+                      isDragDisabled={!canReorder}
                     >
                       {(provided) => (
                         <Fragment>
@@ -266,7 +288,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                               alignItems="center"
                               justifyContent="flex-end"
                             >
-                              {hasViewPermission(PermissionEntity.SETTINGS) && (
+                              {(!isPurchaseOrder || hasEditPermission(PermissionEntity.SETTINGS, customField)) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);
@@ -284,7 +306,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                                   <EditTwoToneIcon fontSize="small" />
                                 </IconButtonWrapper>
                               )}
-                              {hasViewPermission(PermissionEntity.SETTINGS) && (
+                              {(!isPurchaseOrder || hasDeletePermission(PermissionEntity.SETTINGS, customField)) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);
@@ -336,10 +358,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
               copyOnRepeat: false,
               options: []
             }}
-            validationSchema={Yup.object().shape({
-              label: Yup.string().required(t('required_field')),
-              fieldType: Yup.string().required(t('required_field'))
-            })}
+            validationSchema={validationSchema}
             onSubmit={async (values, { resetForm, setSubmitting }) => {
               try {
                 await dispatch(
@@ -461,7 +480,12 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                             <TextField
                               {...params}
                               label={t('options')}
-                              helperText={t('type_enter_to_add_option')}
+                              error={Boolean(touched.options && errors.options)}
+                              helperText={
+                                touched.options && typeof errors.options === 'string'
+                                  ? errors.options
+                                  : t('type_enter_to_add_option')
+                              }
                             />
                           )}
                         />
@@ -510,10 +534,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
               copyOnRepeat: currentCustomField?.copyOnRepeat || false,
               options: currentCustomField?.options || []
             }}
-            validationSchema={Yup.object().shape({
-              label: Yup.string().required(t('required_field')),
-              fieldType: Yup.string().required(t('required_field'))
-            })}
+            validationSchema={validationSchema}
             onSubmit={async (values, { setSubmitting }) => {
               try {
                 await dispatch(
@@ -631,7 +652,12 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                             <TextField
                               {...params}
                               label={t('options')}
-                              helperText={t('type_enter_to_add_option')}
+                              error={Boolean(touched.options && errors.options)}
+                              helperText={
+                                touched.options && typeof errors.options === 'string'
+                                  ? errors.options
+                                  : t('type_enter_to_add_option')
+                              }
                             />
                           )}
                         />

@@ -29,6 +29,7 @@ import ClearTwoToneIcon from '@mui/icons-material/ClearTwoTone';
 import CheckTwoToneIcon from '@mui/icons-material/CheckTwoTone';
 import { respondPurchaseOrder } from '../../../slices/purchaseOrder';
 import BasicField from '../components/BasicField';
+import { getCustomFieldValuesForDetails } from '../type';
 
 interface PurchaseOrderDetailsProps {
   purchaseOrder: PurchaseOrder;
@@ -41,6 +42,14 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
     props;
   const { t }: { t: any } = useTranslation();
   const { getFormattedDate } = useContext(CompanySettingsContext);
+  const formatSavedFieldDate = (value: string, hideTime?: boolean) => {
+    try {
+      return getFormattedDate(value, hideTime);
+    } catch (error) {
+      if (error instanceof RangeError) return value;
+      throw error;
+    }
+  };
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const { hasEditPermission, hasDeletePermission, hasViewPermission } =
@@ -281,6 +290,12 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
                 type={field.type}
                 id={field.id}
               />
+            ))}
+            {getCustomFieldValuesForDetails(
+              purchaseOrder.customFieldValues,
+              formatSavedFieldDate
+            ).map((field, index) => (
+              <BasicField key={index} {...field} />
             ))}
           </Grid>
         )}

@@ -1,5 +1,6 @@
-export interface CustomField {
-  id: number;
+import { Audit } from './audit';
+
+export interface CustomField extends Audit {
   label: string;
   fieldType: CustomFieldType;
   entityType: CustomFieldEntityType;
@@ -7,8 +8,6 @@ export interface CustomField {
   copyOnRepeat: boolean;
   options?: string[];
   order: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export enum CustomFieldType {

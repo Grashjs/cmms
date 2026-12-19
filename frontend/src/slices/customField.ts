@@ -1,6 +1,7 @@
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
+import { Audit } from '../models/owns/audit';
 import { CustomField } from '../models/owns/customField';
 import api from '../utils/api';
 import { revertAll } from 'src/utils/redux';
@@ -86,7 +87,7 @@ export const getCustomFields = (): AppThunk => async (dispatch) => {
 
 export const createCustomField =
   (
-    customField: Omit<CustomField, 'id' | 'createdAt' | 'updatedAt' | 'order'>
+    customField: Omit<CustomField, keyof Audit | 'order'>
   ): AppThunk =>
   async (dispatch) => {
     const customFieldResponse = await api.post<CustomField>(

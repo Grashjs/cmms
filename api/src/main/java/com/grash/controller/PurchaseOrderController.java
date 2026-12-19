@@ -2,6 +2,7 @@ package com.grash.controller;
 
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.dto.PurchaseOrderPatchDTO;
+import com.grash.dto.PurchaseOrderPostDTO;
 import com.grash.dto.PurchaseOrderShowDTO;
 import com.grash.dto.SuccessResponse;
 import com.grash.exception.CustomException;
@@ -93,12 +94,12 @@ public class PurchaseOrderController {
 
     @PostMapping("")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
-    PurchaseOrderShowDTO create(@Parameter(description = "Purchase order data to create") @Valid @RequestBody PurchaseOrder purchaseOrderReq,
+    PurchaseOrderShowDTO create(@Parameter(description = "Purchase order data to create") @Valid @RequestBody PurchaseOrderPostDTO purchaseOrderReq,
                                 HttpServletRequest req) {
         User user = userService.whoami(req);
         if (user.getRole().getCreatePermissions().contains(PermissionEntity.PURCHASE_ORDERS)
                 && user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.PURCHASE_ORDER)) {
-            PurchaseOrder savedPurchaseOrder = purchaseOrderService.create(purchaseOrderReq);
+            PurchaseOrder savedPurchaseOrder = purchaseOrderService.create(purchaseOrderReq, user.getCompany());
             Collection<Workflow> workflows =
                     workflowService.findByMainConditionAndCompany(WFMainCondition.PURCHASE_ORDER_CREATED,
                             user.getCompany().getId());
@@ -140,7 +141,11 @@ public class PurchaseOrderController {
 
         if (optionalPurchaseOrder.isPresent()) {
             PurchaseOrder savedPurchaseOrder = optionalPurchaseOrder.get();
-            if (savedPurchaseOrder.canBeEditedBy(user)) {
+            if (savedPurchaseOrder.getCompany().getId().equals(user.getCompany().getId()) &&
+                    savedPurchaseOrder.canBeEditedBy(user) &&
+                    (purchaseOrder.getCustomFields() == null ||
+                            user.getCompany().getSubscription().getSubscriptionPlan().getFeatures()
+                                    .contains(PlanFeatures.PURCHASE_ORDER))) {
                 PurchaseOrder patchedPurchaseOrder = purchaseOrderService.update(id, purchaseOrder);
                 Collection<Workflow> workflows =
                         workflowService.findByMainConditionAndCompany(WFMainCondition.PURCHASE_ORDER_UPDATED,

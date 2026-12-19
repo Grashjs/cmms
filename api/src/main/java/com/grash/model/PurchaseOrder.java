@@ -13,6 +13,13 @@ import jakarta.persistence.FetchType;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.Date;
+import java.util.ArrayList;
+import java.util.List;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.CascadeType;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 @Entity
 @Data
@@ -21,6 +28,12 @@ import java.util.Date;
 public class PurchaseOrder extends CompanyAudit {
     @Schema(description = "Approval status of the purchase order")
     private ApprovalStatus status = ApprovalStatus.PENDING;
+
+    @OneToMany(mappedBy = "purchaseOrder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private List<CustomFieldValue> customFieldValues = new ArrayList<>();
 
     @NotNull
     @Schema(description = "Name of the purchase order", requiredMode = Schema.RequiredMode.REQUIRED)

@@ -9,7 +9,9 @@ import com.grash.mapper.CustomFieldMapper;
 import com.grash.model.CustomField;
 import com.grash.model.CompanySettings;
 import com.grash.model.User;
+import com.grash.model.enums.CustomFieldEntityType;
 import com.grash.model.enums.PermissionEntity;
+import com.grash.model.enums.PlanFeatures;
 import com.grash.service.CustomFieldService;
 import com.grash.service.CompanySettingsService;
 import com.grash.service.UserService;
@@ -83,6 +85,8 @@ public class CustomFieldController {
             throw new CustomException("Access Denied", HttpStatus.FORBIDDEN);
         }
 
+        requirePurchaseOrderFieldPermission(fieldDto.getEntityType(), user,
+                user.getRole().getCreatePermissions().contains(PermissionEntity.SETTINGS));
         Optional<CompanySettings> optionalCompanySettings =
                 companySettingsService.findById(user.getCompany().getCompanySettings().getId());
         if (optionalCompanySettings.isPresent()) {
@@ -108,6 +112,7 @@ public class CustomFieldController {
             CustomField field = optionalField.get();
             checkAccessToCompanySettings(field.getCompanySettings(), user);
 
+            checkPurchaseOrderFieldEdit(field, user);
             CustomField updatedField = customFieldService.update(id, fieldDto);
             return customFieldMapper.toShowDto(updatedField);
         } else throw new CustomException("Custom field not found", HttpStatus.NOT_FOUND);
@@ -127,6 +132,9 @@ public class CustomFieldController {
             CustomField field = optionalField.get();
             checkAccessToCompanySettings(field.getCompanySettings(), user);
 
+            requirePurchaseOrderFieldPermission(field.getEntityType(), user,
+                    user.getId().equals(field.getCreatedBy()) ||
+                            user.getRole().getDeleteOtherPermissions().contains(PermissionEntity.SETTINGS));
             customFieldService.delete(id);
             return new ResponseEntity<>(new SuccessResponse(true, "Deleted successfully"), HttpStatus.OK);
         } else throw new CustomException("Custom field not found", HttpStatus.NOT_FOUND);
@@ -134,6 +142,20 @@ public class CustomFieldController {
 
     private void checkAccessToCompanySettings(CompanySettings companySettings, User user) {
         if (!companySettings.getCompany().getId().equals(user.getCompany().getId())) {
+            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private void checkPurchaseOrderFieldEdit(CustomField field, User user) {
+        requirePurchaseOrderFieldPermission(field.getEntityType(), user,
+                user.getId().equals(field.getCreatedBy()) ||
+                        user.getRole().getEditOtherPermissions().contains(PermissionEntity.SETTINGS));
+    }
+
+    private void requirePurchaseOrderFieldPermission(CustomFieldEntityType entityType, User user, boolean allowed) {
+        if (entityType == CustomFieldEntityType.PURCHASE_REQUEST &&
+                (!allowed || !user.getCompany().getSubscription().getSubscriptionPlan().getFeatures()
+                        .contains(PlanFeatures.PURCHASE_ORDER))) {
             throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
         }
     }
@@ -147,7 +169,8 @@ public class CustomFieldController {
         if (!user.getRole().getViewPermissions().contains(PermissionEntity.SETTINGS)) {
             throw new CustomException("Access Denied", HttpStatus.FORBIDDEN);
         }
-        customFieldService.reorder(reorderList, user.getCompany().getCompanySettings());
+        customFieldService.reorder(reorderList, user.getCompany().getCompanySettings(),
+                field -> checkPurchaseOrderFieldEdit(field, user));
         return new SuccessResponse(true, "Reordered successfully");
     }
 }
