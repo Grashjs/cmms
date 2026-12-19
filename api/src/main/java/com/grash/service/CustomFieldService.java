@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 @Service
 @RequiredArgsConstructor
@@ -67,7 +68,7 @@ public class CustomFieldService {
     }
 
     @Transactional
-    public void reorder(List<Long> orderedIds, CompanySettings companySettings) {
+    public void reorder(List<Long> orderedIds, CompanySettings companySettings, Consumer<CustomField> checkPermission) {
         List<CustomField> fieldsToSave = new ArrayList<>();
 
         for (int i = 0; i < orderedIds.size(); i++) {
@@ -77,6 +78,7 @@ public class CustomFieldService {
             if (!field.getCompanySettings().getId().equals(companySettings.getId())) {
                 throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
             }
+            checkPermission.accept(field);
             field.setOrder(i);
             fieldsToSave.add(field);
         }

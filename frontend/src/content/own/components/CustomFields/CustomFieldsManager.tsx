@@ -110,6 +110,11 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
     .filter((cf) => cf.entityType === entityType)
     .sort((a, b) => a.order - b.order);
 
+  const isPurchaseOrder = entityType === CustomFieldEntityType.PURCHASE_REQUEST;
+  const canReorder =
+    !isPurchaseOrder ||
+    filteredCustomFields.every((field) => hasEditPermission(PermissionEntity.SETTINGS, field));
+
   const handleDelete = (id: number) => {
     dispatch(deleteCustomField(id))
       .then(onDeleteSuccess)
@@ -149,7 +154,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
   };
 
   const handleDragEnd = (result: DropResult) => {
-    if (!result.destination) return;
+    if (!result.destination || !canReorder) return;
 
     const items = Array.from(filteredCustomFields);
     const [reorderedItem] = items.splice(result.source.index, 1);
@@ -209,6 +214,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                       key={customField.id}
                       draggableId={String(customField.id)}
                       index={index}
+                      isDragDisabled={!canReorder}
                     >
                       {(provided) => (
                         <Fragment>
@@ -266,7 +272,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                               alignItems="center"
                               justifyContent="flex-end"
                             >
-                              {hasViewPermission(PermissionEntity.SETTINGS) && (
+                              {(!isPurchaseOrder || hasEditPermission(PermissionEntity.SETTINGS, customField)) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);
@@ -284,7 +290,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                                   <EditTwoToneIcon fontSize="small" />
                                 </IconButtonWrapper>
                               )}
-                              {hasViewPermission(PermissionEntity.SETTINGS) && (
+                              {(!isPurchaseOrder || hasDeletePermission(PermissionEntity.SETTINGS, customField)) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);

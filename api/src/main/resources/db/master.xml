@@ -241,4 +241,5 @@
              relativeToChangelogFile="true"/>
     <include file="changelog/2026_09_09_1788956680_user_settings_language.xml"
              relativeToChangelogFile="true"/>
+    <include file="changelog/2026_12_19_00000000002_purchase_order_custom_fields.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
