@@ -44,7 +44,7 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
   const { getFormattedDate } = useContext(CompanySettingsContext);
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
-  const { hasEditPermission, hasDeletePermission, hasViewPermission } =
+  const { user, hasEditPermission, hasDeletePermission, hasViewPermission } =
     useAuth();
   const dispatch = useDispatch();
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -290,6 +290,10 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
             key={purchaseOrder.id}
             id={purchaseOrder.id}
             source="purchaseOrder"
+            canSearch={
+              hasViewPermission(PermissionEntity.WORK_ORDERS) ||
+              user?.role.code === 'REQUESTER'
+            }
             canLink={
               purchaseOrder.status === 'PENDING' &&
               hasEditPermission(PermissionEntity.PURCHASE_ORDERS, purchaseOrder)

@@ -36,9 +36,16 @@ interface Props {
   id: number;
   source: 'purchaseOrder' | 'workOrder';
   canLink: boolean;
+  canSearch?: boolean;
 }
 
-export default function RelatedOrders({ id, source, canLink }: Props) {
+export default function RelatedOrders({
+  id,
+  source,
+  canLink,
+  canSearch = true
+}: Props) {
+  const canOpenPicker = canLink && canSearch;
   const { t } = useTranslation();
   const { hasEditPermission } = useAuth();
   const [related, setRelated] = useState<RelatedOrder[]>([]);
@@ -89,7 +96,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
   }, [canLink]);
 
   useEffect(() => {
-    if (!open || !canLink) return;
+    if (!open || !canOpenPicker) return;
     const request = new AbortController();
     setSearching(true);
     setResults(null);
@@ -150,7 +157,15 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
       clearTimeout(timer);
       request.abort();
     };
-  }, [open, canLink, pageNumber, query, fromPO, hasEditPermission, errorFallback]);
+  }, [
+    open,
+    canOpenPicker,
+    pageNumber,
+    query,
+    fromPO,
+    hasEditPermission,
+    errorFallback
+  ]);
 
   function closeDialog() {
     setOpen(false);
@@ -191,7 +206,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
   }
 
   async function saveLinks() {
-    if (saving.current || busy || loading || !canLink || !selected.length)
+    if (saving.current || busy || loading || !canOpenPicker || !selected.length)
       return;
     saving.current = true;
     setBusy(true);
@@ -296,7 +311,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
           }}
         />
       )}
-      {canLink && (
+      {canOpenPicker && (
         <Button
           variant="outlined"
           sx={{ mt: 1 }}
@@ -309,7 +324,7 @@ export default function RelatedOrders({ id, source, canLink }: Props) {
       <Dialog
         fullWidth
         maxWidth="sm"
-        open={open && canLink}
+        open={open && canOpenPicker}
         onClose={() => {
           if (!busy) closeDialog();
         }}
