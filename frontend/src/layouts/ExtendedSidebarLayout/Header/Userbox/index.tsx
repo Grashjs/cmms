@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import useAuth from 'src/hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 
@@ -32,8 +32,9 @@ import SwitchLeftTwoToneIcon from '@mui/icons-material/SwitchLeftTwoTone';
 import HelpTwoToneIcon from '@mui/icons-material/HelpTwoTone';
 import PhoneAndroidTwoToneIcon from '@mui/icons-material/PhoneAndroidTwoTone';
 import CloseIcon from '@mui/icons-material/Close';
-import { QRCodeSVG } from 'qrcode.react';
 import { homeUrl } from '../../../../config';
+
+const DownloadQRCode = lazy(() => import('./DownloadQRCode'));
 
 const DotLegend = styled('span')(
   ({ theme }) => `
@@ -501,12 +502,11 @@ function HeaderUserbox() {
               mb: 3
             }}
           >
-            <QRCodeSVG
-              value={`${homeUrl}mb-app`}
-              size={220}
-              level="H"
-              includeMargin
-            />
+            {isQrDialogOpen && (
+              <Suspense fallback={null}>
+                <DownloadQRCode value={`${homeUrl}mb-app`} />
+              </Suspense>
+            )}
           </Box>
           <Typography
             variant="body1"

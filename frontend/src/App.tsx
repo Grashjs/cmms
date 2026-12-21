@@ -24,7 +24,7 @@ import {
   paddleEnvironment
 } from './config';
 import Clarity from '@microsoft/clarity';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { CompanySettingsProvider } from './contexts/CompanySettingsContext';
 import { getLicenseValidity } from './slices/license';
 import { useDispatch, useSelector } from './store';
@@ -34,7 +34,9 @@ import { UtmTrackerProvider } from '@nik0di3m/utm-tracker-hook';
 import { useLicenseEntitlement } from './hooks/useLicenseEntitlement';
 import { initializePaddle } from '@paddle/paddle-js';
 import { getDateLocale, loadLanguage, supportedLanguages } from './i18n/i18n';
-import MobileAppDownloadDialog from './components/MobileAppDownloadDialog';
+const MobileAppDownloadDialog = lazy(
+  () => import('./components/MobileAppDownloadDialog')
+);
 import { useMobileAppPrompt } from './hooks/useMobileAppPrompt';
 
 if (!IS_LOCALHOST && googleTrackingId)
@@ -222,10 +224,14 @@ function App() {
                 {isInitialized ? content : <AppInit />}
                 {user && company?.demo && <DemoAlert />}
                 <DemoCleaningAlert />
-                <MobileAppDownloadDialog
-                  open={shouldShowPrompt}
-                  onClose={dismissPrompt}
-                />
+                {shouldShowPrompt && (
+                  <Suspense fallback={null}>
+                    <MobileAppDownloadDialog
+                      open={shouldShowPrompt}
+                      onClose={dismissPrompt}
+                    />
+                  </Suspense>
+                )}
               </CompanySettingsProvider>
             </CustomSnackBarProvider>
           </SnackbarProvider>
