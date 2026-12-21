@@ -30,6 +30,7 @@
     "@sentry/react": "^10.74.0",
     "@stomp/stompjs": "^7.0.0",
     "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "3.13.12",
     "@types/check-types": "^7.3.4",
     "@types/nprogress": "0.2.0",
     "@types/numeral": "2.0.2",
