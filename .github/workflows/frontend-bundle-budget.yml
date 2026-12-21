@@ -17,15 +17,34 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check for frontend changes
+        id: changes
+        working-directory: .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- frontend .github/workflows/frontend-bundle-budget.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend changes; skipping bundle budget check."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Frontend changes detected; checking bundle budgets."
+          fi
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.changed == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --legacy-peer-deps
+        if: steps.changes.outputs.changed == 'true'
       - run: node --test scripts/check-bundle.test.cjs
+        if: steps.changes.outputs.changed == 'true'
       - run: npm run build
+        if: steps.changes.outputs.changed == 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           CI: 'false'
       - run: npm run check:bundle
+        if: steps.changes.outputs.changed == 'true'
