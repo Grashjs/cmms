@@ -142,9 +142,14 @@ export default function AddTimeModal({
       }
     : { includeToTotalTime: true };
   return (
-    <Dialog fullWidth maxWidth="sm" open={open} onClose={() => {
-      if (!submitting.current) onClose();
-    }}>
+    <Dialog
+      fullWidth
+      maxWidth="sm"
+      open={open}
+      onClose={() => {
+        if (!submitting.current) onClose();
+      }}
+    >
       <DialogTitle
         sx={{
           p: 3

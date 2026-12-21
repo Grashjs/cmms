@@ -73,9 +73,14 @@ export default function CompleteWOModal({
     return [fields, shape];
   };
   return (
-    <Dialog fullWidth maxWidth="sm" open={open} onClose={() => {
-      if (!submitting.current) onClose();
-    }}>
+    <Dialog
+      fullWidth
+      maxWidth="sm"
+      open={open}
+      onClose={() => {
+        if (!submitting.current) onClose();
+      }}
+    >
       <DialogTitle
         sx={{
           p: 3
