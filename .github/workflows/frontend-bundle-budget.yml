@@ -3,9 +3,6 @@ name: Frontend bundle budget
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend-bundle-budget.yml'
 
 permissions:
   contents: read
