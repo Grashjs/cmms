@@ -1,7 +1,6 @@
 import { RouteObject } from 'react-router';
 
 import Authenticated from 'src/components/Authenticated';
-import ExtendedSidebarLayout from 'src/layouts/ExtendedSidebarLayout';
 import appRoutes from './app';
 import accountRoutes from './account';
 import oauthRoutes from './oauth';
@@ -16,6 +15,10 @@ const Loader = (Component) => (props) =>
       <Component {...props} />
     </Suspense>
   );
+
+const ExtendedSidebarLayout = Loader(
+  lazy(() => import('src/layouts/ExtendedSidebarLayout'))
+);
 
 const PaymentSuccess = Loader(
   lazy(() => import('../content/pages/Payment/Success'))
