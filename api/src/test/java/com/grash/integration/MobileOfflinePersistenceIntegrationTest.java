@@ -909,7 +909,8 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         pm.getSchedule().setRecurrenceType(RecurrenceType.DAILY); pm.getSchedule().setFrequency(1);
         em.persist(pm); workOrder.setParentPreventiveMaintenance(pm); em.flush();
         long pmId = pm.getId();
-        JobKey scheduledJob = null;
+        JobKey scheduledJob = new JobKey("wo-job-" + pm.getSchedule().getId(), "wo-group");
+        String jobName = scheduledJob.getName();
         try {
             var close = status(Status.COMPLETE, workOrder.getTimerStatusRevision(), null, List.of(), List.of());
             TestTransaction.flagForCommit(); TestTransaction.end();
@@ -918,8 +919,8 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(APPLIED, offline.submit(close, current).status());
                 assertEquals(1L, jdbc.queryForObject("""
                         select count(*) from qrtz_job_details
-                        where sched_name=? and job_name like ? and job_group='wo-group'
-                        """, Long.class, schedulerName, "wo-job-chained-" + pm.getSchedule().getId() + "-%"));
+                        where sched_name=? and job_name=? and job_group='wo-group'
+                        """, Long.class, schedulerName, jobName));
                 transaction.setRollbackOnly();
             });
             freshTransaction.executeWithoutResult(transaction -> {
@@ -927,8 +928,8 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
                 assertTrue(receipts.receipt(companyId, userId, close.operationId()).isEmpty());
                 assertEquals(0L, jdbc.queryForObject("""
                         select count(*) from qrtz_job_details
-                        where sched_name=? and job_name like ? and job_group='wo-group'
-                        """, Long.class, schedulerName, "wo-job-chained-" + pm.getSchedule().getId() + "-%"));
+                        where sched_name=? and job_name=? and job_group='wo-group'
+                        """, Long.class, schedulerName, jobName));
             });
             var accepted = freshTransaction.execute(transaction -> {
                 User current = em.find(User.class, userId); setCurrentUser(current);
@@ -937,8 +938,6 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
             assertEquals(APPLIED, accepted.status(), accepted.code());
             Calendar nextDate = Calendar.getInstance(TimeZone.getTimeZone(timeZone));
             nextDate.setTime(Date.from(accepted.statusResult().completedOn())); nextDate.add(Calendar.DAY_OF_YEAR, 1);
-            scheduledJob = new JobKey("wo-job-chained-" + pm.getSchedule().getId() + "-" + nextDate.getTimeInMillis(), "wo-group");
-            String jobName = scheduledJob.getName();
             freshTransaction.executeWithoutResult(transaction -> {
                 em.clear();
                 assertEquals(Status.COMPLETE, em.find(WorkOrder.class, workOrderId).getStatus());
@@ -964,12 +963,9 @@ class MobileOfflinePersistenceIntegrationTest extends AbstractIntegrationTest {
         } finally {
             if (TestTransaction.isActive()) { TestTransaction.flagForRollback(); TestTransaction.end(); }
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
-            JobKey cleanupJob = scheduledJob;
             freshTransaction.executeWithoutResult(transaction -> {
-                if (cleanupJob != null) {
-                    try { scheduler.deleteJob(cleanupJob); }
-                    catch (SchedulerException failure) { throw new IllegalStateException("Cannot remove the test Quartz job", failure); }
-                }
+                try { scheduler.deleteJob(scheduledJob); }
+                catch (SchedulerException failure) { throw new IllegalStateException("Cannot remove the test Quartz job", failure); }
                 jdbc.update("delete from mobile_offline_receipt where company_id=? and user_id=?", companyId, userId);
                 // The committed fixture is the exception to this class's normal per-test rollback.
                 em.clear();
