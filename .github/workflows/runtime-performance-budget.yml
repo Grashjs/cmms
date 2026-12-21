@@ -1,0 +1,77 @@
+name: Runtime performance budgets
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'frontend/**'
+      - 'docker-compose.yml'
+      - 'nginx.conf'
+      - '.github/workflows/runtime-performance-budget.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build production API and frontend images
+        run: |
+          docker build -t intelloop/atlas-cmms-backend:runtime-budget ./api
+          docker build -t intelloop/atlas-cmms-frontend:runtime-budget ./frontend
+
+      - name: Prepare isolated self-host stack
+        run: |
+          mkdir -p /tmp/runtime-budget/logo /tmp/runtime-budget/config
+          cp .env.example /tmp/runtime-budget/.env
+          cp docker-compose.yml /tmp/runtime-budget/docker-compose.yml
+          cp nginx.conf /tmp/runtime-budget/nginx.conf
+          sed -i 's|intelloop/atlas-cmms-backend|intelloop/atlas-cmms-backend:runtime-budget|' /tmp/runtime-budget/docker-compose.yml
+          sed -i 's|intelloop/atlas-cmms-frontend|intelloop/atlas-cmms-frontend:runtime-budget|' /tmp/runtime-budget/docker-compose.yml
+          # Existing compose files use fixed container names and host port 3000.
+          # Remove names so the project-scoped stack remains isolated.
+          sed -i '/container_name:/d' /tmp/runtime-budget/docker-compose.yml
+
+      - name: Start production stack
+        run: docker compose -p runtime-budget up -d --wait --wait-timeout 1800
+        working-directory: /tmp/runtime-budget
+
+      - name: Wait for frontend and database-backed API readiness
+        run: |
+          for attempt in $(seq 1 360); do
+            if curl -fsS --max-time 3 -o /dev/null http://localhost:3000/account/login \
+              && curl -fsS --max-time 3 -o /dev/null http://localhost:3000/api/health-check; then
+              echo "Frontend and API are ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Frontend and API did not become ready in time" >&2
+          exit 1
+
+      - name: Measure route and database-backed API p95
+        run: node frontend/scripts/check-runtime-budget.cjs
+        env:
+          RUNTIME_BUDGET_BASE_URL: http://localhost:3000
+          RUNTIME_BUDGET_SAMPLES: '20'
+          RUNTIME_BUDGET_WARMUPS: '3'
+          RUNTIME_BUDGET_API_INTERVAL_MS: '3500'
+
+      - name: Show stack status on failure
+        if: failure()
+        run: |
+          docker compose -p runtime-budget ps
+          docker compose -p runtime-budget logs --tail 80 api frontend nginx
+        working-directory: /tmp/runtime-budget
+
+      - name: Stop production stack
+        if: always()
+        run: docker compose -p runtime-budget down --volumes --remove-orphans
+        working-directory: /tmp/runtime-budget
