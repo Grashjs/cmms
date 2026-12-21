@@ -6,7 +6,7 @@ export const googleMapsConfig = {
 };
 
 // Default API URL from Expo config
-const defaultApiUrl = Constants.expoConfig.extra.API_URL;
+export const defaultApiUrl = Constants.expoConfig.extra.API_URL;
 export const IS_LOCALHOST = false;
 
 // Function to get the API URL (either custom or default)

@@ -146,6 +146,20 @@ public class MinioService implements StorageService {
         }
     }
 
+    @Override
+    public Metadata stat(String filePath) {
+        checkIfConfigured();
+        try {
+            var metadata = minioClient.statObject(StatObjectArgs.builder().bucket(minioBucket).object(filePath).build());
+            return new Metadata(metadata.size(), metadata.contentType());
+        } catch (Exception e) {
+            if (e instanceof ErrorResponseException response
+                    && "NoSuchKey".equals(response.errorResponse().code()))
+                throw new CustomException("FILE_NOT_FOUND", HttpStatus.NOT_FOUND);
+            throw new CustomException("FILE_STORAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+    }
+
     public boolean exists(String filePath) {
         checkIfConfigured();
         try {
