@@ -75,10 +75,10 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
-export const getCustomFields = (): AppThunk => async (dispatch) => {
+export const getCustomFields = (signal?: AbortSignal): AppThunk => async (dispatch) => {
   try {
     dispatch(slice.actions.setLoadingGet({ loading: true }));
-    const customFields = await api.get<CustomField[]>(basePath);
+    const customFields = await api.get<CustomField[]>(basePath, { signal });
     dispatch(slice.actions.getCustomFields({ customFields }));
   } finally {
     dispatch(slice.actions.setLoadingGet({ loading: false }));

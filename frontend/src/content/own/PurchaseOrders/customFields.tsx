@@ -1,33 +1,38 @@
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CustomField } from '../../../models/owns/customField';
-import api from '../../../utils/api';
+import { getCustomFields } from '../../../slices/customField';
+import { useDispatch, useSelector } from '../../../store';
 import { formatCustomFields } from '../../../utils/formatters';
 
 export function usePurchaseOrderFields(enabled: boolean) {
-  const [fields, setFields] = useState<CustomField[]>();
+  const dispatch = useDispatch();
+  const { customFields } = useSelector((state) => state.customFields);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    setFields(undefined);
+    setLoaded(false);
     setFailed(false);
     if (!enabled) return;
 
     const controller = new AbortController();
-    api
-      .get<CustomField[]>('custom-fields', { signal: controller.signal })
-      .then((definitions) => {
-        if (!controller.signal.aborted) setFields(definitions);
+    dispatch(getCustomFields(controller.signal))
+      .then(() => {
+        if (!controller.signal.aborted) setLoaded(true);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [enabled, attempt]);
+  }, [dispatch, enabled, attempt]);
 
-  return { fields, failed, retry: () => setAttempt((value) => value + 1) };
+  return {
+    fields: loaded ? customFields : undefined,
+    failed,
+    retry: () => setAttempt((value) => value + 1)
+  };
 }
 
 export function CustomFieldLoadState({
