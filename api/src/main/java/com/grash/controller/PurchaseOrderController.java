@@ -141,8 +141,7 @@ public class PurchaseOrderController {
 
         if (optionalPurchaseOrder.isPresent()) {
             PurchaseOrder savedPurchaseOrder = optionalPurchaseOrder.get();
-            if (savedPurchaseOrder.getCompany().getId().equals(user.getCompany().getId()) &&
-                    savedPurchaseOrder.canBeEditedBy(user) &&
+            if (savedPurchaseOrder.canBeEditedBy(user) &&
                     (purchaseOrder.getCustomFields() == null ||
                             user.getCompany().getSubscription().getSubscriptionPlan().getFeatures()
                                     .contains(PlanFeatures.PURCHASE_ORDER))) {
