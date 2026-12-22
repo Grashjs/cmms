@@ -128,13 +128,15 @@ class PurchaseOrderCustomFieldsIntegrationTest extends AbstractIntegrationTest {
     void rejectsRequiredChoiceDefinitionWithoutUsableOptions() {
         var posted = new CustomFieldPostDTO();
         posted.setLabel("Cost Center");
-        posted.setEntityType(CustomFieldEntityType.PURCHASE_REQUEST);
         posted.setFieldType(CustomFieldType.SINGLE_CHOICE);
         posted.setRequired(true);
-        for (var options : List.of(List.<String>of(), List.of(" ", "\t"))) {
-            posted.setOptions(options);
-            assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
-                    () -> definitions.create(posted, company.getCompanySettings())).getHttpStatus());
+        for (var entityType : List.of(CustomFieldEntityType.PURCHASE_REQUEST, CustomFieldEntityType.WORK_ORDER)) {
+            posted.setEntityType(entityType);
+            for (var options : List.of(List.<String>of(), List.of(" ", "\t"))) {
+                posted.setOptions(options);
+                assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                        () -> definitions.create(posted, company.getCompanySettings())).getHttpStatus());
+            }
         }
     }
 

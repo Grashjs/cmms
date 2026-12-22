@@ -6,7 +6,6 @@ import com.grash.exception.CustomException;
 import com.grash.mapper.CustomFieldMapper;
 import com.grash.model.CustomField;
 import com.grash.model.CompanySettings;
-import com.grash.model.enums.CustomFieldEntityType;
 import com.grash.model.enums.CustomFieldType;
 import com.grash.repository.CustomFieldRepository;
 import com.grash.utils.Sanitizer;
@@ -55,8 +54,7 @@ public class CustomFieldService {
 
     private void sanitizeAndValidate(CustomField field) {
         Sanitizer.sanitizeCustomField(field);
-        if (field.getEntityType() == CustomFieldEntityType.PURCHASE_REQUEST
-                && field.getFieldType() == CustomFieldType.SINGLE_CHOICE && field.isRequired()
+        if (field.getFieldType() == CustomFieldType.SINGLE_CHOICE && field.isRequired()
                 && (field.getOptions() == null || field.getOptions().stream()
                 .filter(Objects::nonNull).allMatch(String::isBlank))) {
             throw new CustomException("Required choice fields must have at least one option", HttpStatus.BAD_REQUEST);
