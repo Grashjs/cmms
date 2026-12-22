@@ -9,7 +9,7 @@ export default function SelectTasksOrChecklistModal({
   navigation,
   route
 }: RootStackScreenProps<'SelectTasksOrChecklist'>) {
-  const { onChange, selected } = route.params;
+  const { onChange, selected, offlineCreation } = route.params;
   const theme = useTheme();
   const { t }: { t: any } = useTranslation();
   const options: {
@@ -29,17 +29,20 @@ export default function SelectTasksOrChecklistModal({
     }
   ];
 
+  const visibleOptions = offlineCreation ? options.slice(0, 1) : options;
   return (
     <ScrollView
       style={{ ...styles.container, backgroundColor: theme.colors.background }}
     >
-      {options.map((option) => (
+      {visibleOptions.map((option) => (
         <Card
+          key={option.screen}
           style={{ margin: 30 }}
           onPress={() =>
             navigation.navigate(option.screen, {
               onChange,
-              selected
+              selected,
+              ...(offlineCreation ? { offlineCreation } : {})
             })
           }
         >

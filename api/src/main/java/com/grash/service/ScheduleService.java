@@ -73,13 +73,22 @@ public class ScheduleService {
     }
 
     public void scheduleWorkOrder(Schedule schedule) {
+        scheduleWorkOrder(schedule, true);
+    }
+
+    /**
+     * @param pauseIfStale whether to pause (disable) the schedule when its last work orders were all left
+     *                     untouched. Pass false when a user edits the preventive maintenance: editing is how a
+     *                     paused one is reactivated, and those old work orders would pause it again right away.
+     */
+    public void scheduleWorkOrder(Schedule schedule, boolean pauseIfStale) {
         int limit = 5;
         PreventiveMaintenance preventiveMaintenance = schedule.getPreventiveMaintenance();
         Page<WorkOrder> workOrdersPage = workOrderService.findLastByPM(preventiveMaintenance.getId(), limit);
         TimeZone timeZone = TimeZone.getTimeZone(preventiveMaintenance.getCompany()
                 .getCompanySettings().getGeneralPreferences().getTimeZone());
         boolean isStale = false;
-        if (workOrdersPage.getTotalElements() >= limit && workOrdersPage.getContent().stream().allMatch(workOrder -> workOrder.getFirstTimeToReact() == null)) {
+        if (pauseIfStale && workOrdersPage.getTotalElements() >= limit && workOrdersPage.getContent().stream().allMatch(workOrder -> workOrder.getFirstTimeToReact() == null)) {
             isStale = true;
             schedule.setDisabled(true);
             scheduleRepository.save(schedule);
@@ -217,10 +226,14 @@ public class ScheduleService {
     }
 
     public void reScheduleWorkOrder(Schedule newSchedule) {
+        reScheduleWorkOrder(newSchedule, true);
+    }
+
+    public void reScheduleWorkOrder(Schedule newSchedule, boolean pauseIfStale) {
         // Quartz "reschedule" is best handled by deleting and recreating
         // to ensure all parameters (trigger times, data map) are fresh.
         stopScheduleJobs(newSchedule.getId());
-        scheduleWorkOrder(newSchedule);
+        scheduleWorkOrder(newSchedule, pauseIfStale);
     }
 
     public void stopScheduleJobs(Long scheduleId) {
@@ -331,7 +344,17 @@ public class ScheduleService {
     // CHAINING METHOD (Updated to use the shared notification method)
     // =========================================================================================
 
+    /** The JDBC Quartz job store shares the work order and receipt transaction. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void scheduleNextWorkOrderJobForOfflineCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, true);
+    }
+
     public void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, false);
+    }
+
+    private void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate, boolean requireScheduling) {
         Optional<Schedule> scheduleOpt = scheduleRepository.findById(scheduleId);
         if (scheduleOpt.isEmpty()) return;
 
@@ -396,16 +419,20 @@ public class ScheduleService {
                     .getCompanySettings().getGeneralPreferences().getDaysBeforePrevMaintNotification();
 
             if (daysBeforePMNotification > 0) {
-                scheduleNotificationJob(
-                        nextRunDate, // The calculated WO start date
-                        oneShotSchedule,
-                        schedule,
-                        daysBeforePMNotification,
-                        timeZone);
+                try {
+                    scheduleNotificationJob(nextRunDate, oneShotSchedule, schedule,
+                            daysBeforePMNotification, timeZone);
+                } catch (ObjectAlreadyExistsException alreadyScheduled) {
+                    if (!requireScheduling) throw alreadyScheduled;
+                    // The existing schedule reminder does not block the next work order.
+                    log.warn("A preventive maintenance reminder is already scheduled for {}", scheduleId);
+                }
             }
 
         } catch (SchedulerException e) {
             log.error("Failed to chain next schedule for ID " + schedule.getId(), e);
+            if (requireScheduling)
+                throw new CustomException("MAINTENANCE_SCHEDULING_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 

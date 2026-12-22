@@ -12,13 +12,15 @@ export default function CustomDateTimePicker({
   value,
   label,
   mode = 'datetime',
-  error = false
+  error = false,
+  showEmptyIcon = false
 }: {
   onChange: (date: Date) => void;
-  value: Date;
+  value: Date | null;
   label: string;
   mode?: 'date' | 'datetime';
   error?: boolean;
+  showEmptyIcon?: boolean;
 }) {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -65,7 +67,9 @@ export default function CustomDateTimePicker({
               : getFormattedDate(value)}
           </Text>
           <IconButton
-            icon={value ? 'calendar-edit' : 'calendar-plus'}
+            icon={
+              value ? 'calendar-edit' : showEmptyIcon ? 'calendar-clock' : 'calendar-plus'
+            }
             iconColor={error ? theme.colors.error : theme.colors.primary}
             onPress={showDatePicker}
             accessibilityLabel={label}

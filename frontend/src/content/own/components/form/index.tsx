@@ -60,6 +60,7 @@ export default (props: PropsType) => {
   const validationSchema = Yup.object().shape(shape);
 
   const handleChange = (formik: FormikProps<IHash<any>>, field: string, e) => {
+    if (formik.isSubmitting) return;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     props.onChange && props.onChange({ field, e });
     if (props.fields.length == 1) {
@@ -79,7 +80,7 @@ export default (props: PropsType) => {
     };
 
   const filterRelatedFields = (fields: IField[], formik): IField[] => {
-    const fieldsClone = [...fields];
+    const fieldsToHide = new Set<string>();
     const withRelatedFields = fields.filter(
       (field) => field.relatedFields?.length
     );
@@ -94,15 +95,12 @@ export default (props: PropsType) => {
           (formik.values[name] === undefined && !relatedField.value)
         ) {
           if (relatedField.hide) {
-            const fieldToDeleteIndex = fieldsClone.findIndex(
-              (field) => field.name === relatedField.field
-            );
-            fieldsClone.splice(fieldToDeleteIndex, 1);
+            fieldsToHide.add(relatedField.field);
           }
         }
       });
     });
-    return fieldsClone;
+    return fields.filter((field) => !fieldsToHide.has(field.name));
   };
   return (
     <>
@@ -176,8 +174,11 @@ export default (props: PropsType) => {
                       title={field.label}
                       description={field.helperText}
                       name={field.name}
-                      handleChange={formik.handleChange}
+                      handleChange={(event) =>
+                        handleChange(formik, field.name, event.target.checked)
+                      }
                       checked={formik.values[field.name]}
+                      disabled={formik.isSubmitting}
                     />
                   ) : field.type === 'titleGroupField' ? (
                     <Typography variant="h3" sx={{ pb: 1 }}>
@@ -209,6 +210,7 @@ export default (props: PropsType) => {
                         <b>{field.label}:</b>
                       </Box>
                       <Picker
+                        disabled={formik.isSubmitting}
                         value={
                           dateOnly && typeof value === 'string'
                             ? value
@@ -217,7 +219,7 @@ export default (props: PropsType) => {
                                   generalPreferences.timeZone
                                 )
                               : null
-                            : value ?? null
+                          : value ?? null
                         }
                         onChange={(newValue) => {
                           handleChange(
@@ -289,8 +291,9 @@ export default (props: PropsType) => {
                     <SignaturePad
                       label={field.label}
                       value={formik.values[field.name]}
+                      disabled={formik.isSubmitting}
                       onChange={(signature) => {
-                        formik.setFieldValue(field.name, signature);
+                        handleChange(formik, field.name, signature);
                       }}
                     />
                   ) : (
@@ -328,7 +331,11 @@ export default (props: PropsType) => {
                 startIcon={
                   formik.isSubmitting ? <CircularProgress size="1rem" /> : null
                 }
-                disabled={Boolean(formik.errors.submit) || formik.isSubmitting}
+                disabled={
+                  Boolean(formik.errors.submit) ||
+                  formik.isSubmitting ||
+                  (props.isButtonEnabled && !props.isButtonEnabled(formik.values))
+                }
               >
                 {t(props.submitText)}
               </Button>
