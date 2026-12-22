@@ -288,7 +288,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                               alignItems="center"
                               justifyContent="flex-end"
                             >
-                              {(!isPurchaseOrder || hasEditPermission(PermissionEntity.SETTINGS, customField)) && (
+                              {hasEditPermission(PermissionEntity.SETTINGS, customField) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);
@@ -306,7 +306,7 @@ function CustomFieldsManager({ entityType }: CustomFieldsManagerProps) {
                                   <EditTwoToneIcon fontSize="small" />
                                 </IconButtonWrapper>
                               )}
-                              {(!isPurchaseOrder || hasDeletePermission(PermissionEntity.SETTINGS, customField)) && (
+                              {hasDeletePermission(PermissionEntity.SETTINGS, customField) && (
                                 <IconButtonWrapper
                                   onClick={() => {
                                     setCurrentCustomField(customField);
