@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -55,6 +57,7 @@ public class PurchaseOrderController {
     private final WorkflowService workflowService;
     private final WebhookDispatchService webhookDispatchService;
     private final PartMapper partMapper;
+    private final PurchaseOrderPdfService purchaseOrderPdfService;
 
     @Value("${frontend.url}")
     private String frontendUrl;
@@ -89,6 +92,16 @@ public class PurchaseOrderController {
                 return setPartQuantities(purchaseOrderMapper.toShowDto(savedPurchaseOrder));
             } else throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
         } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+    }
+
+    @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasRole('ROLE_CLIENT')")
+    public ResponseEntity<byte[]> getPdf(@PathVariable("id") Long id, HttpServletRequest req) {
+        byte[] pdf = purchaseOrderPdfService.generate(id, userService.whoami(req));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"purchase-order-" + id + ".pdf\"")
+                .body(pdf);
     }
 
     @PostMapping("")

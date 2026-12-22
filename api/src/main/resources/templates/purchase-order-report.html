@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"/>
+  <style>
+    body { font-family: Inter, sans-serif; color: #263238; font-size: 11px; }
+    h1 { font-size: 22px; margin-bottom: 4px; }
+    h2 { font-size: 14px; margin-top: 24px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border-bottom: 1px solid #dce2e5; padding: 8px; text-align: left; }
+    .number { text-align: right; }
+    .note { color: #59676e; font-size: 9px; }
+  </style>
+</head>
+<body>
+<h1>Purchase Order</h1>
+<p><strong th:text="${order.name}">Order</strong> <span th:text="'(#' + ${order.id} + ')'">(#1)</span></p>
+<p>Approval status: <span th:text="${order.status}">PENDING</span></p>
+
+<h2>Supplier</h2>
+<p th:text="${order.vendor != null ? order.vendor.companyName : 'Not specified'}">Supplier</p>
+
+<h2>Shipping</h2>
+<p>Due date: <span th:text="${order.shippingDueDate != null ? #dates.format(order.shippingDueDate, 'yyyy-MM-dd') : 'Not specified'}">Date</span></p>
+<p>Ship to: <span th:text="${order.shippingShipToName}"></span></p>
+<p>Company: <span th:text="${order.shippingCompanyName}"></span></p>
+<p>Address: <span th:text="${order.shippingAddress}"></span>, <span th:text="${order.shippingCity}"></span>, <span th:text="${order.shippingState}"></span> <span th:text="${order.shippingZipCode}"></span></p>
+<p>Phone: <span th:text="${order.shippingPhone}"></span> Fax: <span th:text="${order.shippingFax}"></span></p>
+<p th:text="${order.shippingAdditionalDetail}"></p>
+
+<h2>Parts</h2>
+<table>
+  <thead><tr><th>Part</th><th class="number">Quantity</th><th class="number">Current unit price</th><th class="number">Estimated line total</th></tr></thead>
+  <tbody>
+    <tr th:each="line : ${lines}">
+      <td th:text="${line.name}">Part</td>
+      <td class="number" th:text="${line.quantity}">1</td>
+      <td class="number" th:text="${#numbers.formatDecimal(line.unitPrice, 1, 2) + ' ' + currency}">0.00</td>
+      <td class="number" th:text="${#numbers.formatDecimal(line.total, 1, 2) + ' ' + currency}">0.00</td>
+    </tr>
+  </tbody>
+  <tfoot><tr><th colspan="3" class="number">Estimated total</th><th class="number" th:text="${#numbers.formatDecimal(total, 1, 2) + ' ' + currency}">0.00</th></tr></tfoot>
+</table>
+<p class="note">Prices use current part catalog costs. They may differ from prices when this order was created.</p>
+<h2>Additional information</h2>
+<p>Requisitioned by: <span th:text="${order.additionalInfoRequisitionedName}"></span></p>
+<p>Terms: <span th:text="${order.additionalInfoTerm}"></span></p>
+<p th:text="${order.additionalInfoNotes}"></p>
+<h2>Signatures</h2>
+<table>
+  <tbody>
+    <tr><td>Requested by signature: __________________________</td><td>Date: ______________</td></tr>
+    <tr><td>Approved by signature: ___________________________</td><td>Date: ______________</td></tr>
+  </tbody>
+</table>
+</body>
+</html>
