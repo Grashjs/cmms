@@ -48,6 +48,7 @@ import static com.grash.utils.Consts.usageBasedFreeLimits;
 @Service
 @RequiredArgsConstructor
 public class PartService {
+    private static final double QUANTITY_EPSILON = 1e-9;
     private final PartRepository partRepository;
     private final PartCategoryService partCategoryService;
     private final PartTransactionService partTransactionService;
@@ -144,24 +145,16 @@ public class PartService {
     }
 
     @Transactional
-    public void consumePart(Long id, double quantity, WorkOrder workOrder, Locale locale, boolean deleteConsumption) {
+    public void consumePart(Long id, double quantity, WorkOrder workOrder, Locale locale) {
         Part part = findById(id).get();
-        if (part.isNonStock()) return;
+        if (part.isNonStock() || quantity == 0d) return;
         double previousQuantity = part.getQuantity();
         part.setQuantity(part.getQuantity() - quantity);
         if (part.getQuantity() < 0)
             throw new CustomException("There is not enough of this part", HttpStatus.NOT_ACCEPTABLE);
-        if (quantity <= 0) {
-            PartTransaction partTransaction =
-                    Collections.max(partTransactionService.findByWorkOrderAndPart(workOrder.getId(), part.getId()),
-                            new AuditComparator());
-            if (deleteConsumption || quantity == 0d) {
-                partTransactionService.delete(partTransaction.getId());
-            } else {
-                partTransaction.setQuantity(partTransaction.getQuantity() + quantity);
-                partRepository.save(part);
-                partTransactionService.save(partTransaction);
-            }
+        if (quantity < 0) {
+            releaseConsumption(part, workOrder, -quantity);
+            partRepository.save(part);
         } else {
             String message = messageSource.getMessage("notification_part_low", new Object[]{part.getName()}, locale);
             if (part.getQuantity() < part.getMinQuantity() && licenseService.hasEntitlement(LicenseEntitlement.LOW_STOCK_ALERTS)) {
@@ -200,6 +193,29 @@ public class PartService {
         }
         dispatchPartQuantityChangeWebhook(part, previousQuantity, part.getQuantity(), workOrder,
                 workOrder.getCompany());
+    }
+
+    /**
+     * Gives back {@code quantityToRelease} units previously consumed by a work order, newest transactions first.
+     * Transactions that are fully released are deleted, so no orphan consumption is left behind.
+     */
+    private void releaseConsumption(Part part, WorkOrder workOrder, double quantityToRelease) {
+        List<PartTransaction> transactions =
+                new ArrayList<>(partTransactionService.findByWorkOrderAndPart(workOrder.getId(), part.getId()));
+        transactions.sort(new AuditComparator().reversed());
+        double remaining = quantityToRelease;
+        for (PartTransaction transaction : transactions) {
+            if (remaining <= QUANTITY_EPSILON) break;
+            if (transaction.getQuantity() <= 0) continue;
+            if (transaction.getQuantity() <= remaining + QUANTITY_EPSILON) {
+                remaining -= transaction.getQuantity();
+                partTransactionService.delete(transaction.getId());
+            } else {
+                transaction.setQuantity(transaction.getQuantity() - remaining);
+                partTransactionService.save(transaction);
+                remaining = 0;
+            }
+        }
     }
 
     @Transactional
