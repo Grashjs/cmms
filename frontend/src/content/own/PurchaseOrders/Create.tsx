@@ -3,7 +3,7 @@ import { Card, Grid } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { IField, getCustomFieldsIFields, getCustomFieldsRequiredShape } from '../type';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
-import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from './customFields';
+import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from '../components/CustomFields/fieldHelpers';
 import { useContext, useEffect } from 'react';
 import { TitleContext } from '../../../contexts/TitleContext';
 import {

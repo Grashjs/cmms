@@ -53,7 +53,7 @@ import Category from '../../../models/owns/category';
 import { SearchCriteria } from '../../../models/owns/page';
 import { onSearchQueryChange } from '../../../utils/overall';
 import SearchInput from '../components/SearchInput';
-import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from './customFields';
+import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from '../components/CustomFields/fieldHelpers';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape, getCustomFieldsValues } from '../type';
 

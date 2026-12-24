@@ -1,9 +1,9 @@
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCustomFields } from '../../../slices/customField';
-import { useDispatch, useSelector } from '../../../store';
-import { formatCustomFields } from '../../../utils/formatters';
+import { getCustomFields } from 'src/slices/customField';
+import { useDispatch, useSelector } from 'src/store';
+import { formatCustomFields } from 'src/utils/formatters';
 
 export function usePurchaseOrderFields(enabled: boolean) {
   const dispatch = useDispatch();
