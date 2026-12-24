@@ -50,7 +50,7 @@ export function CustomFieldLoadState({
       severity="error"
       action={
         <Button onClick={retry}>
-          {t('try_again', { defaultValue: 'Try again' })}
+          {t('try_again')}
         </Button>
       }
     >

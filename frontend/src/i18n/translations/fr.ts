@@ -1297,6 +1297,7 @@ const frJSON = {
   toggle_menu: 'Commuter le menu',
   no_results: 'Aucun résultat trouvé',
   an_error_occured: "Une erreur s'est produite.",
+  try_again: 'Réessayer',
   density: 'Densité',
   compact: 'Compact',
   standard: 'Standard',

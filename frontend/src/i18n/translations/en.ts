@@ -1132,6 +1132,7 @@ const locale = {
   toggle_menu: 'Toggle Menu',
   no_results: 'No results found',
   an_error_occured: 'An error occurred.',
+  try_again: 'Try again',
   density: 'Density',
   compact: 'Compact',
   standard: 'Standard',
