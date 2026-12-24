@@ -99,6 +99,20 @@ class PurchaseOrderCustomFieldsIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void rejectsDuplicateAndInvalidValuesWithoutChangingSavedOrder() {
+        var definition = field(company, CustomFieldEntityType.PURCHASE_REQUEST, false);
+        var order = orders.create(post(List.of(value(definition, "12"))), company);
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                () -> orders.update(order.getId(), patch(List.of(value(definition, "13"),
+                        value(definition, "14"))))).getHttpStatus());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomException.class,
+                () -> orders.update(order.getId(), patch(List.of(value(definition, "not a number")))))
+                .getHttpStatus());
+        assertEquals("12", orders.findById(order.getId()).orElseThrow()
+                .getCustomFieldValues().get(0).getValue());
+    }
+
+    @Test
     void settingsViewAloneCannotManagePurchaseOrderDefinitions() {
         plan.getFeatures().add(PlanFeatures.PURCHASE_ORDER);
         var definition = field(company, CustomFieldEntityType.PURCHASE_REQUEST, false);
