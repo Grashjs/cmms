@@ -23,6 +23,7 @@ import static org.mockito.Mockito.*;
 class PurchaseOrderPdfServiceTest {
     private final PurchaseOrderService orders = mock(PurchaseOrderService.class);
     private final PartQuantityService quantities = mock(PartQuantityService.class);
+    private final BrandingService branding = mock(BrandingService.class);
     private PurchaseOrderPdfService pdfService;
     private User user;
     private PurchaseOrder order;
@@ -35,13 +36,14 @@ class PurchaseOrderPdfServiceTest {
         resolver.setTemplateMode("HTML");
         SpringTemplateEngine engine = new SpringTemplateEngine();
         engine.setTemplateResolver(resolver);
-        pdfService = new PurchaseOrderPdfService(orders, quantities, engine);
+        pdfService = new PurchaseOrderPdfService(orders, quantities, engine, branding);
 
         Company company = mock(Company.class, RETURNS_DEEP_STUBS);
         when(company.getId()).thenReturn(1L);
         when(company.getSubscription().getSubscriptionPlan().getFeatures())
                 .thenReturn(Set.of(PlanFeatures.PURCHASE_ORDER));
         when(company.getCompanySettings().getGeneralPreferences().getCurrency().getCode()).thenReturn("USD");
+        when(company.getCompanySettings().getGeneralPreferences().getColor()).thenReturn("#5569ff");
         Role role = mock(Role.class);
         when(role.getViewPermissions()).thenReturn(Set.of(PermissionEntity.PURCHASE_ORDERS));
         when(role.getViewOtherPermissions()).thenReturn(Set.of(PermissionEntity.PURCHASE_ORDERS));

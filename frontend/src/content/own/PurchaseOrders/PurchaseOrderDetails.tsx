@@ -9,6 +9,7 @@ import {
   Link,
   Tab,
   Tabs,
+  Tooltip,
   Typography,
   useTheme
 } from '@mui/material';
@@ -214,33 +215,34 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
         flexDirection="row"
         justifyContent="space-between"
       >
-        <Box>
+        <Box sx={{ minWidth: 0 }}>
           <Typography variant="h2">{purchaseOrder?.name}</Typography>
           <Typography variant="h6">{purchaseOrder?.shippingAddress}</Typography>
           <Typography variant="h6">{t(purchaseOrder?.status)}</Typography>
         </Box>
-        <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           {hasViewPermission(PermissionEntity.PURCHASE_ORDERS) && (
-            <Button
-              onClick={onDownload}
-              disabled={downloading}
-              startIcon={
-                downloading ? (
-                  <CircularProgress size="1rem" />
-                ) : (
-                  <DownloadTwoToneIcon />
-                )
-              }
-              sx={{ mr: 1 }}
-            >
-              {t('download')} PDF
-            </Button>
+            <Tooltip title={`${t('download')} PDF`}>
+              <span>
+                <IconButton
+                  onClick={onDownload}
+                  disabled={downloading}
+                  aria-label={`${t('download')} PDF`}
+                >
+                  {downloading ? (
+                    <CircularProgress size="1rem" />
+                  ) : (
+                    <DownloadTwoToneIcon color="primary" />
+                  )}
+                </IconButton>
+              </span>
+            </Tooltip>
           )}
           {hasEditPermission(
             PermissionEntity.PURCHASE_ORDERS,
             purchaseOrder
           ) && (
-            <IconButton onClick={handleOpenUpdate} style={{ marginRight: 10 }}>
+            <IconButton onClick={handleOpenUpdate}>
               <EditTwoToneIcon color="primary" />
             </IconButton>
           )}

@@ -25,6 +25,7 @@ public class PurchaseOrderPdfService {
     private final PurchaseOrderService purchaseOrderService;
     private final PartQuantityService partQuantityService;
     private final SpringTemplateEngine thymeleafTemplateEngine;
+    private final BrandingService brandingService;
 
     @Transactional(readOnly = true)
     public byte[] generate(Long id, User user) {
@@ -54,6 +55,11 @@ public class PurchaseOrderPdfService {
         context.setVariable("total", total);
         context.setVariable("currency", user.getCompany().getCompanySettings()
                 .getGeneralPreferences().getCurrency().getCode());
+        context.setVariable("companyName", user.getCompany().getName());
+        context.setVariable("companyPhone", user.getCompany().getPhone());
+        context.setVariable("reportColor", PdfReportUtils.resolveReportColor(
+                user.getCompany().getCompanySettings().getGeneralPreferences().getColor(),
+                brandingService.getMailBackgroundColor()));
         String html = thymeleafTemplateEngine.process("purchase-order-report.html", context);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         HtmlConverter.convertToPdf(html, output, PdfReportUtils.createReportConverterProperties(path -> new byte[0]));

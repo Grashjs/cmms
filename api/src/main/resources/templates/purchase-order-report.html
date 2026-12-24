@@ -3,55 +3,96 @@
 <head>
   <meta charset="UTF-8"/>
   <style>
-    body { font-family: Inter, sans-serif; color: #263238; font-size: 11px; }
-    h1 { font-size: 22px; margin-bottom: 4px; }
-    h2 { font-size: 14px; margin-top: 24px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { border-bottom: 1px solid #dce2e5; padding: 8px; text-align: left; }
-    .number { text-align: right; }
-    .note { color: #59676e; font-size: 9px; }
+    @page { margin: 18pt; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fff; color: #1C2B3A; font: 12px/1.55 Inter, Arial, sans-serif; }
+    .report { max-width: 860px; margin: 0 auto; padding: 18px 24px 20px; }
+    .report-header { width: 100%; border-collapse: collapse; border-bottom: 2px solid #E4E8EE; margin-bottom: 22px; }
+    .report-header td { padding: 0 0 18px; vertical-align: top; }
+    .report-header .right { text-align: right; }
+    .company-name { display: block; font-size: 20px; font-weight: 700; }
+    .company-phone { color: #8A97A8; font-size: 11px; }
+    .eyebrow, .label { display: block; color: #8A97A8; font-size: 10px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; }
+    .order-number { display: block; font-size: 27px; font-weight: 700; }
+    .summary { width: 100%; border: 1px solid #E4E8EE; border-collapse: collapse; background: #F7F8FA; margin-bottom: 18px; }
+    .summary td { width: 50%; padding: 11px 16px; vertical-align: top; }
+    .summary td + td { border-left: 1px solid #E4E8EE; }
+    .value { display: block; font-size: 13px; font-weight: 500; }
+    .panel { border: 1px solid #E4E8EE; margin-bottom: 18px; }
+    .panel-title { margin: 0; padding: 10px 14px; background: #F7F8FA; border-bottom: 1px solid #E4E8EE; border-left: 4px solid #5569FF; font-size: 13px; font-weight: 700; }
+    .panel-body { padding: 13px 17px; }
+    .details { width: 100%; border-collapse: collapse; }
+    .details td { width: 50%; padding: 4px 16px 8px 0; vertical-align: top; }
+    .details td + td { padding-left: 20px; }
+    .parts { width: 100%; border-collapse: collapse; }
+    .parts th { background: #F7F8FA; color: #5A6A7A; font-size: 10px; font-weight: 700; text-align: left; }
+    .parts th, .parts td { padding: 9px 10px; border-bottom: 1px solid #E4E8EE; }
+    .parts .number { text-align: right; white-space: nowrap; }
+    .parts tfoot th { background: #F7F8FA; color: #1C2B3A; font-size: 12px; }
+    .note { margin: 11px 0 0; color: #8A97A8; font-size: 10px; }
+    .notes { margin-top: 9px; white-space: pre-wrap; }
+    .signatures { width: 100%; border-collapse: collapse; }
+    .signatures td { width: 50%; padding: 13px 12px 9px 0; border-bottom: 1px solid #E4E8EE; }
+    .signatures td + td { padding-left: 20px; }
   </style>
 </head>
 <body>
-<h1>Purchase Order</h1>
-<p><strong th:text="${order.name}">Order</strong> <span th:text="'(#' + ${order.id} + ')'">(#1)</span></p>
-<p>Approval status: <span th:text="${order.status}">PENDING</span></p>
+<div class="report">
+  <table class="report-header"><tr>
+    <td><span class="company-name" th:text="${companyName}">Company</span><span class="company-phone" th:text="${companyPhone}"></span></td>
+    <td class="right"><span class="eyebrow">Purchase Order</span><span class="order-number" th:style="'color:' + ${reportColor}" th:text="'#' + ${order.id}">#1</span></td>
+  </tr></table>
 
-<h2>Supplier</h2>
-<p th:text="${order.vendor != null ? order.vendor.companyName : 'Not specified'}">Supplier</p>
+  <table class="summary"><tr>
+    <td><span class="label">Order</span><span class="value" th:text="${order.name}">Order name</span></td>
+    <td><span class="label">Approval status</span><span class="value" th:style="'color:' + ${reportColor}" th:text="${order.status}">PENDING</span></td>
+  </tr></table>
 
-<h2>Shipping</h2>
-<p>Due date: <span th:text="${order.shippingDueDate != null ? #dates.format(order.shippingDueDate, 'yyyy-MM-dd') : 'Not specified'}">Date</span></p>
-<p>Ship to: <span th:text="${order.shippingShipToName}"></span></p>
-<p>Company: <span th:text="${order.shippingCompanyName}"></span></p>
-<p>Address: <span th:text="${order.shippingAddress}"></span>, <span th:text="${order.shippingCity}"></span>, <span th:text="${order.shippingState}"></span> <span th:text="${order.shippingZipCode}"></span></p>
-<p>Phone: <span th:text="${order.shippingPhone}"></span> Fax: <span th:text="${order.shippingFax}"></span></p>
-<p th:text="${order.shippingAdditionalDetail}"></p>
+  <div class="panel">
+    <h2 class="panel-title" th:style="'border-left-color:' + ${reportColor}">Supplier and shipping</h2>
+    <div class="panel-body"><table class="details">
+      <tr><td><span class="label">Supplier</span><span class="value" th:text="${order.vendor != null ? order.vendor.companyName : 'Not specified'}">Supplier</span></td>
+          <td><span class="label">Due date</span><span class="value" th:text="${order.shippingDueDate != null ? #dates.format(order.shippingDueDate, 'yyyy-MM-dd') : 'Not specified'}">Date</span></td></tr>
+      <tr><td><span class="label">Ship to</span><span class="value" th:text="${order.shippingShipToName}"></span></td>
+          <td><span class="label">Company</span><span class="value" th:text="${order.shippingCompanyName}"></span></td></tr>
+      <tr><td colspan="2"><span class="label">Address</span><span class="value"><span th:text="${order.shippingAddress}"></span>, <span th:text="${order.shippingCity}"></span>, <span th:text="${order.shippingState}"></span> <span th:text="${order.shippingZipCode}"></span></span></td></tr>
+      <tr><td><span class="label">Phone</span><span class="value" th:text="${order.shippingPhone}"></span></td>
+          <td><span class="label">Fax</span><span class="value" th:text="${order.shippingFax}"></span></td></tr>
+      <tr><td colspan="2" th:text="${order.shippingAdditionalDetail}"></td></tr>
+    </table></div>
+  </div>
 
-<h2>Parts</h2>
-<table>
-  <thead><tr><th>Part</th><th class="number">Quantity</th><th class="number">Current unit price</th><th class="number">Estimated line total</th></tr></thead>
-  <tbody>
-    <tr th:each="line : ${lines}">
-      <td th:text="${line.name}">Part</td>
-      <td class="number" th:text="${line.quantity}">1</td>
-      <td class="number" th:text="${#numbers.formatDecimal(line.unitPrice, 1, 2) + ' ' + currency}">0.00</td>
-      <td class="number" th:text="${#numbers.formatDecimal(line.total, 1, 2) + ' ' + currency}">0.00</td>
-    </tr>
-  </tbody>
-  <tfoot><tr><th colspan="3" class="number">Estimated total</th><th class="number" th:text="${#numbers.formatDecimal(total, 1, 2) + ' ' + currency}">0.00</th></tr></tfoot>
-</table>
-<p class="note">Prices use current part catalog costs. They may differ from prices when this order was created.</p>
-<h2>Additional information</h2>
-<p>Requisitioned by: <span th:text="${order.additionalInfoRequisitionedName}"></span></p>
-<p>Terms: <span th:text="${order.additionalInfoTerm}"></span></p>
-<p th:text="${order.additionalInfoNotes}"></p>
-<h2>Signatures</h2>
-<table>
-  <tbody>
-    <tr><td>Requested by signature: __________________________</td><td>Date: ______________</td></tr>
-    <tr><td>Approved by signature: ___________________________</td><td>Date: ______________</td></tr>
-  </tbody>
-</table>
+  <div class="panel">
+    <h2 class="panel-title" th:style="'border-left-color:' + ${reportColor}">Parts and estimated costs</h2>
+    <div class="panel-body">
+      <table class="parts">
+        <thead><tr><th>Part</th><th class="number">Quantity</th><th class="number">Current unit price</th><th class="number">Estimated line total</th></tr></thead>
+        <tbody><tr th:each="line : ${lines}">
+          <td th:text="${line.name}">Part</td><td class="number" th:text="${line.quantity}">1</td>
+          <td class="number" th:text="${#numbers.formatDecimal(line.unitPrice, 1, 2) + ' ' + currency}">0.00</td>
+          <td class="number" th:text="${#numbers.formatDecimal(line.total, 1, 2) + ' ' + currency}">0.00</td>
+        </tr></tbody>
+        <tfoot><tr><th colspan="3" class="number">Estimated total</th><th class="number" th:style="'color:' + ${reportColor}" th:text="${#numbers.formatDecimal(total, 1, 2) + ' ' + currency}">0.00</th></tr></tfoot>
+      </table>
+      <p class="note">Prices use current part catalog costs. They may differ from prices when this order was created.</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 class="panel-title" th:style="'border-left-color:' + ${reportColor}">Additional information</h2>
+    <div class="panel-body"><table class="details">
+      <tr><td><span class="label">Requisitioned by</span><span class="value" th:text="${order.additionalInfoRequisitionedName}"></span></td>
+          <td><span class="label">Terms</span><span class="value" th:text="${order.additionalInfoTerm}"></span></td></tr>
+    </table><div class="notes" th:text="${order.additionalInfoNotes}"></div></div>
+  </div>
+
+  <div class="panel">
+    <h2 class="panel-title" th:style="'border-left-color:' + ${reportColor}">Signatures</h2>
+    <div class="panel-body"><table class="signatures">
+      <tr><td>Requested by signature: __________________________</td><td>Date: ______________</td></tr>
+      <tr><td>Approved by signature: ___________________________</td><td>Date: ______________</td></tr>
+    </table></div>
+  </div>
+</div>
 </body>
 </html>
