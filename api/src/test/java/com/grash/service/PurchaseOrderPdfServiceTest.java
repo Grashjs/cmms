@@ -15,6 +15,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -44,6 +45,7 @@ class PurchaseOrderPdfServiceTest {
         when(company.getSubscription().getSubscriptionPlan().getFeatures())
                 .thenReturn(Set.of(PlanFeatures.PURCHASE_ORDER));
         when(company.getCompanySettings().getGeneralPreferences().getCurrency().getCode()).thenReturn("USD");
+        when(company.getCompanySettings().getGeneralPreferences().getLanguage()).thenReturn(Language.EN);
         when(company.getCompanySettings().getGeneralPreferences().getColor()).thenReturn("#5569ff");
         Role role = mock(Role.class);
         when(role.getViewPermissions()).thenReturn(Set.of(PermissionEntity.PURCHASE_ORDERS));
@@ -97,6 +99,21 @@ class PurchaseOrderPdfServiceTest {
             assertTrue(text.contains("BON DE COMMANDE"));
             assertTrue(text.contains("Fournisseur et livraison"));
             assertTrue(text.contains("En attente"));
+        }
+    }
+
+    @Test
+    void rendersNonLatinLabels() throws Exception {
+        for (Map.Entry<Language, String> locale : Map.of(
+                Language.AR, "أمر شراء",
+                Language.JA, "発注書",
+                Language.ZH_CN, "采购订单").entrySet()) {
+            user.setLanguage(locale.getKey());
+            byte[] bytes = pdfService.generate(5L, user);
+            try (PdfDocument document = new PdfDocument(new PdfReader(new ByteArrayInputStream(bytes)))) {
+                String text = PdfTextExtractor.getTextFromPage(document.getPage(1));
+                assertTrue(text.contains(locale.getValue()), locale.getKey() + ": " + text);
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 const trJSON = {
+  download_purchase_order_pdf: 'Satın alma siparişinin PDF dosyasını indir',
   work_order_status_review: "İş emri değişti. Yeniden göndermeden önce mevcut durumunu inceleyin. Girdiniz korunuyor.",
   work_order_status_review_current: "Sunucudaki mevcut durumu incele",
   work_order_status_review_value: "Sunucu durumu: {{status}} · Etkin zamanlayıcılar: {{count}}",

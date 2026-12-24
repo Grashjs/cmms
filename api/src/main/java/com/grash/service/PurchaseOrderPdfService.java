@@ -59,13 +59,27 @@ public class PurchaseOrderPdfService {
         if (language == null) {
             language = user.getCompany().getCompanySettings().getGeneralPreferences().getLanguage();
         }
+        if (language == null) {
+            language = Language.EN;
+        }
+        // The app exposes PT and ZH as aliases of its available regional locales.
+        String localeCode = switch (language) {
+            case PT -> "pt-BR";
+            case ZH -> "zh-CN";
+            default -> language.name().replace('_', '-');
+        };
         ResourceBundle bundle = ResourceBundle.getBundle("purchase-order-pdf",
-                language == Language.FR ? Locale.FRENCH : Locale.ENGLISH);
+                Locale.forLanguageTag(localeCode));
         Map<String, String> labels = new HashMap<>();
         for (String key : bundle.keySet()) {
             labels.put(key, bundle.getString(key));
         }
         context.setVariable("labels", labels);
+        context.setVariable("reportFont", switch (language) {
+            case AR -> "'Noto Sans Arabic', Inter, Arial, sans-serif";
+            case JA, ZH, ZH_CN -> "'Noto Sans CJK SC', Inter, Arial, sans-serif";
+            default -> "Inter, Arial, sans-serif";
+        });
         context.setVariable("approvalStatus", labels.get("status." + order.getStatus().name().toLowerCase(Locale.ROOT)));
         context.setVariable("order", order);
         context.setVariable("lines", lines);

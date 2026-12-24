@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Preuzmi narudžbenicu u PDF formatu',
   work_order_status_review: "Radni nalog je promijenjen. Pregledajte njegov trenutni status prije ponovnog slanja. Vaš unos je sačuvan.",
   work_order_status_review_current: "Pregledaj trenutni status na serveru",
   work_order_status_review_value: "Status na serveru: {{status}} · Aktivni tajmeri: {{count}}",

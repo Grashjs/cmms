@@ -36,7 +36,7 @@
     .signatures td + td { padding-left: 20px; }
   </style>
 </head>
-<body>
+<body th:style="'font-family: ' + ${reportFont}">
 <div class="report">
   <table class="report-header"><tr>
     <td><span class="company-name" th:text="${companyName}">Company</span><span class="company-phone" th:text="${companyPhone}"></span></td>

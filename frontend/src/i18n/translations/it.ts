@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Scarica il PDF dell’ordine di acquisto',
   work_order_status_review: "L’ordine di lavoro è cambiato. Esamina lo stato attuale prima di inviare nuovamente. I dati inseriti vengono conservati.",
   work_order_status_review_current: "Esamina lo stato attuale del server",
   work_order_status_review_value: "Stato del server: {{status}} · Cronometri attivi: {{count}}",
