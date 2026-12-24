@@ -4,6 +4,7 @@ import com.grash.exception.CustomException;
 import com.grash.model.*;
 import com.grash.model.enums.PermissionEntity;
 import com.grash.model.enums.PlanFeatures;
+import com.grash.model.enums.Language;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfTextExtractor;
@@ -82,8 +83,20 @@ class PurchaseOrderPdfServiceTest {
             assertTrue(text.contains("Bearing"));
             assertTrue(text.contains("12.50 USD"));
             assertTrue(text.contains("25.00 USD"));
-            assertTrue(text.contains("PENDING"));
+            assertTrue(text.contains("Pending"));
             assertTrue(text.contains("current part catalog costs"));
+        }
+    }
+
+    @Test
+    void rendersFrenchLabelsForFrenchUser() throws Exception {
+        user.setLanguage(Language.FR);
+        byte[] bytes = pdfService.generate(5L, user);
+        try (PdfDocument document = new PdfDocument(new PdfReader(new ByteArrayInputStream(bytes)))) {
+            String text = PdfTextExtractor.getTextFromPage(document.getPage(1));
+            assertTrue(text.contains("BON DE COMMANDE"));
+            assertTrue(text.contains("Fournisseur et livraison"));
+            assertTrue(text.contains("En attente"));
         }
     }
 

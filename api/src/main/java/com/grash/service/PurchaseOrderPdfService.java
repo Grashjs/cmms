@@ -4,6 +4,7 @@ import com.grash.exception.CustomException;
 import com.grash.model.PartQuantity;
 import com.grash.model.PurchaseOrder;
 import com.grash.model.User;
+import com.grash.model.enums.Language;
 import com.grash.model.enums.PlanFeatures;
 import com.grash.utils.PdfReportUtils;
 import com.itextpdf.html2pdf.HtmlConverter;
@@ -17,7 +18,11 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.ResourceBundle;
 
 @Service
 @RequiredArgsConstructor
@@ -50,6 +55,18 @@ public class PurchaseOrderPdfService {
         }
 
         Context context = new Context();
+        Language language = user.getLanguage();
+        if (language == null) {
+            language = user.getCompany().getCompanySettings().getGeneralPreferences().getLanguage();
+        }
+        ResourceBundle bundle = ResourceBundle.getBundle("purchase-order-pdf",
+                language == Language.FR ? Locale.FRENCH : Locale.ENGLISH);
+        Map<String, String> labels = new HashMap<>();
+        for (String key : bundle.keySet()) {
+            labels.put(key, bundle.getString(key));
+        }
+        context.setVariable("labels", labels);
+        context.setVariable("approvalStatus", labels.get("status." + order.getStatus().name().toLowerCase(Locale.ROOT)));
         context.setVariable("order", order);
         context.setVariable("lines", lines);
         context.setVariable("total", total);

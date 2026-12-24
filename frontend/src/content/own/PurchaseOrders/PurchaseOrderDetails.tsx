@@ -222,12 +222,12 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           {hasViewPermission(PermissionEntity.PURCHASE_ORDERS) && (
-            <Tooltip title={`${t('download')} PDF`}>
+            <Tooltip title={t('download_purchase_order_pdf')}>
               <span>
                 <IconButton
                   onClick={onDownload}
                   disabled={downloading}
-                  aria-label={`${t('download')} PDF`}
+                  aria-label={t('download_purchase_order_pdf')}
                 >
                   {downloading ? (
                     <CircularProgress size="1rem" />
