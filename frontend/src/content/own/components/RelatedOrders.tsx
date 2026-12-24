@@ -17,20 +17,24 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useAuth from 'src/hooks/useAuth';
-import { Page, SearchCriteria } from 'src/models/owns/page';
 import PurchaseOrder from 'src/models/owns/purchaseOrder';
 import { PermissionEntity } from 'src/models/owns/role';
 import WorkOrder from 'src/models/owns/workOrder';
-import api, { getErrorMessage } from 'src/utils/api';
+import {
+  clearRelatedSearch,
+  clearRelatedOrders,
+  emptyRelatedOrders,
+  loadRelatedOrders,
+  prepareRelatedSearch,
+  RelatedOrder,
+  saveRelatedOrders,
+  searchRelatedOrders,
+  unlinkRelatedOrder
+} from 'src/slices/relatedOrders';
+import { useDispatch, useSelector } from 'src/store';
+import { getErrorMessage } from 'src/utils/api';
 import { getPurchaseOrderUrl, getWorkOrderUrl } from 'src/utils/urlPaths';
 import ConfirmDialog from './ConfirmDialog';
-
-type RelatedOrder = {
-  id: number;
-  name?: string;
-  title?: string;
-  canUnlink?: boolean;
-};
 
 interface Props {
   id: number;
@@ -47,49 +51,41 @@ export default function RelatedOrders({
 }: Props) {
   const canOpenPicker = canLink && canSearch;
   const { t } = useTranslation();
-  const { hasEditPermission } = useAuth();
-  const [related, setRelated] = useState<RelatedOrder[]>([]);
-  const [results, setResults] = useState<RelatedOrder[] | null>(null);
+  const { user, hasEditPermission } = useAuth();
+  const dispatch = useDispatch();
+  const key = `${user.companyId}:${source}:${id}`;
+  const {
+    related,
+    results,
+    lastPage,
+    searching,
+    busy,
+    loading,
+    error,
+    searchError
+  } = useSelector((state) => state.relatedOrders.byKey[key] ?? emptyRelatedOrders);
   const [pageNumber, setPageNumber] = useState(0);
-  const [lastPage, setLastPage] = useState(true);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<RelatedOrder[]>([]);
   const saving = useRef(false);
   const [unlinkTarget, setUnlinkTarget] = useState<RelatedOrder | null>(null);
-  const [searching, setSearching] = useState(false);
   const [dialogError, setDialogError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [unlinkError, setUnlinkError] = useState('');
   const [retry, setRetry] = useState(0);
   const fromPO = source === 'purchaseOrder';
-  const endpoint = fromPO
-    ? `purchase-orders/${id}/work-orders`
-    : `work-orders/${id}/purchase-orders`;
   const title = t(fromPO ? 'related_work_orders' : 'related_purchase_orders');
   const linkTitle = t(fromPO ? 'link_wo' : 'link_purchase_orders');
   const errorFallback = t('an_error_occured');
 
   useEffect(() => {
-    const request = new AbortController();
-    setLoading(true);
-    setError('');
-    api
-      .get<RelatedOrder[]>(endpoint, { signal: request.signal })
-      .then((orders) => {
-        if (!request.signal.aborted) setRelated(orders);
-      })
-      .catch((failure) => {
-        if (!request.signal.aborted)
-          setError(getErrorMessage(failure, errorFallback));
-      })
-      .finally(() => {
-        if (!request.signal.aborted) setLoading(false);
-      });
+    const request = dispatch(
+      loadRelatedOrders({ key, source, id, errorFallback })
+    );
     return () => request.abort();
-  }, [endpoint, errorFallback, retry, canLink]);
+  }, [dispatch, key, source, id, errorFallback, retry, canLink]);
+
+  useEffect(() => () => { dispatch(clearRelatedOrders(key)); }, [dispatch, key]);
 
   useEffect(() => {
     if (!canLink) setUnlinkTarget(null);
@@ -97,90 +93,27 @@ export default function RelatedOrders({
 
   useEffect(() => {
     if (!open || !canOpenPicker) return;
-    const request = new AbortController();
-    setSearching(true);
-    setResults(null);
+    dispatch(prepareRelatedSearch(key));
     setDialogError('');
-    const timer = setTimeout(async () => {
-      const criteria: SearchCriteria = {
-        pageNum: pageNumber,
-        pageSize: 25,
-        filterFields: query.trim()
-          ? [
-              {
-                field: fromPO ? 'title' : 'name',
-                operation: 'cn',
-                value: query.trim()
-              }
-            ]
-          : []
-      };
-      const options = { signal: request.signal };
-      try {
-        if (fromPO) {
-          const page = await api.post<Page<WorkOrder>>(
-            'work-orders/search',
-            criteria,
-            options
-          );
-          if (request.signal.aborted) return;
-          setResults(
-            page.content.filter((wo) =>
-              hasEditPermission(PermissionEntity.WORK_ORDERS, wo)
-            )
-          );
-          setLastPage(page.last);
-        } else {
-          const page = await api.post<Page<PurchaseOrder>>(
-            'purchase-orders/search',
-            criteria,
-            options
-          );
-          if (request.signal.aborted) return;
-          setResults(
-            page.content.filter(
-              (po) =>
-                po.status === 'PENDING' &&
-                hasEditPermission(PermissionEntity.PURCHASE_ORDERS, po)
-            )
-          );
-          setLastPage(page.last);
-        }
-      } catch (failure) {
-        if (!request.signal.aborted)
-          setDialogError(getErrorMessage(failure, errorFallback));
-      } finally {
-        if (!request.signal.aborted) setSearching(false);
-      }
+    let request: { abort: () => void } | undefined;
+    const timer = setTimeout(() => {
+      request = dispatch(
+        searchRelatedOrders({ key, source, id, pageNumber, query, errorFallback })
+      );
     }, 300);
     return () => {
       clearTimeout(timer);
-      request.abort();
+      request?.abort();
     };
-  }, [
-    open,
-    canOpenPicker,
-    pageNumber,
-    query,
-    fromPO,
-    hasEditPermission,
-    errorFallback
-  ]);
+  }, [dispatch, open, canOpenPicker, key, source, id, pageNumber, query, errorFallback]);
 
   function closeDialog() {
     setOpen(false);
     setQuery('');
     setPageNumber(0);
-    setLastPage(true);
     setSelected([]);
-    setResults(null);
+    dispatch(clearRelatedSearch(key));
     setDialogError('');
-  }
-
-  function linkPath(target: number) {
-    return `purchase-orders/${fromPO ? id : target}/work-orders/${
-      fromPO ? target : id
-    }`;
   }
 
   function mutationError(failure: unknown) {
@@ -192,16 +125,15 @@ export default function RelatedOrders({
 
   async function unlinkOrder(target: number) {
     if (!canLink || busy || loading) return;
-    setBusy(true);
     setUnlinkError('');
     try {
-      await api.deletes(linkPath(target), { raw: true });
-      setRetry((value) => value + 1);
+      await dispatch(
+        unlinkRelatedOrder({ key, source, id, target, errorFallback })
+      ).unwrap();
     } catch (failure) {
       setUnlinkError(mutationError(failure));
-      setRetry((value) => value + 1);
     } finally {
-      setBusy(false);
+      setRetry((value) => value + 1);
     }
   }
 
@@ -209,41 +141,46 @@ export default function RelatedOrders({
     if (saving.current || busy || loading || !canOpenPicker || !selected.length)
       return;
     saving.current = true;
-    setBusy(true);
     setDialogError('');
-    const failed: RelatedOrder[] = [];
-    let reason = '';
     try {
-      for (const order of selected) {
-        try {
-          await api.put(linkPath(order.id), { raw: true });
-        } catch (failure) {
-          failed.push(order);
-          if (!reason) reason = mutationError(failure);
-        }
-      }
+      const { failed, saved, reason } = await dispatch(
+        saveRelatedOrders({
+          key,
+          source,
+          id,
+          targets: selected.map((order) => order.id),
+          errorFallback
+        })
+      ).unwrap();
       setRetry((value) => value + 1);
       if (failed.length) {
-        setSelected(failed);
+        setSelected(selected.filter((order) => failed.includes(order.id)));
         setDialogError(
           t('related_orders_save_failed', {
-            saved: selected.length - failed.length,
+            saved,
             failed: failed.length,
-            reason
+            reason: reason === 'conflict_error'
+              ? t('related_orders_pending_required')
+              : reason
           })
         );
       } else {
         closeDialog();
       }
+    } catch (failure) {
+      setDialogError(mutationError(failure));
     } finally {
       saving.current = false;
-      setBusy(false);
     }
   }
 
-  const available = results?.filter(
-    (candidate) => !related.some((order) => order.id === candidate.id)
-  );
+  const available = results?.filter((candidate) => {
+    if (related.some((order) => order.id === candidate.id)) return false;
+    if (fromPO)
+      return hasEditPermission(PermissionEntity.WORK_ORDERS, candidate as WorkOrder);
+    const po = candidate as PurchaseOrder;
+    return po.status === 'PENDING' && hasEditPermission(PermissionEntity.PURCHASE_ORDERS, po);
+  });
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="h3">{title}</Typography>
@@ -343,7 +280,9 @@ export default function RelatedOrders({
         >
           <DialogContent dividers sx={{ p: 3 }}>
             <Stack spacing={3}>
-              {dialogError && <Alert severity="error">{dialogError}</Alert>}
+              {(dialogError || searchError) && (
+                <Alert severity="error">{dialogError || searchError}</Alert>
+              )}
               <Autocomplete<RelatedOrder, true, false, false>
                 multiple
                 filterSelectedOptions
