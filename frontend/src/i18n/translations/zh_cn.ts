@@ -904,6 +904,7 @@ const locale = {
   toggle_menu: '切换菜单',
   no_results: '未找到结果',
   an_error_occured: '发生错误。',
+  try_again: '重试',
   density: '密度',
   compact: '紧凑',
   standard: '标准',

@@ -1179,6 +1179,7 @@ const locale = {
   toggle_menu: 'Attiva/disattiva menu',
   no_results: 'Nessun risultato trovato',
   an_error_occured: 'Si è verificato un errore.',
+  try_again: 'Riprova',
   density: 'Densità',
   compact: 'Compatto',
   standard: 'Standard',

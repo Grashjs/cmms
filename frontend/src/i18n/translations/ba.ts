@@ -1155,6 +1155,7 @@ const locale = {
   toggle_menu: 'Prebaci meni',
   no_results: 'Nema pronađenih rezultata',
   an_error_occured: 'Došlo je do greške.',
+  try_again: 'Pokušaj ponovo',
   density: 'Gustoća',
   compact: 'Kompaktno',
   standard: 'Standardno',

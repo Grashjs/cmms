@@ -1223,6 +1223,7 @@ const deJSON = {
   toggle_menu: 'Menü umschalten',
   no_results: 'Keine Ergebnisse gefunden',
   an_error_occured: 'Ein Fehler ist aufgetreten.',
+  try_again: 'Erneut versuchen',
   density: 'Dichte',
   compact: 'Kompakt',
   standard: 'Standard',

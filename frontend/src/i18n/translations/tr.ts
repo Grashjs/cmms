@@ -1134,6 +1134,7 @@ const trJSON = {
   toggle_menu: 'Menüyü Değiştir',
   no_results: 'Sonuç bulunamadı',
   an_error_occured: 'Bir hata oluştu.',
+  try_again: 'Tekrar dene',
   density: 'Yoğunluk',
   compact: 'Kompakt',
   standard: 'Standart',

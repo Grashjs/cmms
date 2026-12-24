@@ -1188,6 +1188,7 @@ const esJSON = {
   toggle_menu: 'Mostrar u ocultar menú',
   no_results: 'No se encontraron resultados',
   an_error_occured: 'Ocurrió un error.',
+  try_again: 'Volver a intentarlo',
   density: 'Densidad',
   compact: 'Compacto',
   standard: 'Estándar',

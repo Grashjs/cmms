@@ -1158,6 +1158,7 @@ const locale = {
   toggle_menu: 'Växla meny',
   no_results: 'Inga resultat hittades',
   an_error_occured: 'Ett fel uppstod.',
+  try_again: 'Försök igen',
   density: 'Densitet',
   compact: 'Kompakt',
   standard: 'Standard',

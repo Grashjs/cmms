@@ -1205,6 +1205,7 @@ const ptBRJSON = {
   toggle_menu: 'Alternar Menu',
   no_results: 'Nenhum resultado encontrado',
   an_error_occured: 'Ocorreu um erro.',
+  try_again: 'Tentar novamente',
   density: 'Densidade',
   compact: 'Compacto',
   standard: 'Padrão',

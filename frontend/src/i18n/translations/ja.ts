@@ -1133,6 +1133,7 @@ const locale = {
   toggle_menu: 'メニューを切り替える',
   no_results: '結果が見つかりませんでした',
   an_error_occured: 'エラーが発生しました。',
+  try_again: 'もう一度お試しください',
   density: '密度',
   compact: 'コンパクト',
   standard: '標準',

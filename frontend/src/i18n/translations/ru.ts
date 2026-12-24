@@ -1203,6 +1203,7 @@ const ruJSON = {
   toggle_menu: 'Переключить меню',
   no_results: 'Результатов не найдено',
   an_error_occured: 'Произошла ошибка',
+  try_again: 'Повторить попытку',
   density: 'Плотность',
   compact: 'Компактный',
   standard: 'Стандартный',

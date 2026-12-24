@@ -1185,6 +1185,7 @@ const plJSON = {
   toggle_menu: 'Przełącz menu',
   no_results: 'Nie znaleziono wyników',
   an_error_occured: 'Wystąpił błąd',
+  try_again: 'Spróbuj ponownie',
   density: 'Gęstość',
   compact: 'Kompaktowy',
   standard: 'Standardowy',
