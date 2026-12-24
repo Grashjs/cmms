@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                       http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.9.xsd">
+    <changeSet id="2026_12_19_00000000001" author="grash">
+        <createTable tableName="purchase_order_work_order">
+            <column name="purchase_order_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_po_wo_purchase_order"
+                             references="purchase_order(id)" deleteCascade="true"/>
+            </column>
+            <column name="work_order_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_po_wo_work_order"
+                             references="work_order(id)" deleteCascade="true"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="purchase_order_work_order" columnNames="purchase_order_id, work_order_id"
+                       constraintName="pk_purchase_order_work_order"/>
+        <createIndex tableName="purchase_order_work_order" indexName="idx_po_wo_work_order">
+            <column name="work_order_id"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>
