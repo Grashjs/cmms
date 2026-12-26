@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: '発注書のPDFをダウンロード',
   work_order_status_review: "作業指示が変更されました。再送信する前に現在のステータスを確認してください。入力内容は保持されています。",
   work_order_status_review_current: "現在のサーバーステータスを確認",
   work_order_status_review_value: "サーバーステータス：{{status}} · 稼働中のタイマー：{{count}}",

@@ -1,6 +1,6 @@
 import { apiUrl } from '../config';
 
-type Options = RequestInit & { raw?: boolean; headers?: HeadersInit };
+type Options = RequestInit & { raw?: boolean; accept?: string; headers?: HeadersInit };
 
 const REFRESH_URL = `${apiUrl}auth/refresh`;
 
@@ -87,7 +87,10 @@ async function doFetch<T>(
   retried: boolean
 ): Promise<T> {
   const hadSession = !!localStorage.getItem('accessToken');
-  const response = await fetch(url, { headers: authHeader(false), ...options });
+  const { accept, ...fetchOptions } = options ?? {};
+  const headers = authHeader(false) as Record<string, string>;
+  if (accept) headers.Accept = accept;
+  const response = await fetch(url, { headers, ...fetchOptions });
   if (!response.ok) {
     if (response.status === 401 && !retried && !isRefreshRequest(url)) {
       const refreshed = await refreshAccessToken();

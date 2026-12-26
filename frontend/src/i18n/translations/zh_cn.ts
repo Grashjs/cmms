@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: '下载采购订单 PDF',
   work_order_status_review: "工单已更改。再次提交前请检查其当前状态。您的输入已保留。",
   work_order_status_review_current: "检查服务器当前状态",
   work_order_status_review_value: "服务器状态：{{status}} · 活动计时器：{{count}}",

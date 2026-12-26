@@ -1955,6 +1955,7 @@ const frJSON = {
   copied: 'Copié !',
   copy: 'Copier',
   download: 'Télécharger',
+  download_purchase_order_pdf: 'Télécharger le bon de commande en PDF',
   share: 'Partager',
   noRows: {
     request_portal: {
