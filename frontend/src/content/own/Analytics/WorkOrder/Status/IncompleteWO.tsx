@@ -75,7 +75,7 @@ function IncompleteWO({ handleOpenModal, start, end, companyId }: WOStatusIncomp
       label: 'None',
       count: incompleteByPriority.none.count,
       color: theme.colors.alpha.black[70],
-      estimatedHours: incompleteByPriority.low.estimatedHours,
+      estimatedHours: incompleteByPriority.none.estimatedHours,
       filters: [{ key: 'fs', value: false }]
     }
   ];
