@@ -1127,6 +1127,18 @@ class WorkOrderServiceTest {
         }
 
         @Test
+        void statusChangeWithoutFeedbackKeepsTheSavedOne() {
+            stubBasic();
+            wo.setFeedback("Replaced the seal");
+            dto.setStatus(Status.IN_PROGRESS);
+            dto.setFeedback(null);
+
+            workOrderService.changeStatus(dto, 1L, user, "web");
+
+            assertEquals("Replaced the seal", wo.getFeedback());
+        }
+
+        @Test
         void partialConnectedStatusGuardDoesNotUseLegacyBehavior() {
             dto.setStatus(Status.ON_HOLD);
             dto.setActiveTimerRuns(null);
