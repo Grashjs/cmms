@@ -2,6 +2,12 @@ import type { EntityType } from 'src/hooks/useImport';
 import { assetStatuses } from 'src/models/owns/asset';
 import type { ImportKeys } from 'src/models/owns/imports';
 import { emailRegExp } from 'src/utils/validators';
+import {
+  ImportLocale,
+  parseLocaleDate,
+  parseLocaleInteger,
+  parseLocaleNumber
+} from './localeValues';
 
 const priorities = ['NONE', 'LOW', 'MEDIUM', 'HIGH'];
 const workOrderStatuses = ['OPEN', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETE'];
@@ -122,31 +128,55 @@ const numericColumns: Partial<
   endsOn: 'date'
 };
 
-// Match the Java DTO's numeric coercions. In particular, Jackson accepts
-// numeric tokens for integer fields even when they have a fractional part.
-const doubleString =
-  /^[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[fd]?|0x(?:[\da-f]+(?:\.[\da-f]*)?|\.[\da-f]+)p[+-]?\d+[fd]?|infinity|inf|nan)$/i;
+type NumericColumnResult =
+  | { value: number | string | null }
+  | { invalid: 'number' | 'int' | 'long' | 'date' };
 
-export const invalidColumnType = (key: ImportKeys, value: unknown) => {
+const outOfRange = (type: 'int' | 'long', integer: bigint) => {
+  const limit = BigInt(type === 'int' ? '2147483648' : '9223372036854775808');
+  return integer < -limit || integer >= limit;
+};
+
+/**
+ * Converts a numeric or date cell to the value sent to the API.
+ * Text cells (every cell of a CSV/TSV file) are parsed with the user's locale,
+ * so "12,5" is 12.5 in Spanish instead of 125, and "03/02/2024" is the 3rd of
+ * February. Returns undefined for columns that are not numeric.
+ */
+export const parseImportNumericColumn = (
+  key: ImportKeys,
+  value: unknown,
+  locale: ImportLocale
+): NumericColumnResult | undefined => {
   const type = numericColumns[key];
-  if (!type || value == null || (typeof value === 'string' && !value.trim())) {
-    return undefined;
+  if (!type) return undefined;
+  if (value == null || (typeof value === 'string' && !value.trim())) {
+    return { value: null };
   }
   if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return { invalid: type };
     if (
       type === 'int' &&
       (Math.trunc(value) < -2147483648 || Math.trunc(value) > 2147483647)
-    ) return type;
-    if (type === 'long' && (value < -(2 ** 63) || value > 2 ** 63)) return type;
-    return undefined;
+    )
+      return { invalid: type };
+    if (type === 'long' && (value < -(2 ** 63) || value > 2 ** 63)) {
+      return { invalid: type };
+    }
+    return { value };
   }
-  if (typeof value !== 'string') return type;
-  const text = value.trim();
-  if (type === 'number' || type === 'date') {
-    return doubleString.test(text) ? undefined : type;
+  if (typeof value !== 'string') return { invalid: type };
+  if (type === 'date') {
+    const serial = parseLocaleDate(value, locale);
+    return serial === undefined ? { invalid: type } : { value: serial };
   }
-  if (!/^[+-]?\d+$/.test(text)) return type;
-  const integer = BigInt(text);
-  const limit = BigInt(type === 'int' ? '2147483648' : '9223372036854775808');
-  return integer < -limit || integer >= limit ? type : undefined;
+  if (type === 'number') {
+    const number = parseLocaleNumber(value, locale);
+    return number === undefined ? { invalid: type } : { value: number };
+  }
+  const integer = parseLocaleInteger(value, locale);
+  if (integer === undefined || outOfRange(type, BigInt(integer))) {
+    return { invalid: type };
+  }
+  return { value: integer };
 };
