@@ -44,24 +44,27 @@ export default function EnumFilter({
     completeOptions.map((option) => initialOptions.includes(option))
   );
   const switchValue = (index: number, option: string) => {
-    const newFilterFields = [...filterFields];
-    const filterFieldIndex = newFilterFields.findIndex(
+    const updatedFields = [...newFilterFields];
+    const filterFieldIndex = updatedFields.findIndex(
       (filterField) => filterField.field === fieldName
     );
-    newFilterFields[filterFieldIndex] = {
-      ...newFilterFields[filterFieldIndex],
+    updatedFields[filterFieldIndex] = {
+      ...updatedFields[filterFieldIndex],
+      // copy: pushOrRemove mutates the array it receives
       values: pushOrRemove(
-        newFilterFields[filterFieldIndex].values,
+        [...updatedFields[filterFieldIndex].values],
         !statuses[index],
         option
       )
     };
+    setNewFilterFields(updatedFields);
     const newStatuses = [...statuses];
     newStatuses[index] = !newStatuses[index];
     setStatuses(newStatuses);
   };
 
   useEffect(() => {
+    setNewFilterFields(filterFields);
     setStatuses(
       completeOptions.map((option) =>
         filterFields.some(
