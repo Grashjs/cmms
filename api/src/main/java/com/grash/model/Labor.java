@@ -101,15 +101,15 @@ public class Labor extends Time {
 
             // If there is an overlap with the previous labor
             if (previousEnd != null && currentStart.before(previousEnd)) {
-                // Calculate the duration considering overlap
-                totalDuration += (currentEnd.getTime() - previousEnd.getTime()) / 1000;
+                // Count only the part not already covered (nothing, if fully contained)
+                totalDuration += Math.max(0, (currentEnd.getTime() - previousEnd.getTime()) / 1000);
             } else {
                 // No overlap, add the duration of the current labor
                 totalDuration += labor.getDuration();
             }
 
             // Update previousEnd for the next iteration
-            previousEnd = currentEnd;
+            if (previousEnd == null || currentEnd.after(previousEnd)) previousEnd = currentEnd;
         }
 
         return totalDuration;
