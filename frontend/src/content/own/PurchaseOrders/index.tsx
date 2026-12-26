@@ -484,14 +484,14 @@ function PurchaseOrders() {
               ...currentPurchaseOrder,
               vendor: currentPurchaseOrder?.vendor
                 ? {
-                    label: currentPurchaseOrder.vendor.name,
+                    label: currentPurchaseOrder.vendor.companyName,
                     value: currentPurchaseOrder.vendor.id.toString()
                   }
                 : null,
               category: currentPurchaseOrder?.category
                 ? {
                     label: currentPurchaseOrder.category.name,
-                    values: currentPurchaseOrder?.category.id
+                    value: currentPurchaseOrder.category.id
                   }
                 : null,
               partQuantities
