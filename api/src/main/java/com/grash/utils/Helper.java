@@ -216,7 +216,9 @@ public class Helper {
     }
 
     public static boolean getBooleanFromString(String string) {
-        List<String> trues = Arrays.asList("true", "Yes", "Oui", "Evet");
+        // What the exports write, in every supported language
+        List<String> trues = Arrays.asList(
+                "true", "Yes", "Oui", "Evet", "نعم", "Da", "Ja", "Sí", "Igen", "はい", "Tak", "Sim", "Да", "Sì");
         return trues.stream().anyMatch(value -> value.equalsIgnoreCase(string));
     }
 
