@@ -1014,9 +1014,12 @@ public class WorkOrderService {
             mutableWO.setFirstTimeToReact(new Date());
         Status savedWorkOrderStatusBefore = mutableWO.getStatus();
         Long categoryId = mutableWO.getCategory() == null ? null : mutableWO.getCategory().getId();
-        mutableWO.setSignature(dto.getSignature());
+        // Quick status changes send neither: absent means unchanged. The signature belongs to a completion,
+        // so reopening the work order removes it.
+        if (dto.getSignature() != null) mutableWO.setSignature(dto.getSignature());
+        else if (dto.getStatus() != Status.COMPLETE) mutableWO.setSignature(null);
         mutableWO.setStatus(dto.getStatus());
-        mutableWO.setFeedback(Sanitizer.cleanText(dto.getFeedback()));
+        if (dto.getFeedback() != null) mutableWO.setFeedback(Sanitizer.cleanText(dto.getFeedback()));
 
         if (dto.getStatus() != Status.COMPLETE) {
             mutableWO.setCompletedOn(null);
