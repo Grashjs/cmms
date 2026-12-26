@@ -54,7 +54,7 @@ function PartConsumptionsPareto({ handleOpenModal, start, end, companyId }: Down
     return {
       label: part.name,
       cost: Number(part.cost.toFixed(2)),
-      cumulativePercent: 100 * array.slice(0, index).reduce((prev, curr) => prev + curr.cost, 0)
+      cumulativePercent: 100 * array.slice(0, index + 1).reduce((prev, curr) => prev + curr.cost, 0)
         / array.reduce((prev, curr) => prev + curr.cost, 0),
       color: getRandomColor(),
       filters: [{ key: 'part', value: part.id }]
