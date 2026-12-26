@@ -62,8 +62,9 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   }, [selectedIds, partsMini]);
 
   useEffect(() => {
-    if (!selectedIds.length) setSelectedIds(selected);
-  }, [selected]);
+    // Always follow the caller's list: a part removed outside this dialog must not come back
+    setSelectedIds(selected);
+  }, [selected.join(',')]);
 
   useEffect(() => {
     dispatch(getPartsMini());
