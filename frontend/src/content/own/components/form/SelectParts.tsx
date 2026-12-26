@@ -28,7 +28,8 @@ import { getMultiParts } from "../../../../slices/multipart";
 import { matchesSearch } from '../../../../utils/search';
 
 interface SelectPartsProps {
-  onChange: (parts: PartMiniDTO[]) => void;
+  /** When it returns a promise, the dialog can't be reopened until it settles: it would start from an outdated list. */
+  onChange: (parts: PartMiniDTO[]) => void | Promise<unknown>;
   selected: number[];
 }
 
@@ -42,6 +43,8 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchString, setSearchString] = useState<string>('');
   const [openModal, setOpenModal] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [lastSelected, setLastSelected] = useState<number[]>(selected);
   const handleTabsChange = (_event: ChangeEvent<{}>, value: string): void => {
     setCurrentTab(value);
   };
@@ -62,8 +65,21 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   }, [selectedIds, partsMini]);
 
   useEffect(() => {
-    // Always follow the caller's list: a part removed outside this dialog must not come back
-    setSelectedIds(selected);
+    // Follow the caller's list: a part removed outside this dialog must not come back. While the dialog is open only
+    // the differences are applied, so that new picks are kept.
+    setSelectedIds(
+      openModal
+        ? [
+            ...selectedIds.filter(
+              (id) => !lastSelected.includes(id) || selected.includes(id)
+            ),
+            ...selected.filter(
+              (id) => !lastSelected.includes(id) && !selectedIds.includes(id)
+            )
+          ]
+        : selected
+    );
+    setLastSelected(selected);
   }, [selected.join(',')]);
 
   useEffect(() => {
@@ -179,8 +195,11 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
             variant="contained"
             disabled={!selectedParts.length}
             onClick={() => {
-              onChange(selectedParts);
               setOpenModal(false);
+              setSaving(true);
+              Promise.resolve(onChange(selectedParts)).finally(() =>
+                setSaving(false)
+              );
             }}
           >
             {t('add_parts')}
@@ -189,6 +208,7 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
       </Dialog>
       <Button
         startIcon={<AddTwoToneIcon />}
+        disabled={saving}
         onClick={() => {
           // A cancelled draft must not be kept: it could drop parts on the next save
           setSelectedIds(selected);

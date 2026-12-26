@@ -104,20 +104,29 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
+// Last requested load, or last successful save, of each work order: an older load answers with an outdated list,
+// and the next save, which replaces the whole list, would then drop a part.
+const latestByWorkOrder: { [id: number]: number } = {};
+const nextVersion = (id: number) =>
+  (latestByWorkOrder[id] = (latestByWorkOrder[id] ?? 0) + 1);
+
 export const getPartQuantitiesByWorkOrder =
   (id: number): AppThunk =>
   async (dispatch) => {
+    const version = nextVersion(id);
     dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: true }));
     try {
       const partQuantities = await api.get<PartQuantity[]>(
         `${basePath}/work-order/${id}`
       );
+      if (latestByWorkOrder[id] !== version) return;
       dispatch(
         slice.actions.getPartQuantitiesByWorkOrder({ id, partQuantities })
       );
     } catch {
     } finally {
-      dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
+      if (latestByWorkOrder[id] === version)
+        dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
     }
   };
 
@@ -140,12 +149,14 @@ export const editWOPartQuantities =
       parts,
       null
     );
+    nextVersion(id);
     dispatch(
       slice.actions.getPartQuantitiesByWorkOrder({
         id,
         partQuantities
       })
     );
+    dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
   };
 
 export const editPOPartQuantities =

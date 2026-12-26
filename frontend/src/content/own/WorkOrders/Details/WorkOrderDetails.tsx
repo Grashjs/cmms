@@ -1102,7 +1102,7 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                       selected={partQuantities.map(
                         (partQuantity) => partQuantity.part.id
                       )}
-                      onChange={(selectedParts) => {
+                      onChange={(selectedParts) =>
                         dispatch(
                           editWOPartQuantities(
                             workOrder.id,
@@ -1110,8 +1110,8 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                           )
                         ).catch((error) =>
                           showSnackBar(t('not_enough_part'), 'error')
-                        );
-                      }}
+                        )
+                      }
                     />
                   )}
                 </Fragment>
