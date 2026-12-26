@@ -309,15 +309,21 @@ class WrapperSpecificationTest {
         }
 
         @Test
-        void inManyToMany_shouldUseJoin() {
-            when(root.join(anyString(), any(JoinType.class))).thenReturn(join);
+        void inManyToMany_shouldUseExistsSubquery() {
+            Subquery<Long> subquery = mock(Subquery.class);
+            Root<Object> subRoot = mock(Root.class);
+            when(query.subquery(Long.class)).thenReturn(subquery);
+            when(subquery.from((Class<Object>) any())).thenReturn(subRoot);
+            when(subRoot.join("categories")).thenReturn(join);
+            when(subquery.select(any())).thenReturn(subquery);
 
             FilterField filterField = FilterField.builder()
                     .field("categories").operation("inm").joinType(JoinType.LEFT)
                     .values(Arrays.asList(1L, 2L)).build();
 
             assertNotNull(buildSpec(filterField));
-            verify(root).join("categories", JoinType.LEFT);
+            verify(root, never()).join(anyString(), any(JoinType.class));
+            verify(cb).exists(subquery);
             verify(cb.in(join.get("id"))).value(1L);
             verify(cb.in(join.get("id"))).value(2L);
         }
