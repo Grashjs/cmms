@@ -109,6 +109,8 @@ import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldC
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { randomInt } from '../../../utils/generators';
 import type { Paths } from 'type-fest';
+import SavedViews from './SavedViews';
+import type { WorkOrderViewConfiguration } from 'src/models/owns/workOrderView';
 
 const fieldMapping: Record<string, string> = {
   customId: 'customId',
@@ -128,19 +130,21 @@ const fieldMapping: Record<string, string> = {
   dueDate: 'dueDate'
 };
 const FILTERS_STORAGE_KEY = 'workOrder_filters';
+const PRIORITY_OPTIONS = ['NONE', 'LOW', 'MEDIUM', 'HIGH'];
+const STATUS_OPTIONS = ['OPEN', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETE'];
 const DEFAULT_FILTER_FIELDS: FilterField[] = [
   { field: 'archived', operation: 'eq', value: false },
   {
     field: 'priority',
     operation: 'in',
-    values: ['NONE', 'LOW', 'MEDIUM', 'HIGH'],
+    values: PRIORITY_OPTIONS,
     value: '',
     enumName: 'PRIORITY'
   },
   {
     field: 'status',
     operation: 'in',
-    values: ['OPEN', 'IN_PROGRESS', 'ON_HOLD'],
+    values: STATUS_OPTIONS.filter((status) => status !== 'COMPLETE'),
     value: '',
     enumName: 'STATUS'
   }
@@ -154,9 +158,22 @@ const QUERY_SEARCH_FIELDS = new Set<Paths<WorkOrder>>([
   'customFieldValues.value'
 ]);
 
-const getInitialFilterFields = (): FilterField[] =>
-  loadFilterFields(FILTERS_STORAGE_KEY, DEFAULT_FILTER_FIELDS);
-function WorkOrders() {
+const completeSavedViewFilters = (fields: FilterField[]): FilterField[] => {
+  // The toolbar expects these controls to have criteria, even for an all-values view.
+  const [archived, priority, status] = DEFAULT_FILTER_FIELDS;
+  const requiredFilters = [archived, priority, { ...status, values: STATUS_OPTIONS }];
+  return [
+    ...fields.filter((field) => !requiredFilters.some((required) => required.field === field.field)),
+    ...requiredFilters.map((required) => {
+      const saved = fields.find((field) => field.field === required.field);
+      if (!saved || (required.values && !saved.values)) return required;
+      return saved;
+    })
+  ];
+};
+
+function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
+  const filterStorageKey = `${FILTERS_STORAGE_KEY}:${preferenceScope}`;
   const { t }: { t: any } = useTranslation();
   const [currentTab, setCurrentTab] = useState<string>('list');
   const { workOrders, loadingGet, singleWorkOrder } = useSelector(
@@ -263,17 +280,13 @@ function WorkOrders() {
     useState<boolean>(false);
 
   // Use the table state hook for TanStack Table
-  const initialCriteria: SearchCriteria = {
-    filterFields: getInitialFilterFields(),
+  const [criteria, setCriteria] = useState<SearchCriteria>(() => ({
+    filterFields: loadFilterFields(filterStorageKey, DEFAULT_FILTER_FIELDS),
     pageSize: 10,
     pageNum: 0,
-    direction: 'DESC'
-  };
-  const [criteria, setCriteria] = useState<SearchCriteria>({
-    ...initialCriteria,
     sortField: 'updatedAt',
     direction: 'DESC'
-  });
+  }));
 
   const {
     sorting,
@@ -289,11 +302,11 @@ function WorkOrders() {
     pinnedColumns,
     setPinnedColumns
   } = useTableState({
-    prefix: 'workOrder',
+    prefix: `workOrder:${preferenceScope}:`,
     initialSorting: [{ id: 'updatedAt', desc: true }],
     initialPagination: {
-      pageSize: initialCriteria.pageSize,
-      pageIndex: initialCriteria.pageNum
+      pageSize: 10,
+      pageIndex: 0
     },
     setCriteria,
     fieldMapping
@@ -387,7 +400,7 @@ function WorkOrders() {
     const newCriteria = { ...criteria };
     newCriteria.filterFields = newFilters;
     setCriteria(newCriteria);
-    saveFilterFields(FILTERS_STORAGE_KEY, newFilters, QUERY_SEARCH_FIELDS);
+    saveFilterFields(filterStorageKey, newFilters, QUERY_SEARCH_FIELDS);
   };
   useEffect(() => {
     if (workOrderId && isNumeric(workOrderId)) {
@@ -507,6 +520,41 @@ function WorkOrders() {
       }, 1300),
     []
   );
+  useEffect(() => () => debouncedQueryChange.clear(), [debouncedQueryChange]);
+  const [savedViewRevision, setSavedViewRevision] = useState(0);
+
+  const getViewConfiguration = (): WorkOrderViewConfiguration => ({
+    version: 1,
+    filterFields: criteria.filterFields.filter((field) => !QUERY_SEARCH_FIELDS.has(field.field as Paths<WorkOrder>)),
+    sorting,
+    columnOrder,
+    columnSizing,
+    columnVisibility,
+    pinnedColumns
+  });
+
+  const applySavedView = (view: WorkOrderViewConfiguration, name: string) => {
+    debouncedQueryChange.clear();
+    setSavedViewRevision((revision) => revision + 1);
+    const nextSorting = view.sorting.filter(({ id }) =>
+      Object.prototype.hasOwnProperty.call(fieldMapping, id)
+    );
+    const [sort] = nextSorting;
+    setSorting(nextSorting);
+    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+    setColumnOrder(view.columnOrder);
+    setColumnSizing(view.columnSizing);
+    setColumnVisibility(view.columnVisibility);
+    setPinnedColumns(view.pinnedColumns);
+    setCriteria((previous) => ({
+      ...previous,
+      filterFields: completeSavedViewFilters(view.filterFields),
+      pageNum: 0,
+      sortField: sort ? fieldMapping[sort.id] : undefined,
+      direction: sort ? (sort.desc ? 'DESC' : 'ASC') : undefined
+    }));
+    showSnackBar(t('saved_view_applied', { name }), 'success');
+  };
   useEffect(() => {
     dispatch(getWorkOrders(criteria));
   }, [criteria]);
@@ -1131,14 +1179,14 @@ function WorkOrders() {
               <EnumFilter
                 filterFields={criteria.filterFields}
                 onChange={onFilterChange}
-                completeOptions={['NONE', 'LOW', 'MEDIUM', 'HIGH']}
+                completeOptions={PRIORITY_OPTIONS}
                 fieldName="priority"
                 icon={<SignalCellularAltTwoToneIcon />}
               />
               <EnumFilter
                 filterFields={criteria.filterFields}
                 onChange={onFilterChange}
-                completeOptions={['OPEN', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETE']}
+                completeOptions={STATUS_OPTIONS}
                 fieldName="status"
                 icon={<CircleTwoToneIcon />}
               />
@@ -1150,7 +1198,14 @@ function WorkOrders() {
                   icon={<BusinessTwoToneIcon />}
                 />
               )}
-              <SearchInput onChange={debouncedQueryChange} />
+              <SearchInput key={savedViewRevision} onChange={debouncedQueryChange} />
+              {hasViewPermission(PermissionEntity.WORK_ORDERS) && (
+                <SavedViews
+                  scope={preferenceScope}
+                  getConfiguration={getViewConfiguration}
+                  onApply={applySavedView}
+                />
+              )}
             </Stack>
           )}
           <Divider sx={{ mt: 1 }} />
@@ -1259,4 +1314,9 @@ function WorkOrders() {
   );
 }
 
-export default WorkOrders;
+export default function ScopedWorkOrders() {
+  const { user } = useAuth();
+  if (!user) return null;
+  const scope = `${user.companyId}:${user.id}`;
+  return <WorkOrders key={scope} preferenceScope={scope} />;
+}

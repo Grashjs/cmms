@@ -1,0 +1,35 @@
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+    <changeSet id="add-saved-work-order-view" author="atlas">
+        <createTable tableName="saved_work_order_view">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="company_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(80)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="configuration" type="JSONB">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="saved_work_order_view" baseColumnNames="user_id"
+                                 referencedTableName="own_user" referencedColumnNames="id"
+                                 constraintName="fk_saved_work_order_view_user" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="saved_work_order_view" baseColumnNames="company_id"
+                                 referencedTableName="company" referencedColumnNames="id"
+                                 constraintName="fk_saved_work_order_view_company" onDelete="CASCADE"/>
+        <createIndex tableName="saved_work_order_view" indexName="idx_saved_work_order_view_owner">
+            <column name="user_id"/>
+            <column name="company_id"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>
