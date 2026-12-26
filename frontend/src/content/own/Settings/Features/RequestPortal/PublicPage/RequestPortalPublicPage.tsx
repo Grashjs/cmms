@@ -53,6 +53,7 @@ import { supportedLanguages } from '../../../../../../i18n/i18n';
 import { useBrand } from '../../../../../../hooks/useBrand';
 import { recaptchaSiteKey } from '../../../../../../config';
 import { Helmet } from 'react-helmet-async';
+import useAuth from '../../../../../../hooks/useAuth';
 
 interface FormValues {
   title: string;
@@ -70,6 +71,7 @@ export default function RequestPortalPublicPage() {
   const { uuid } = useParams<{ uuid: string }>();
   const { enqueueSnackbar } = useSnackbar();
   const brandConfig = useBrand();
+  const { isAuthenticated, user } = useAuth();
 
   const dispatch = useDispatch();
   const { singleRequestPortal: portal, loadingGet } = useSelector(
@@ -241,7 +243,8 @@ export default function RequestPortalPublicPage() {
             image: imageIds.length ? { id: imageIds[0] } : null,
             files: fileIds.map((fileId) => ({ id: fileId }))
           },
-          captchaToken
+          captchaToken,
+          isAuthenticated && user?.companyId === portal?.companyId
         )
       );
 
@@ -256,7 +259,17 @@ export default function RequestPortalPublicPage() {
         recaptchaRef.current.reset();
       }
     }
-  }, [validateForm, formValues, uuid, dispatch, t, enqueueSnackbar]);
+  }, [
+    validateForm,
+    formValues,
+    uuid,
+    dispatch,
+    t,
+    enqueueSnackbar,
+    isAuthenticated,
+    user,
+    portal
+  ]);
 
   if (loadingGet) {
     return (
