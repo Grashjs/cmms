@@ -257,6 +257,19 @@ public class AssetService {
         }
     }
 
+    /** Placing an asset under one of its own descendants would make every recursive walk endless. */
+    private void checkNoHierarchyLoop(Long id, Long parentId) {
+        Set<Long> visited = new HashSet<>();
+        Asset ancestor = findById(parentId)
+                .orElseThrow(() -> new CustomException("Parent asset not found", HttpStatus.NOT_FOUND));
+        while (ancestor != null && visited.add(ancestor.getId())) {
+            if (ancestor.getId().equals(id))
+                throw new CustomException("An asset cannot be placed under one of its own children",
+                        HttpStatus.NOT_ACCEPTABLE);
+            ancestor = ancestor.getParentAsset();
+        }
+    }
+
     private void recursivelyStopChildrenDowntime(Asset parentAsset, BiConsumer<String, Runnable> effects) {
         List<Asset> children = findAssetChildren(parentAsset.getId(), Pageable.unpaged()).getContent();
         for (Asset child : children) {
@@ -453,6 +466,7 @@ public class AssetService {
                 }
                 if (asset.getParentAsset() != null && asset.getParentAsset().getId().equals(id))
                     throw new CustomException("Parent asset cannot be the same id", HttpStatus.NOT_ACCEPTABLE);
+                if (asset.getParentAsset() != null) checkNoHierarchyLoop(id, asset.getParentAsset().getId());
                 Asset patchedAsset = update(id, asset, user.getCompany());
                 patchNotify(savedAsset, patchedAsset, Helper.getLocale(user));
                 return patchedAsset;

@@ -81,6 +81,19 @@ public class LocationService {
         return savedLocation;
     }
 
+    /** Placing a location under one of its own descendants would make every recursive walk endless. */
+    private void checkNoHierarchyLoop(Long id, Long parentId) {
+        Set<Long> visited = new HashSet<>();
+        Location ancestor = findById(parentId)
+                .orElseThrow(() -> new CustomException("Parent location not found", HttpStatus.NOT_FOUND));
+        while (ancestor != null && visited.add(ancestor.getId())) {
+            if (ancestor.getId().equals(id))
+                throw new CustomException("A location cannot be placed under one of its own children",
+                        HttpStatus.NOT_ACCEPTABLE);
+            ancestor = ancestor.getParentLocation();
+        }
+    }
+
     @Transactional
     public Location patch(Long id, LocationPatchDTO location, User user) {
         Optional<Location> optionalLocation = locationRepository.findById(id);
@@ -90,6 +103,8 @@ public class LocationService {
             if (savedLocation.canBeEditedBy(user)) {
                 if (location.getParentLocation() != null && location.getParentLocation().getId().equals(id))
                     throw new CustomException("Parent location cannot be the same id", HttpStatus.NOT_ACCEPTABLE);
+                if (location.getParentLocation() != null)
+                    checkNoHierarchyLoop(id, location.getParentLocation().getId());
                 Company company = user.getCompany();
                 if (location.getCustomFields() != null && !location.getCustomFields().isEmpty()) {
                     setLocationCustomFields(savedLocation, location.getCustomFields(), company);
