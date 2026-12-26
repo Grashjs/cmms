@@ -1218,6 +1218,7 @@ function WorkOrders() {
         }}
       >
         <WorkOrderDetails
+          key={currentWorkOrder?.id}
           workOrder={currentWorkOrder}
           onEdit={handleOpenUpdate}
           tasks={tasks}

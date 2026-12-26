@@ -62,8 +62,9 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   }, [selectedIds, partsMini]);
 
   useEffect(() => {
-    if (!selectedIds.length) setSelectedIds(selected);
-  }, [selected]);
+    // Always follow the caller's list: a part removed outside this dialog must not come back
+    setSelectedIds(selected);
+  }, [selected.join(',')]);
 
   useEffect(() => {
     dispatch(getPartsMini());
@@ -186,7 +187,14 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
           </Button>
         </DialogActions>
       </Dialog>
-      <Button startIcon={<AddTwoToneIcon />} onClick={() => setOpenModal(true)}>
+      <Button
+        startIcon={<AddTwoToneIcon />}
+        onClick={() => {
+          // A cancelled draft must not be kept: it could drop parts on the next save
+          setSelectedIds(selected);
+          setOpenModal(true);
+        }}
+      >
         {t('add_parts')}
       </Button>
     </>
