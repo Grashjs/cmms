@@ -495,6 +495,16 @@ function WorkOrders() {
 
   const criteriaRef = useRef(criteria);
   criteriaRef.current = criteria;
+
+  const { workOrderNotifications } = useSelector(
+    (state) => state.notifications
+  );
+  const handledNotifications = useRef(workOrderNotifications);
+  useEffect(() => {
+    if (handledNotifications.current === workOrderNotifications) return;
+    handledNotifications.current = workOrderNotifications;
+    dispatch(getWorkOrders(criteriaRef.current));
+  }, [workOrderNotifications]);
   const debouncedQueryChange = useMemo(
     () =>
       debounce((event) => {
