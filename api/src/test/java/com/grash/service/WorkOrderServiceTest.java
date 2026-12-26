@@ -1127,6 +1127,22 @@ class WorkOrderServiceTest {
         }
 
         @Test
+        void completingAgainKeepsTheOriginalCompletion() {
+            stubBasic();
+            Date completedOn = new Date(1_000L);
+            User completedBy = new User();
+            wo.setStatus(Status.COMPLETE);
+            wo.setCompletedOn(completedOn);
+            wo.setCompletedBy(completedBy);
+            dto.setStatus(Status.COMPLETE);
+
+            workOrderService.changeStatus(dto, 1L, user, "web");
+
+            assertEquals(completedOn, wo.getCompletedOn());
+            assertSame(completedBy, wo.getCompletedBy());
+        }
+
+        @Test
         void partialConnectedStatusGuardDoesNotUseLegacyBehavior() {
             dto.setStatus(Status.ON_HOLD);
             dto.setActiveTimerRuns(null);
