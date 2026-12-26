@@ -23,6 +23,7 @@ import {
   Tooltip,
   Typography
 } from '@mui/material';
+import { getErrorMessage } from 'src/utils/api';
 import { useTranslation } from 'react-i18next';
 import {
   forwardRef,
@@ -140,8 +141,9 @@ function Webhooks() {
 
   const handleDeleteEndpoint = () => {
     if (currentEndpoint) {
-      dispatch(deleteWebhookEndpoint(currentEndpoint.id));
-      showSnackBar(t('webhook_endpoint_deleted_success'), 'success');
+      dispatch(deleteWebhookEndpoint(currentEndpoint.id))
+        .then(() => showSnackBar(t('webhook_endpoint_deleted_success'), 'success'))
+        .catch((err) => showSnackBar(getErrorMessage(err), 'error'));
       handleCloseDeleteDialog();
     }
   };
