@@ -1026,8 +1026,12 @@ public class WorkOrderService {
         mutableWO.setTimerStatusRevision(Math.addExact(mutableWO.getTimerStatusRevision(), 1));
         if (!dto.getStatus().equals(Status.IN_PROGRESS)) {
             if (dto.getStatus().equals(Status.COMPLETE)) {
-                mutableWO.setCompletedBy(user);
-                mutableWO.setCompletedOn(new Date());
+                // Sending COMPLETE again (adding a signature or feedback later, a double click) must not
+                // change who completed the work order and when
+                if (savedWorkOrderStatusBefore != Status.COMPLETE || mutableWO.getCompletedOn() == null) {
+                    mutableWO.setCompletedBy(user);
+                    mutableWO.setCompletedOn(new Date());
+                }
                 if (mutableWO.getAsset() != null) {
                     Asset asset = mutableWO.getAsset();
                     Collection<WorkOrder> workOrdersOfSameAsset = findByAsset(asset.getId());
