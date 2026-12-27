@@ -1239,6 +1239,7 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                     id={workOrder.id}
                     source="workOrder"
                     canLink={hasEditPermission(PermissionEntity.WORK_ORDERS, workOrder)}
+                    readOnly={!!user.superAccountRelations.length}
                   />
                 )}
             </Box>

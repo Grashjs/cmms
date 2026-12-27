@@ -41,13 +41,15 @@ interface Props {
   source: 'purchaseOrder' | 'workOrder';
   canLink: boolean;
   canSearch?: boolean;
+  readOnly?: boolean;
 }
 
 export default function RelatedOrders({
   id,
   source,
   canLink,
-  canSearch = true
+  canSearch = true,
+  readOnly = false
 }: Props) {
   const canOpenPicker = canLink && canSearch;
   const { t } = useTranslation();
@@ -63,7 +65,9 @@ export default function RelatedOrders({
     loading,
     error,
     searchError
-  } = useSelector((state) => state.relatedOrders.byKey[key] ?? emptyRelatedOrders);
+  } = useSelector(
+    (state) => state.relatedOrders.byKey[key] ?? emptyRelatedOrders
+  );
   const [pageNumber, setPageNumber] = useState(0);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -85,11 +89,16 @@ export default function RelatedOrders({
     return () => request.abort();
   }, [dispatch, key, source, id, errorFallback, retry, canLink]);
 
-  useEffect(() => () => { dispatch(clearRelatedOrders(key)); }, [dispatch, key]);
+  useEffect(
+    () => () => {
+      dispatch(clearRelatedOrders(key));
+    },
+    [dispatch, key]
+  );
 
   useEffect(() => {
-    if (!canLink) setUnlinkTarget(null);
-  }, [canLink]);
+    if (!canLink || readOnly) setUnlinkTarget(null);
+  }, [canLink, readOnly]);
 
   useEffect(() => {
     if (!open || !canOpenPicker) return;
@@ -98,14 +107,31 @@ export default function RelatedOrders({
     let request: { abort: () => void } | undefined;
     const timer = setTimeout(() => {
       request = dispatch(
-        searchRelatedOrders({ key, source, id, pageNumber, query, errorFallback })
+        searchRelatedOrders({
+          key,
+          source,
+          id,
+          pageNumber,
+          query,
+          errorFallback
+        })
       );
     }, 300);
     return () => {
       clearTimeout(timer);
       request?.abort();
     };
-  }, [dispatch, open, canOpenPicker, key, source, id, pageNumber, query, errorFallback]);
+  }, [
+    dispatch,
+    open,
+    canOpenPicker,
+    key,
+    source,
+    id,
+    pageNumber,
+    query,
+    errorFallback
+  ]);
 
   function closeDialog() {
     setOpen(false);
@@ -124,7 +150,7 @@ export default function RelatedOrders({
   }
 
   async function unlinkOrder(target: number) {
-    if (!canLink || busy || loading) return;
+    if (readOnly || !canLink || busy || loading) return;
     setUnlinkError('');
     try {
       await dispatch(
@@ -138,7 +164,14 @@ export default function RelatedOrders({
   }
 
   async function saveLinks() {
-    if (saving.current || busy || loading || !canOpenPicker || !selected.length)
+    if (
+      readOnly ||
+      saving.current ||
+      busy ||
+      loading ||
+      !canOpenPicker ||
+      !selected.length
+    )
       return;
     saving.current = true;
     setDialogError('');
@@ -159,9 +192,10 @@ export default function RelatedOrders({
           t('related_orders_save_failed', {
             saved,
             failed: failed.length,
-            reason: reason === 'conflict_error'
-              ? t('related_orders_pending_required')
-              : reason
+            reason:
+              reason === 'conflict_error'
+                ? t('related_orders_pending_required')
+                : reason
           })
         );
       } else {
@@ -177,15 +211,25 @@ export default function RelatedOrders({
   const available = results?.filter((candidate) => {
     if (related.some((order) => order.id === candidate.id)) return false;
     if (fromPO)
-      return hasEditPermission(PermissionEntity.WORK_ORDERS, candidate as WorkOrder);
+      return hasEditPermission(
+        PermissionEntity.WORK_ORDERS,
+        candidate as WorkOrder
+      );
     const po = candidate as PurchaseOrder;
-    return po.status === 'PENDING' && hasEditPermission(PermissionEntity.PURCHASE_ORDERS, po);
+    return (
+      po.status === 'PENDING' &&
+      hasEditPermission(PermissionEntity.PURCHASE_ORDERS, po)
+    );
   });
   return (
     <Box sx={{ mt: 2 }}>
       <Typography variant="h3">{title}</Typography>
       {unlinkError && (
-        <Alert severity="error" role="alert" onClose={() => setUnlinkError('')}>
+        <Alert
+          severity="error"
+          role="alert"
+          onClose={readOnly ? undefined : () => setUnlinkError('')}
+        >
           {unlinkError}
         </Alert>
       )}
@@ -196,7 +240,7 @@ export default function RelatedOrders({
           action={
             <Button
               onClick={() => setRetry((value) => value + 1)}
-              disabled={busy || loading}
+              disabled={readOnly || busy || loading}
             >
               {t('related_orders_reload')}
             </Button>
@@ -214,18 +258,24 @@ export default function RelatedOrders({
       <List>
         {related.map((order) => (
           <ListItem key={order.id} disableGutters>
-            <Link
-              href={
-                fromPO
-                  ? getWorkOrderUrl(order.id)
-                  : getPurchaseOrderUrl(order.id)
-              }
-            >
-              {order.title ?? order.name} (#{order.id})
-            </Link>
+            {readOnly ? (
+              <Typography component="span">
+                {order.title ?? order.name} (#{order.id})
+              </Typography>
+            ) : (
+              <Link
+                href={
+                  fromPO
+                    ? getWorkOrderUrl(order.id)
+                    : getPurchaseOrderUrl(order.id)
+                }
+              >
+                {order.title ?? order.name} (#{order.id})
+              </Link>
+            )}
             {canLink && order.canUnlink && (
               <Button
-                disabled={busy || loading}
+                disabled={readOnly || busy || loading}
                 onClick={() => setUnlinkTarget(order)}
               >
                 {t('unlink_order')}
@@ -234,7 +284,7 @@ export default function RelatedOrders({
           </ListItem>
         ))}
       </List>
-      {canLink && unlinkTarget && (
+      {canLink && !readOnly && unlinkTarget && (
         <ConfirmDialog
           open
           question={t('confirm_unlink_order', {
@@ -252,7 +302,7 @@ export default function RelatedOrders({
         <Button
           variant="outlined"
           sx={{ mt: 1 }}
-          disabled={loading || busy}
+          disabled={readOnly || loading || busy}
           onClick={() => setOpen(true)}
         >
           {linkTitle}
@@ -317,13 +367,13 @@ export default function RelatedOrders({
               {(pageNumber > 0 || !lastPage) && (
                 <Stack direction="row" spacing={1}>
                   <Button
-                    disabled={busy || searching || pageNumber === 0}
+                    disabled={readOnly || busy || searching || pageNumber === 0}
                     onClick={() => setPageNumber((page) => page - 1)}
                   >
                     {t('related_orders_previous')}
                   </Button>
                   <Button
-                    disabled={busy || searching || lastPage}
+                    disabled={readOnly || busy || searching || lastPage}
                     onClick={() => setPageNumber((page) => page + 1)}
                   >
                     {t('related_orders_next')}
@@ -334,12 +384,12 @@ export default function RelatedOrders({
                 <Button
                   variant="contained"
                   type="submit"
-                  disabled={!selected.length || busy || loading}
+                  disabled={readOnly || !selected.length || busy || loading}
                   startIcon={busy ? <CircularProgress size="1rem" /> : null}
                 >
                   {t('save')}
                 </Button>
-                <Button disabled={busy} onClick={closeDialog}>
+                <Button disabled={readOnly || busy} onClick={closeDialog}>
                   {t('cancel')}
                 </Button>
               </Stack>
