@@ -21,26 +21,15 @@ public class CustomSequenceService {
     }
 
     @Transactional
-    public CustomSequence createCustomSequence(Company company) {
-        CustomSequence customSequence = new CustomSequence(company);
-        return customSequenceRepository.save(customSequence);
-    }
-
-    @Transactional
-    public CustomSequence getOrCreateCustomSequence(Company company) {
-        CustomSequence customSequence = findByCompanyId(company.getId());
-        if (customSequence == null) {
-            customSequence = createCustomSequence(company);
-        }
-        return customSequence;
-    }
-
     private CustomSequence lockCustomSequence(Company company) {
         return customSequenceRepository.findForUpdate(company.getId()).map(sequence -> {
             // An instance already in the persistence context is not re-read by the query
             em.refresh(sequence);
             return sequence;
-        }).orElseGet(() -> createCustomSequence(company));
+        }).orElseGet(() -> {
+            CustomSequence customSequence = new CustomSequence(company);
+            return customSequenceRepository.save(customSequence);
+        });
     }
 
     @Transactional
