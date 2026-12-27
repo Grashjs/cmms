@@ -22,6 +22,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -130,9 +131,14 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Location createLocation(String name) {
+        return createLocation(name, null);
+    }
+
+    private Location createLocation(String name, Long creatorId) {
         Location location = new Location();
         location.setName(name);
         location.setCompany(company);
+        location.setCreatedBy(creatorId);
         location.setWorkers(new ArrayList<>());
         location.setTeams(new ArrayList<>());
         location.setCustomFieldValues(new ArrayList<>());
@@ -464,14 +470,17 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
             em.persist(team);
             Location teamAssignment = createLocation("Team assignment");
             teamAssignment.getTeams().add(team);
+            // Persist the explicit owner without letting the current auditor override the fixture.
+            SecurityContextHolder.clearContext();
+            Location owned = createLocation("Owned child", viewer.getId());
             setCurrentUser(viewer);
-            Location owned = createLocation("Owned child");
             for (Location child : List.of(hidden, workerAssignment, teamAssignment, owned)) {
                 child.setParentLocation(parent);
             }
             em.flush();
             em.clear();
 
+            assertEquals(viewer.getId(), locationService.getById(owned.getId(), viewer).getCreatedBy());
             Collection<Location> legacy = locationService.getChildren(parent.getId(), viewer);
             Page<Location> page = locationService.getChildrenPaginated(parent.getId(),
                     PageRequest.of(0, 1, Sort.by("id")), viewer);

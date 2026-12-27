@@ -25,6 +25,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
@@ -141,11 +142,15 @@ class AssetIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Asset createAsset(String name) {
+        return createAsset(name, user.getId());
+    }
+
+    private Asset createAsset(String name, Long creatorId) {
         Asset asset = new Asset();
         asset.setName(name);
         asset.setCompany(company);
         asset.setStatus(AssetStatus.OPERATIONAL);
-        asset.setCreatedBy(user.getId());
+        asset.setCreatedBy(creatorId);
         asset.setFiles(new ArrayList<>());
         asset.setCustomers(new ArrayList<>());
         asset.setTeams(new ArrayList<>());
@@ -669,14 +674,17 @@ class AssetIntegrationTest extends AbstractIntegrationTest {
             em.persist(team);
             Asset teamAssignment = createAsset("Team assignment");
             teamAssignment.getTeams().add(team);
+            // Persist the explicit owner without letting the current auditor override the fixture.
+            SecurityContextHolder.clearContext();
+            Asset owned = createAsset("Owned child", viewer.getId());
             setCurrentUser(viewer);
-            Asset owned = createAsset("Owned child");
             for (Asset child : List.of(hidden, directlyAssigned, primaryAssignment, teamAssignment, owned)) {
                 child.setParentAsset(parent);
             }
             em.flush();
             em.clear();
 
+            assertEquals(viewer.getId(), assetService.checkAccessToAssetId(owned.getId(), viewer).getCreatedBy());
             List<Asset> legacy = assetService.findChildren(parent.getId(), viewer, Pageable.unpaged());
             Page<Asset> page = assetService.findChildrenPaginated(parent.getId(), viewer,
                     PageRequest.of(0, 1, Sort.by("id")));
