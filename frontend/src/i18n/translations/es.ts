@@ -315,7 +315,6 @@ const esJSON = {
   add_additional_cost: 'Agregar costo adicional',
   additional_costs: 'Costos adicionales',
   add_parts: 'Agregar repuesto',
-  parts_load_failure: 'No se pudieron cargar los repuestos. Vuelva a intentarlo antes de modificarlos.',
   'wo.title_description': 'Introduzca el título de la orden de trabajo',
   image: 'Imagen',
   estimated_duration: 'Duración estimada en horas',

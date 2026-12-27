@@ -299,7 +299,6 @@ const locale = {
   add_additional_cost: 'إضافة تكلفة إضافية',
   additional_costs: 'تكاليف إضافية',
   add_parts: 'إضافة أجزاء',
-  parts_load_failure: 'تعذر تحميل القطع. حاول مرة أخرى قبل تغييرها.',
   'wo.title_description': 'أدخل عنوان أمر العمل',
   image: 'صورة',
   estimated_duration: 'المدة المقدرة بالساعات',

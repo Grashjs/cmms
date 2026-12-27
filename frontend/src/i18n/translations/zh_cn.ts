@@ -286,7 +286,6 @@ const locale = {
   add_additional_cost: '添加额外成本',
   additional_costs: '额外成本',
   add_parts: '添加零件',
-  parts_load_failure: '无法加载零件。请重试后再进行更改。',
   'wo.title_description': '输入工单标题',
   image: '图像',
   estimated_duration: '预计持续时间（小时）',

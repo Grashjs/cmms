@@ -307,7 +307,6 @@ const locale = {
   add_additional_cost: 'Lägg till ytterligare kostnad',
   additional_costs: 'Ytterligare kostnader',
   add_parts: 'Lägg till delar',
-  parts_load_failure: 'Delarna kunde inte läsas in. Försök igen innan du ändrar dem.',
   'wo.title_description': 'Ange arbetsordertitel',
   image: 'Bild',
   estimated_duration: 'Beräknad varaktighet i timmar',

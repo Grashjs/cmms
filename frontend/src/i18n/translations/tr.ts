@@ -301,7 +301,6 @@ const trJSON = {
   add_additional_cost: 'Ek Maliyet Ekle',
   additional_costs: 'Ek maliyetler',
   add_parts: 'Parça Ekle',
-  parts_load_failure: 'Parçalar yüklenemedi. Değiştirmeden önce tekrar deneyin.',
   'wo.title_description': 'İş Emri başlığını girin',
   image: 'Resim',
   estimated_duration: 'Saat Olarak Tahmini Süre',

@@ -309,7 +309,6 @@ const plJSON = {
   add_additional_cost: 'Dodaj dodatkowy koszt',
   additional_costs: 'Dodatkowe koszty',
   add_parts: 'Dodaj części',
-  parts_load_failure: 'Nie udało się wczytać części. Spróbuj ponownie przed ich zmianą.',
   'wo.title_description': 'Wprowadź tytuł zlecenia pracy',
   image: 'Obraz',
   estimated_duration: 'Szacowany czas trwania w godzinach',

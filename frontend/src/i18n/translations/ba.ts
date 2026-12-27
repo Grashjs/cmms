@@ -312,7 +312,6 @@ const locale = {
   add_additional_cost: 'Dodaj dodatni trošak',
   additional_costs: 'Dodatni troškovi',
   add_parts: 'Dodaj dijelove',
-  parts_load_failure: 'Dijelovi nisu učitani. Pokušajte ponovo prije izmjene.',
   'wo.title_description': 'Unesite naslov radnog naloga',
   image: 'Slika',
   estimated_duration: 'Procijenjeno trajanje u satima',

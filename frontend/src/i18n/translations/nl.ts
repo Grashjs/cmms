@@ -315,7 +315,6 @@ const locale = {
   add_additional_cost: 'Voeg extra kosten toe',
   additional_costs: 'Extra kosten',
   add_parts: 'Voeg onderdelen toe',
-  parts_load_failure: 'De onderdelen konden niet worden geladen. Probeer het opnieuw voordat u ze wijzigt.',
   'wo.title_description': 'Voer de titel van de werkorder in',
   image: 'Afbeelding',
   estimated_duration: 'Geschatte duur in uren',

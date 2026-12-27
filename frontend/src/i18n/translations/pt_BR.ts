@@ -322,7 +322,6 @@ const ptBRJSON = {
   add_additional_cost: 'Adicionar Custo Adicional',
   additional_costs: 'Custos Adicionais',
   add_parts: 'Adicionar Peças',
-  parts_load_failure: 'Não foi possível carregar as peças. Tente novamente antes de alterá-las.',
   'wo.title_description': 'Insira o título da Ordem de Serviço',
   image: 'Imagem',
   estimated_duration: 'Duração Estimada em Horas',
