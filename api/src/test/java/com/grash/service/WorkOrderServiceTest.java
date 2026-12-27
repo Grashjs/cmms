@@ -1591,6 +1591,18 @@ class WorkOrderServiceTest {
         }
 
         @Test
+        void clientWithoutViewPermissionAndNotRequesterIsForbidden() {
+            role.getViewPermissions().remove(PermissionEntity.WORK_ORDERS);
+            role.setCode(RoleCode.USER_CREATED);
+            SearchCriteria criteria = new SearchCriteria();
+
+            CustomException exception = assertThrows(CustomException.class,
+                    () -> workOrderService.getSearchCriteria(user, criteria));
+
+            assertEquals(HttpStatus.FORBIDDEN, exception.getHttpStatus());
+        }
+
+        @Test
         void requesterRole_addsParentRequestCreatedByFilter() {
             user.setSuperAccountRelations(new ArrayList<>());
             role.getViewPermissions().clear();

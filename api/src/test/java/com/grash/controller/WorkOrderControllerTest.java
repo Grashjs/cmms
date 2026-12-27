@@ -135,16 +135,19 @@ class WorkOrderControllerTest extends AbstractControllerTest {
     class AuthorizationTests {
 
         @Test
-        void searchEndpointsRequireWorkOrderViewPermission() throws Exception {
-            clientUser.getRole().getViewPermissions().remove(PermissionEntity.WORK_ORDERS);
+        void searchEndpointsReturnForbiddenWhenServiceDeniesAccess() throws Exception {
             setCurrentUser(clientUser);
             when(userService.whoami(any())).thenReturn(clientUser);
+            when(workOrderService.getSearchCriteria(eq(clientUser), any()))
+                    .thenThrow(new CustomException("Access Denied", HttpStatus.FORBIDDEN));
 
             for (String path : Arrays.asList("/work-orders/search", "/work-orders/search/mini")) {
                 mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
                         .andExpect(status().isForbidden());
             }
-            verifyNoInteractions(workOrderService, workOrderMapper);
+            verify(workOrderService, times(2)).getSearchCriteria(eq(clientUser), any());
+            verifyNoMoreInteractions(workOrderService);
+            verifyNoInteractions(workOrderMapper);
         }
 
         @Test
