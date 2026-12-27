@@ -361,7 +361,7 @@ function WorkOrders() {
     } else {
       setOpenDrawerFromUrl(false);
       setOpenDrawerForSingleWO(true);
-      dispatch(getSingleWorkOrder(id)).catch(onSingleWorkOrderError);
+      openSingleWorkOrder(id);
     }
   };
   const handleCloseDetails = () => {
@@ -372,6 +372,17 @@ function WorkOrders() {
   const onSingleWorkOrderError = () => {
     showSnackBar(t('wo_not_found_or_no_access'), 'error');
     handleCloseDetails();
+  };
+  // Work order being fetched to be opened in the drawer: a background refresh must not cancel it
+  const openingRequest = useRef<object | null>(null);
+  const openSingleWorkOrder = (id: number) => {
+    const request = {};
+    openingRequest.current = request;
+    dispatch(getSingleWorkOrder(id))
+      .catch(onSingleWorkOrderError)
+      .finally(() => {
+        if (openingRequest.current === request) openingRequest.current = null;
+      });
   };
   const handleCloseFilterDrawer = () => setOpenFilterDrawer(false);
   useEffect(() => {
@@ -393,9 +404,7 @@ function WorkOrders() {
   useEffect(() => {
     if (workOrderId && isNumeric(workOrderId)) {
       setOpenDrawerForSingleWO(true);
-      dispatch(getSingleWorkOrder(Number(workOrderId))).catch(
-        onSingleWorkOrderError
-      );
+      openSingleWorkOrder(Number(workOrderId));
     }
   }, [workOrderId]);
 
@@ -517,8 +526,7 @@ function WorkOrders() {
     dispatch(getWorkOrders(criteriaRef.current));
     // The open work order may have left the filtered list: refresh it on its own,
     // unless another one is already being fetched for the drawer
-    const openingAnother = openDrawerForSingleWO && !openDrawerFromUrl;
-    if (openDrawer && currentWorkOrder && !openingAnother)
+    if (openDrawer && currentWorkOrder && !openingRequest.current)
       dispatch(getSingleWorkOrder(currentWorkOrder.id)).catch(() => {
         // background refresh: keep showing the current copy
       });
