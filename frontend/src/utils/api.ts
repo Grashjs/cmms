@@ -209,4 +209,8 @@ export const isNetworkError = (error: any): boolean => {
   );
 };
 
-export default { get, patch, post, deletes };
+function put<T>(url, options?: Options) {
+  return api<T>(apiUrl + url, { ...options, method: 'PUT' });
+}
+
+export default { get, patch, post, deletes, put };

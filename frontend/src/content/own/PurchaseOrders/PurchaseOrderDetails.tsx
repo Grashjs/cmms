@@ -20,6 +20,7 @@ import DeleteTwoToneIcon from '@mui/icons-material/DeleteTwoTone';
 import PurchaseOrder from '../../../models/owns/purchaseOrder';
 import { CompanySettingsContext } from '../../../contexts/CompanySettingsContext';
 import useAuth from '../../../hooks/useAuth';
+import RelatedOrders from '../components/RelatedOrders';
 import { PermissionEntity } from '../../../models/owns/role';
 import { editPartQuantity } from '../../../slices/partQuantity';
 import { useDispatch } from '../../../store';
@@ -55,8 +56,8 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
   };
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
+  const { user, hasEditPermission, hasDeletePermission, hasViewPermission } =
   const [downloading, setDownloading] = useState(false);
-  const { hasEditPermission, hasDeletePermission, hasViewPermission } =
     useAuth();
   const dispatch = useDispatch();
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -341,6 +342,21 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
               <BasicField key={index} {...field} />
             ))}
           </Grid>
+        )}
+        {currentTab === 'details' && (
+          <RelatedOrders
+            key={purchaseOrder.id}
+            id={purchaseOrder.id}
+            source="purchaseOrder"
+            canSearch={
+              hasViewPermission(PermissionEntity.WORK_ORDERS) ||
+              user?.role.code === 'REQUESTER'
+            }
+            canLink={
+              purchaseOrder.status === 'PENDING' &&
+              hasEditPermission(PermissionEntity.PURCHASE_ORDERS, purchaseOrder)
+            }
+          />
         )}
         {currentTab === 'parts' && (
           <PartQuantitiesList
