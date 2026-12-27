@@ -40,7 +40,7 @@ public class PurchaseOrderPdfService {
         }
         PurchaseOrder order = purchaseOrderService.findById(id)
                 .orElseThrow(() -> new CustomException("Not found", HttpStatus.NOT_FOUND));
-        if (!user.getCompany().getId().equals(order.getCompany().getId()) || !order.canBeViewedBy(user)) {
+        if (!order.canBeViewedBy(user)) {
             throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
         }
 
