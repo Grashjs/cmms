@@ -1,13 +1,21 @@
 import type { PartQuantityMiniDTO } from 'src/models/owns/partQuantity';
 import type { Task } from 'src/models/owns/tasks';
+import { getPriorityLabel } from 'src/utils/formatters';
 import type {
   TemplateTask,
   WorkOrderTemplate
 } from 'src/slices/workOrderTemplate';
 
-export const templateFormValues = (template: WorkOrderTemplate) => ({
+export const templateFormValues = (
+  template: WorkOrderTemplate,
+  t: (key: string) => string
+) => ({
   title: template.title,
   description: template.description,
+  priority: {
+    label: getPriorityLabel(template.priority, t),
+    value: template.priority
+  },
   tasks: template.tasks.map((task, index) => ({
     id: -(index + 1),
     taskBase: {
@@ -29,12 +37,29 @@ export const templateFormValues = (template: WorkOrderTemplate) => ({
   }))
 });
 
-export const serializeTemplateTasks = (tasks: Task[] = []): TemplateTask[] =>
+const serializeTemplateTasks = (tasks: Task[] = []): TemplateTask[] =>
   tasks.map(({ taskBase }) => ({
     label: taskBase.label,
     taskType: taskBase.taskType as TemplateTask['taskType'],
     options: (taskBase.options ?? []).map(({ label }) => label)
   }));
 
-export const serializeTemplateParts = (parts: PartQuantityMiniDTO[] = []) =>
+const serializeTemplateParts = (parts: PartQuantityMiniDTO[] = []) =>
   parts.map(({ part, quantity }) => ({ partId: part.id, quantity }));
+
+export const templateLines = (
+  tasks?: Task[],
+  parts?: PartQuantityMiniDTO[]
+) => {
+  const templateTasks = serializeTemplateTasks(tasks);
+  const plannedParts = serializeTemplateParts(parts);
+  if (
+    templateTasks.some((task) => String(task.taskType) === 'METER') ||
+    plannedParts.some(
+      ({ quantity }) => !Number.isFinite(quantity) || quantity <= 0
+    )
+  )
+    return null;
+
+  return { templateTasks, plannedParts };
+};

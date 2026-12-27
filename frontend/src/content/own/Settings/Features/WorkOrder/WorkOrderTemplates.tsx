@@ -19,13 +19,11 @@ import {
   fetchWorkOrderTemplates
 } from 'src/slices/workOrderTemplate';
 import type { WorkOrderTemplate } from 'src/slices/workOrderTemplate';
-import { getPriorityLabel } from 'src/utils/formatters';
 import type { IField } from 'src/content/own/type';
 import Form from 'src/content/own/components/form';
 import ConfirmDialog from 'src/content/own/components/ConfirmDialog';
 import {
-  serializeTemplateTasks,
-  serializeTemplateParts,
+  templateLines,
   templateFormValues
 } from 'src/content/own/WorkOrders/templateFormValues';
 import SettingsSection from '../../components/SettingsSection';
@@ -160,12 +158,8 @@ export default function WorkOrderTemplates() {
               values={
                 editing
                   ? {
-                      ...templateFormValues(editing),
-                      name: editing.name,
-                      priority: {
-                        label: getPriorityLabel(editing.priority, t),
-                        value: editing.priority
-                      }
+                      ...templateFormValues(editing, t),
+                      name: editing.name
                     }
                   : {}
               }
@@ -173,15 +167,8 @@ export default function WorkOrderTemplates() {
               isButtonEnabled={() => !busy}
               onSubmit={async (values) => {
                 setInvalid(false);
-                const tasks = serializeTemplateTasks(values.tasks);
-                const parts = serializeTemplateParts(values.plannedParts);
-                if (
-                  tasks.some((task) => String(task.taskType) === 'METER') ||
-                  parts.some(
-                    (part) =>
-                      !Number.isFinite(part.quantity) || part.quantity <= 0
-                  )
-                ) {
+                const lines = templateLines(values.tasks, values.plannedParts);
+                if (!lines) {
                   setInvalid(true);
                   return;
                 }
@@ -195,8 +182,8 @@ export default function WorkOrderTemplates() {
                       title: values.title.trim(),
                       description: values.description ?? '',
                       priority: values.priority?.value ?? 'NONE',
-                      tasks,
-                      parts
+                      tasks: lines.templateTasks,
+                      parts: lines.plannedParts
                     }
                   })
                 );

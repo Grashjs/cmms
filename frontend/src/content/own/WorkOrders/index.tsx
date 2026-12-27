@@ -1,8 +1,7 @@
 import { Helmet } from 'react-helmet-async';
 import { Alert, TextField } from '@mui/material';
-import { getPriorityLabel } from 'src/utils/formatters';
 import { fetchWorkOrderTemplates } from 'src/slices/workOrderTemplate';
-import { serializeTemplateParts, serializeTemplateTasks, templateFormValues } from './templateFormValues';
+import { templateLines, templateFormValues } from './templateFormValues';
 import {
   Box,
   Button,
@@ -858,6 +857,17 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
   const getFieldsAndShapes = (): [Array<IField>, { [key: string]: any }] => {
     return getWOFieldsAndShapes(defaultFields, defaultShape);
   };
+  const newWorkOrderDefaults = {
+    requiredSignature: false,
+    dueDate: initialDueDate,
+    asset: assetParamObject
+      ? { label: assetParamObject.name, value: assetParamObject.id }
+      : null,
+    location: locationParamObject
+      ? { label: locationParamObject.name, value: locationParamObject.id }
+      : null,
+    estimatedDuration: 1
+  };
   const renderWorkOrderAddModal = () => (
     <Dialog
       fullWidth
@@ -929,17 +939,8 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
             values={
               selectedTemplate
                 ? {
-                    ...templateFormValues(selectedTemplate),
-                    priority: { label: getPriorityLabel(selectedTemplate.priority, t), value: selectedTemplate.priority },
-                    estimatedDuration: 1,
-                    requiredSignature: false,
-                    dueDate: initialDueDate,
-                    asset: assetParamObject
-                      ? { label: assetParamObject.name, value: assetParamObject.id }
-                      : null,
-                    location: locationParamObject
-                      ? { label: locationParamObject.name, value: locationParamObject.id }
-                      : null
+                    ...newWorkOrderDefaults,
+                    ...templateFormValues(selectedTemplate, t)
                   }
                 : copyWorkOrderData
                 ? {
@@ -952,23 +953,7 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
                     ...getWOBaseValues(t, copyWorkOrderData),
                     id: null
                   }
-                : {
-                    requiredSignature: false,
-                    dueDate: initialDueDate,
-                    asset: assetParamObject
-                      ? {
-                          label: assetParamObject.name,
-                          value: assetParamObject.id
-                        }
-                      : null,
-                    location: locationParamObject
-                      ? {
-                          label: locationParamObject.name,
-                          value: locationParamObject.id
-                        }
-                      : null,
-                    estimatedDuration: 1
-                  }
+                : newWorkOrderDefaults
             }
             onChange={() => setIsFormDirty(true)}
             onSubmit={async (values) => {
@@ -978,14 +963,12 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
                 fireGa4Event('first_wo_creation');
               let formattedValues = formatValues(values);
               if (selectedTemplate) {
-                const templateTasks = serializeTemplateTasks(values.tasks);
-                const plannedParts = serializeTemplateParts(values.plannedParts);
-                if (templateTasks.some((task) => String(task.taskType) === 'METER') ||
-                    plannedParts.some((part) => !Number.isFinite(part.quantity) || part.quantity <= 0)) {
+                const lines = templateLines(values.tasks, values.plannedParts);
+                if (!lines) {
                   showSnackBar(t('work_order_template_invalid_lines'), 'error');
                   return;
                 }
-                formattedValues = { ...formattedValues, templateId: selectedTemplate.id, templateTasks, plannedParts };
+                formattedValues = { ...formattedValues, templateId: selectedTemplate.id, ...lines };
                 delete formattedValues.tasks;
               }
               creationInFlight.current = true;

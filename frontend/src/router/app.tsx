@@ -32,7 +32,7 @@ const RequestConfigureFields = Loader(
   lazy(() => import('../content/own/Settings/Features/Request/ConfigureFields'))
 );
 const WorkOrderCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/WorkOrder/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/WorkOrder/CustomFields'))
 );
 
 const RequestSettings = Loader(
@@ -42,40 +42,40 @@ const AssetSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Asset'))
 );
 const AssetCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Asset/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Asset/CustomFields'))
 );
 const LocationSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Location'))
 );
 const LocationCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Location/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Location/CustomFields'))
 );
 const PartsSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Parts'))
 );
 const PartsCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Parts/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Parts/CustomFields'))
 );
 const MetersSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Meters'))
 );
 const PurchaseOrderCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/PurchaseOrderCustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/PurchaseOrderCustomFields'))
 );
 const MetersCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Meters/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Meters/CustomFields'))
 );
 const ContractorsSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Contractors'))
 );
 const ContractorsCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Contractors/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Contractors/CustomFields'))
 );
 const VendorsSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Vendors'))
 );
 const VendorsCustomFields = Loader(
-  lazy(() => import('../content/own/Settings/Features/Vendors/CustomFields'))
+  lazy(() => import(/* webpackChunkName: "settings-custom-fields" */ '../content/own/Settings/Features/Vendors/CustomFields'))
 );
 const RolesSettings = Loader(
   lazy(() => import('../content/own/Settings/Roles'))
