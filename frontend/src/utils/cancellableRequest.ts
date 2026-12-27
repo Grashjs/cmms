@@ -58,7 +58,8 @@ export async function cancellableFetch<T>(
     const data = await apiCall(signal);
     onSuccess(data);
   } catch (error) {
-    if (isAbortError(error)) {
+    // aborted while reading an error body, the request fails with an ordinary error
+    if (signal.aborted || isAbortError(error)) {
       isCancelled = true;
       return;
     }
