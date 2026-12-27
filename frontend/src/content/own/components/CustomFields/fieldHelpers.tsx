@@ -1,11 +1,15 @@
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCustomFields } from 'src/slices/customField';
 import { useDispatch, useSelector } from 'src/store';
-import { formatCustomFields } from 'src/utils/formatters';
+import { CustomField } from '../../../../models/owns/customField';
+import { getCustomFields } from '../../../../slices/customField';
 
-export function usePurchaseOrderFields(enabled: boolean) {
+export function useCustomFields(enabled: boolean): {
+  fields?: CustomField[];
+  failed: boolean;
+  retry: () => void;
+} {
   const dispatch = useDispatch();
   const { customFields } = useSelector((state) => state.customFields);
   const [loaded, setLoaded] = useState(false);
@@ -48,29 +52,9 @@ export function CustomFieldLoadState({
   return (
     <Alert
       severity="error"
-      action={
-        <Button onClick={retry}>
-          {t('try_again')}
-        </Button>
-      }
+      action={<Button onClick={retry}>{t('try_again')}</Button>}
     >
       {t('an_error_occured')}
     </Alert>
   );
-}
-
-export function formatPurchaseOrderFields(values: Record<string, unknown>) {
-  const { customFieldValues, ...inputs } = values;
-  const formatted = formatCustomFields(inputs);
-  const fieldValues: { id: number; value: unknown }[] = formatted.customFields;
-  formatted.customFields = fieldValues
-    .filter(({ value }) => value != null && String(value).trim() !== '')
-    .map(({ id, value }) => ({
-      id,
-      value:
-        value instanceof Date && Number.isFinite(value.getTime())
-          ? value.toISOString()
-          : String(value)
-    }));
-  return formatted;
 }

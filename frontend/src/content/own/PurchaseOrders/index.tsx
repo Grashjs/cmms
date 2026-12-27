@@ -36,7 +36,7 @@ import { IField, getCustomFieldsIFields } from '../type';
 import Form from '../components/form';
 import * as Yup from 'yup';
 import { isNumeric } from '../../../utils/validators';
-import { formatSelect } from '../../../utils/formatters';
+import { formatCustomFields, formatSelect } from '../../../utils/formatters';
 import { CustomSnackBarContext } from '../../../contexts/CustomSnackBarContext';
 import { CompanySettingsContext } from '../../../contexts/CompanySettingsContext';
 import useAuth from '../../../hooks/useAuth';
@@ -53,7 +53,10 @@ import Category from '../../../models/owns/category';
 import { SearchCriteria } from '../../../models/owns/page';
 import { onSearchQueryChange } from '../../../utils/overall';
 import SearchInput from '../components/SearchInput';
-import { CustomFieldLoadState, formatPurchaseOrderFields, usePurchaseOrderFields } from '../components/CustomFields/fieldHelpers';
+import {
+  CustomFieldLoadState,
+  useCustomFields
+} from '../components/CustomFields/fieldHelpers';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape, getCustomFieldsValues } from '../type';
 
@@ -75,7 +78,7 @@ function PurchaseOrders() {
   const { purchaseOrders, loadingGet, singlePurchaseOrder } = useSelector(
     (state) => state.purchaseOrders
   );
-  const fieldState = usePurchaseOrderFields(openUpdateModal);
+  const fieldState = useCustomFields(openUpdateModal);
   const customFields = fieldState.fields ?? [];
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
@@ -497,9 +500,12 @@ function PurchaseOrders() {
             onSubmit={async (values) => {
               values.vendor = formatSelect(values.vendor);
               values.category = formatSelect(values.category);
-              values = formatPurchaseOrderFields(values);
+              const formattedValues = formatCustomFields(values);
+              delete formattedValues.customFieldValues;
               return new Promise<void>((resolve, rej) => {
-                dispatch(editPurchaseOrder(currentPurchaseOrder.id, values))
+                dispatch(
+                  editPurchaseOrder(currentPurchaseOrder.id, formattedValues)
+                )
                   .then(() => {
                     dispatch(
                       editPOPartQuantities(

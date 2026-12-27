@@ -31,13 +31,11 @@ public class CustomFieldValueService {
             List<CustomFieldValuePostDTO> submitted,
             Company company,
             CustomFieldEntityType entityType,
-            Consumer<CustomFieldValue> entitySetter,
-            boolean validateValues) {
+            Consumer<CustomFieldValue> entitySetter) {
         List<CustomField> customFields =
                 customFieldRepository.findByCompanySettingsAndEntityType(company.getCompanySettings(),
                         entityType);
-        List<CustomFieldValuePostDTO> values = validateValues
-                ? validateAndNormalize(customFieldValues, submitted, customFields) : submitted;
+        List<CustomFieldValuePostDTO> values = validateAndNormalize(customFieldValues, submitted, customFields);
 
         customFieldValues.clear();
 
@@ -62,31 +60,31 @@ public class CustomFieldValueService {
         Set<Long> submittedIds = new HashSet<>();
         Set<Long> populatedIds = new HashSet<>();
         List<CustomFieldValuePostDTO> normalized = new ArrayList<>();
-        for (CustomFieldValuePostDTO item : submitted) {
-            CustomField definition = item == null ? null : definitions.get(item.getId());
+        for (CustomFieldValuePostDTO customFieldValuePostDTO : submitted) {
+            CustomField definition = customFieldValuePostDTO == null ? null : definitions.get(customFieldValuePostDTO.getId());
             if (definition == null) {
                 throw new CustomException("Custom field not found", HttpStatus.NOT_FOUND);
             }
-            if (!submittedIds.add(item.getId())) {
+            if (!submittedIds.add(customFieldValuePostDTO.getId())) {
                 throw new CustomException("Duplicate custom field", HttpStatus.BAD_REQUEST);
             }
-            if (item.getValue() == null || item.getValue().isBlank()) continue;
+            if (customFieldValuePostDTO.getValue() == null || customFieldValuePostDTO.getValue().isBlank()) continue;
             String value;
             try {
                 boolean unchangedChoice = definition.getFieldType() == CustomFieldType.SINGLE_CHOICE
                         && existing.stream().anyMatch(saved ->
                         definition.getId().equals(saved.getCustomField().getId())
-                                && item.getValue().equals(saved.getValue()));
-                value = unchangedChoice ? item.getValue()
-                        : CustomFieldValueNormalizer.normalize(definition, item.getValue());
+                                && customFieldValuePostDTO.getValue().equals(saved.getValue()));
+                value = unchangedChoice ? customFieldValuePostDTO.getValue()
+                        : CustomFieldValueNormalizer.normalize(definition, customFieldValuePostDTO.getValue());
             } catch (IllegalArgumentException | java.time.format.DateTimeParseException e) {
                 throw new CustomException("Invalid value for " + definition.getLabel(), HttpStatus.BAD_REQUEST);
             }
             CustomFieldValuePostDTO normalizedItem = new CustomFieldValuePostDTO();
-            normalizedItem.setId(item.getId());
+            normalizedItem.setId(customFieldValuePostDTO.getId());
             normalizedItem.setValue(value);
             normalized.add(normalizedItem);
-            populatedIds.add(item.getId());
+            populatedIds.add(customFieldValuePostDTO.getId());
         }
         for (CustomField definition : definitions.values()) {
             if (definition.isRequired() && !populatedIds.contains(definition.getId())) {
@@ -94,15 +92,5 @@ public class CustomFieldValueService {
             }
         }
         return normalized;
-    }
-
-    public void setCustomFields(
-            Object entity,
-            Collection<CustomFieldValue> customFieldValues,
-            List<CustomFieldValuePostDTO> customFieldValuePostDTOS,
-            Company company,
-            CustomFieldEntityType entityType,
-            Consumer<CustomFieldValue> entitySetter) {
-        setCustomFields(entity, customFieldValues, customFieldValuePostDTOS, company, entityType, entitySetter, false);
     }
 }
