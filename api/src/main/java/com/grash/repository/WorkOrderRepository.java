@@ -15,6 +15,12 @@ import java.util.List;
 import java.util.Optional;
 
 public interface WorkOrderRepository extends JpaRepository<WorkOrder, Long>, JpaSpecificationExecutor<WorkOrder> {
+    @Query("select wo from WorkOrder wo where wo.company.id = :companyId and wo.id in :ids order by wo.id")
+    List<WorkOrder> findLinkedCandidates(@Param("ids") List<Long> ids, @Param("companyId") Long companyId);
+
+    @Query(value = "select id from work_order where id = :woId and company_id = :companyId for key share", nativeQuery = true)
+    List<Long> lockForPurchaseOrderLink(@Param("woId") Long woId, @Param("companyId") Long companyId);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select w from WorkOrder w where w.id = :id and w.company.id = :companyId")
     Optional<WorkOrder> findForUpdate(@Param("id") Long id, @Param("companyId") Long companyId);

@@ -729,9 +729,9 @@ public class WorkOrderService {
                         .operation("eq")
                         .values(new ArrayList<>()).build());
             }
+            else throw new CustomException("Access Denied", HttpStatus.FORBIDDEN);
             searchCriteria.getFilterFields().
                     removeIf(filterField -> filterField.getField().equals("assignedToUser"));
-//            else throw new CustomException("Access Denied", HttpStatus.FORBIDDEN); //Work order is viewed by everyone
         }
         return searchCriteria;
     }

@@ -1317,7 +1317,21 @@ const frJSON = {
   reset_filters: 'Réinitialiser les filtres',
   toggle_menu: 'Commuter le menu',
   no_results: 'Aucun résultat trouvé',
+  related_work_orders: 'Ordres de travail associés',
+  related_purchase_orders: 'Bons de commande associés',
+  link_purchase_orders: 'Lier des bons de commande',
+  unlink_order: 'Dissocier',
+  confirm_unlink_order: 'Supprimer le lien avec {{order}} ?',
+  related_orders_reload: 'Recharger les liens',
+  related_orders_loading: 'Chargement des liens…',
+  related_orders_previous: 'Page précédente',
+  related_orders_next: 'Page suivante',
+  related_orders_pending_required:
+    'Les liens ne peuvent être modifiés que si le bon de commande est en attente.',
+  related_orders_save_failed:
+    'Liens enregistrés : {{saved}}. Échec de l’enregistrement de {{failed}} liens. Réessayez pour les sélections restantes. {{reason}}',
   an_error_occured: "Une erreur s'est produite.",
+  try_again: 'Réessayer',
   density: 'Densité',
   compact: 'Compact',
   standard: 'Standard',
@@ -1961,6 +1975,7 @@ const frJSON = {
   copied: 'Copié !',
   copy: 'Copier',
   download: 'Télécharger',
+  download_purchase_order_pdf: 'Télécharger le bon de commande en PDF',
   share: 'Partager',
   noRows: {
     request_portal: {

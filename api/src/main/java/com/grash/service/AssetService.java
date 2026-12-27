@@ -375,27 +375,28 @@ public class AssetService {
     }
 
     public List<Asset> findChildren(Long id, User user, Pageable pageable) {
-        if (!user.getRole().getViewPermissions().contains(PermissionEntity.ASSETS))
-            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        if (id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)) {
-            return findByCompanyAndParentAssetNull(user.getCompany().getId(), pageable);
-        }
-        Optional<Asset> optionalAsset = findById(id);
-        if (optionalAsset.isPresent()) {
-            return findAssetChildren(id, pageable).getContent();
-        } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+        return findChildrenPaginated(id, user, pageable).getContent();
     }
 
     public Page<Asset> findChildrenPaginated(Long id, User user, Pageable pageable) {
         if (!user.getRole().getViewPermissions().contains(PermissionEntity.ASSETS))
             throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        if (id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)) {
-            return assetRepository.findByCompany_IdAndParentAssetIsNull(user.getCompany().getId(), pageable);
+        Long companyId = id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)
+                ? user.getCompany().getId()
+                : checkAccessToAssetId(id, user).getCompany().getId();
+        return assetRepository.findVisibleTreeAssets(companyId, id, user.getId(), canViewOtherAssets(user), pageable);
+    }
+
+    public Set<Long> getParentIdsWithVisibleChildren(Collection<Long> assetIds, User user) {
+        if (assetIds.isEmpty() || !user.getRole().getViewPermissions().contains(PermissionEntity.ASSETS)) {
+            return Collections.emptySet();
         }
-        Optional<Asset> optionalAsset = findById(id);
-        if (optionalAsset.isPresent()) {
-            return findAssetChildren(id, pageable);
-        } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+        return new HashSet<>(assetRepository.findParentIdsWithVisibleChildren(assetIds, user.getId(),
+                canViewOtherAssets(user)));
+    }
+
+    private boolean canViewOtherAssets(User user) {
+        return user.getRole().getViewOtherPermissions().contains(PermissionEntity.ASSETS);
     }
 
     @Transactional
