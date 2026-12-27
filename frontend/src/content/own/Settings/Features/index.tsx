@@ -23,6 +23,7 @@ import {
   Settings,
   WebAssetTwoTone
 } from '@mui/icons-material';
+import { PlanFeature } from '../../../../models/owns/subscriptionPlan';
 import useAuth from '../../../../hooks/useAuth';
 import { Formik } from 'formik';
 import CustomSwitch from '../../components/form/CustomSwitch';
@@ -55,6 +56,7 @@ function FeaturesSettings() {
     companySettings,
     patchGeneralPreferences,
     patchUiConfiguration,
+    hasFeature,
     user
   } = useAuth();
   const { setTitle } = useContext(TitleContext);
@@ -107,6 +109,14 @@ function FeaturesSettings() {
       descriptionKey: 'parts_inventory_settings_description',
       preferencesPath: '/app/settings/features/parts'
     },
+    ...(hasFeature(PlanFeature.PURCHASE_ORDER) ? [{
+      id: 'purchase-orders',
+      icon: AssignmentTwoToneIcon,
+      titleKey: 'purchase_orders',
+      descriptionKey: 'custom_fields',
+      preferencesTitleKey: 'custom_fields',
+      preferencesPath: '/app/settings/features/purchase-orders/custom-fields'
+    }] : []),
     {
       id: 'meters',
       icon: SpeedTwoToneIcon,

@@ -25,6 +25,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
@@ -141,11 +142,15 @@ class AssetIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Asset createAsset(String name) {
+        return createAsset(name, user.getId());
+    }
+
+    private Asset createAsset(String name, Long creatorId) {
         Asset asset = new Asset();
         asset.setName(name);
         asset.setCompany(company);
         asset.setStatus(AssetStatus.OPERATIONAL);
-        asset.setCreatedBy(user.getId());
+        asset.setCreatedBy(creatorId);
         asset.setFiles(new ArrayList<>());
         asset.setCustomers(new ArrayList<>());
         asset.setTeams(new ArrayList<>());
@@ -627,6 +632,68 @@ class AssetIntegrationTest extends AbstractIntegrationTest {
 
             assertEquals(2, result.getTotalElements());
             assertEquals(1, result.getContent().size());
+        }
+
+        @Test
+        void restrictedRootListings_hideOtherAssetsAndDoNotAdvertiseHiddenChildren() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Asset viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.ASSETS))));
+            Asset hiddenRoot = createAsset("Hidden root");
+            Asset assignedRoot = createAsset("Assigned root");
+            assignedRoot.setPrimaryUser(viewer);
+            Asset hiddenChild = createAsset("Hidden child");
+            hiddenChild.setParentAsset(assignedRoot);
+            assetRepository.saveAndFlush(hiddenChild);
+            em.clear();
+            setCurrentUser(viewer);
+
+            List<Asset> legacy = assetService.findChildren(0L, viewer, Pageable.unpaged());
+            Page<Asset> page = assetService.findChildrenPaginated(0L, viewer, PageRequest.of(0, 1));
+            assertEquals(List.of(assignedRoot.getId()), legacy.stream().map(Asset::getId).toList());
+            assertEquals(List.of(assignedRoot.getId()), page.map(Asset::getId).getContent());
+            assertEquals(1, page.getTotalElements());
+            assertTrue(assetService.getParentIdsWithVisibleChildren(List.of(assignedRoot.getId()), viewer).isEmpty());
+            assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomException.class,
+                    () -> assetService.findChildren(hiddenRoot.getId(), viewer, Pageable.unpaged())).getHttpStatus());
+        }
+
+        @Test
+        void restrictedChildListings_applyAllAssignmentRulesBeforePagination() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Asset viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.ASSETS))));
+            Asset parent = createAsset("Parent");
+            parent.setPrimaryUser(viewer);
+            Asset hidden = createAsset("Hidden child");
+            Asset directlyAssigned = createAsset("Directly assigned");
+            directlyAssigned.getAssignedTo().add(viewer);
+            Asset primaryAssignment = createAsset("Primary assignment");
+            primaryAssignment.setPrimaryUser(viewer);
+            Team team = new Team();
+            team.setName("Maintenance");
+            team.getUsers().add(viewer);
+            em.persist(team);
+            Asset teamAssignment = createAsset("Team assignment");
+            teamAssignment.getTeams().add(team);
+            // Persist the explicit owner without letting the current auditor override the fixture.
+            SecurityContextHolder.clearContext();
+            Asset owned = createAsset("Owned child", viewer.getId());
+            setCurrentUser(viewer);
+            for (Asset child : List.of(hidden, directlyAssigned, primaryAssignment, teamAssignment, owned)) {
+                child.setParentAsset(parent);
+            }
+            em.flush();
+            em.clear();
+
+            assertEquals(viewer.getId(), assetService.checkAccessToAssetId(owned.getId(), viewer).getCreatedBy());
+            List<Asset> legacy = assetService.findChildren(parent.getId(), viewer, Pageable.unpaged());
+            Page<Asset> page = assetService.findChildrenPaginated(parent.getId(), viewer,
+                    PageRequest.of(0, 1, Sort.by("id")));
+            assertEquals(Set.of(directlyAssigned.getId(), primaryAssignment.getId(), teamAssignment.getId(),
+                    owned.getId()), new HashSet<>(legacy.stream().map(Asset::getId).toList()));
+            assertEquals(List.of(directlyAssigned.getId()), page.map(Asset::getId).getContent());
+            assertEquals(4, page.getTotalElements());
+            assertEquals(Set.of(parent.getId()),
+                    assetService.getParentIdsWithVisibleChildren(List.of(parent.getId()), viewer));
         }
 
         @Test
