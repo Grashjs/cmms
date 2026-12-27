@@ -11,6 +11,7 @@ export type RelatedOrder = {
   id: number;
   name?: string;
   title?: string;
+  customId?: string;
   canUnlink?: boolean;
 };
 
@@ -98,21 +99,29 @@ interface SearchArgs extends RequestArgs {
 export const searchRelatedOrders = createAsyncThunk(
   'relatedOrders/search',
   async (args: SearchArgs, { signal, rejectWithValue }) => {
+    const fromPO = args.source === 'purchaseOrder';
+    const query = args.query.trim();
     const criteria: SearchCriteria = {
-      pageNum: args.pageNumber,
-      pageSize: 25,
-      filterFields: args.query.trim()
+      pageNum: fromPO ? 0 : args.pageNumber,
+      pageSize: fromPO ? 10 : 25,
+      ...(fromPO && { direction: 'DESC' }),
+      filterFields: query
         ? [
             {
-              field: args.source === 'purchaseOrder' ? 'title' : 'name',
+              field: fromPO ? 'title' : 'name',
               operation: 'cn',
-              value: args.query.trim()
+              value: query,
+              ...(fromPO && {
+                alternatives: [
+                  { field: 'customId', operation: 'cn', value: query }
+                ]
+              })
             }
           ]
         : []
     };
     try {
-      if (args.source === 'purchaseOrder') {
+      if (fromPO) {
         const page = await api.post<Page<WorkOrder>>(
           'work-orders/search',
           criteria,
