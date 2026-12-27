@@ -15,6 +15,7 @@ import com.grash.exception.CustomException;
 import com.grash.factory.StorageServiceFactory;
 import com.grash.mapper.PreventiveMaintenanceMapper;
 import com.grash.mapper.WorkOrderMapper;
+import com.grash.dto.workOrder.WorkOrderTemplateDTO.TemplateTask;
 import com.grash.factory.MailServiceFactory;
 import com.grash.model.*;
 import com.grash.model.abstracts.Cost;
@@ -85,6 +86,7 @@ public class WorkOrderService {
     private PartQuantityService partQuantityService;
     private final NotificationService notificationService;
     private final WorkOrderMapper workOrderMapper;
+    private final WorkOrderTemplateService workOrderTemplateService;
     private final EntityManager em;
     private final MailServiceFactory mailServiceFactory;
     private final WorkOrderCategoryService workOrderCategoryService;
@@ -107,6 +109,12 @@ public class WorkOrderService {
     private final Environment environment;
     private final ResourceBundleMessageSource emailMessageSource;
     private TaskService taskService;
+    private PartService templatePartService;
+
+    @Autowired
+    void setTemplatePartService(@Lazy PartService partService) {
+        this.templatePartService = partService;
+    }
     private RelationService relationService;
     private CommentService commentService;
     private ScheduleService scheduleService;
@@ -121,7 +129,26 @@ public class WorkOrderService {
     }
 
     private WorkOrder create(WorkOrder workOrder, Company company, UUID operationId) {
+        return create(workOrder, company, operationId, null);
+    }
+
+    private WorkOrder create(WorkOrder workOrder, Company company, UUID operationId, User templateUser) {
         checkUsageBasedLimit(company);
+        WorkOrderPostDTO templateRequest = templateUser != null && workOrder instanceof WorkOrderPostDTO submitted
+                ? submitted : null;
+        var plannedParts = templateRequest != null ? templateRequest.getPlannedParts() : null;
+        List<TemplateTask> templateTasks = templateRequest != null && templateRequest.getTemplateTasks() != null
+                ? workOrderTemplateService.normalizeTasks(templateRequest.getTemplateTasks()) : List.of();
+        Map<Long, Part> templateParts = plannedParts == null ? Map.of()
+                : workOrderTemplateService.validateParts(company.getId(), plannedParts, true);
+        if (plannedParts != null) {
+            for (var plannedPart : plannedParts) {
+                Part part = templateParts.get(plannedPart.partId());
+                if (!part.isNonStock() && part.getQuantity() < plannedPart.quantity()) {
+                    throw new CustomException("There is not enough of this part", HttpStatus.NOT_ACCEPTABLE);
+                }
+            }
+        }
         if (workOrder instanceof WorkOrderPostDTO workOrderPostDTO) {
             workOrder = workOrderMapper.fromPostDto(workOrderPostDTO);
             workOrder.setCustomFieldValues(new ArrayList<>());
@@ -140,9 +167,33 @@ public class WorkOrderService {
         workOrder.setCompletedOn(null);
         workOrder.setSignature(null);
         workOrder.setArchived(false);
+        if (templateRequest != null) workOrder.setStatus(Status.OPEN);
         Sanitizer.sanitizeWorkOrder(workOrder);
 
         WorkOrder savedWorkOrder = workOrderRepository.saveAndFlush(workOrder);
+        for (var templateTask : templateTasks) {
+            TaskBase taskBase = new TaskBase();
+            taskBase.setCompany(company);
+            taskBase.setLabel(templateTask.label());
+            taskBase.setTaskType(templateTask.taskType());
+            for (String label : templateTask.options()) {
+                TaskOption taskOption = new TaskOption(label, taskBase);
+                taskOption.setCompany(company);
+                taskBase.getOptions().add(taskOption);
+            }
+            em.persist(taskBase);
+            taskService.create(taskBase, savedWorkOrder, null);
+        }
+        if (plannedParts != null) {
+            for (var plannedPart : plannedParts) {
+                Part part = templateParts.get(plannedPart.partId());
+                templatePartService.consumePart(part.getId(), plannedPart.quantity(), savedWorkOrder,
+                        Helper.getLocale(templateUser), false);
+                PartQuantity partQuantity = new PartQuantity(part, savedWorkOrder, null, plannedPart.quantity());
+                partQuantity.setCompany(company);
+                partQuantityService.create(partQuantity);
+            }
+        }
         em.refresh(savedWorkOrder);
         Locale locale = Helper.getLocale(company);
         if (operationId == null) notify(savedWorkOrder, locale);
@@ -1289,7 +1340,16 @@ public class WorkOrderService {
             User primaryUser = workOrderReq.getPrimaryUser();
             workOrderReq.setPrimaryUser(primaryUser == null ? user : primaryUser);
         }
-        WorkOrder createdWorkOrder = create(workOrderReq, user.getCompany(), operationId);
+        workOrderTemplateService.validateSelection(user, workOrderReq.getTemplateId());
+        if (workOrderReq.getTemplateId() == null
+                && ((workOrderReq.getTemplateTasks() != null && !workOrderReq.getTemplateTasks().isEmpty())
+                    || (workOrderReq.getPlannedParts() != null && !workOrderReq.getPlannedParts().isEmpty()))) {
+            throw new CustomException("Select a template before submitting template tasks or parts",
+                    HttpStatus.BAD_REQUEST);
+        }
+        WorkOrder createdWorkOrder = workOrderReq.getTemplateId() == null
+                ? create(workOrderReq, user.getCompany(), operationId)
+                : create(workOrderReq, user.getCompany(), operationId, user);
 
         if (!user.getCompany().isFirstWorkOrderCreated()) {
             user.getCompany().setFirstWorkOrderCreated(true);

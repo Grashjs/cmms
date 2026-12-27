@@ -56,8 +56,8 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
   };
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
-  const { user, hasEditPermission, hasDeletePermission, hasViewPermission } =
   const [downloading, setDownloading] = useState(false);
+  const { user, hasEditPermission, hasDeletePermission, hasViewPermission } =
     useAuth();
   const dispatch = useDispatch();
   const { showSnackBar } = useContext(CustomSnackBarContext);

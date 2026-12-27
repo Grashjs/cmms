@@ -1,0 +1,30 @@
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+    <changeSet id="work-order-templates" author="atlas">
+        <addColumn tableName="general_preferences">
+            <column name="work_order_template_required" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createTable tableName="work_order_template">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="company_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="definition" type="JSONB">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="work_order_template" baseColumnNames="company_id"
+                                 referencedTableName="company" referencedColumnNames="id"
+                                 constraintName="fk_work_order_template_company" onDelete="CASCADE"/>
+        <createIndex tableName="work_order_template" indexName="idx_work_order_template_company">
+            <column name="company_id"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

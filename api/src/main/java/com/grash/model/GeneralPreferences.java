@@ -22,6 +22,10 @@ import java.time.ZoneId;
 @EqualsAndHashCode(exclude = "companySettings")
 @Schema(description = "General preferences for company-wide settings and configurations")
 public class GeneralPreferences {
+    // The template policy endpoint updates this column independently of preference edits.
+    @Column(updatable = false, nullable = false)
+    private boolean workOrderTemplateRequired;
+
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     @Schema(description = "Unique identifier", accessMode = Schema.AccessMode.READ_ONLY)
