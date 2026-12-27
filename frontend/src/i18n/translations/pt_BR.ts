@@ -1,4 +1,5 @@
 const ptBRJSON = {
+  download_purchase_order_pdf: 'Baixar PDF do pedido de compra',
   work_order_status_review: "A ordem de serviço mudou. Revise o status atual antes de enviar novamente. Seus dados foram preservados.",
   work_order_status_review_current: "Revisar o status atual do servidor",
   work_order_status_review_value: "Status do servidor: {{status}} · Cronômetros ativos: {{count}}",

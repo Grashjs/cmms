@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Ladda ner inköpsorder som PDF',
   work_order_status_review: "Arbetsordern har ändrats. Granska dess aktuella status innan du skickar igen. Dina uppgifter bevaras.",
   work_order_status_review_current: "Granska aktuell serverstatus",
   work_order_status_review_value: "Serverstatus: {{status}} · Aktiva tidtagare: {{count}}",

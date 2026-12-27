@@ -1,4 +1,5 @@
 const esJSON = {
+  download_purchase_order_pdf: 'Descargar orden de compra en PDF',
   work_order_status_review: "La orden de trabajo ha cambiado. Revise su estado actual antes de enviarla de nuevo. Su entrada se conserva.",
   work_order_status_review_current: "Revisar el estado actual del servidor",
   work_order_status_review_value: "Estado del servidor: {{status}} · Cronómetros activos: {{count}}",

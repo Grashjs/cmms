@@ -9,6 +9,7 @@ import {
   Link,
   Tab,
   Tabs,
+  Tooltip,
   Typography,
   useTheme
 } from '@mui/material';
@@ -27,8 +28,10 @@ import { CustomSnackBarContext } from '../../../contexts/CustomSnackBarContext';
 import PartQuantity from 'src/models/owns/partQuantity';
 import ClearTwoToneIcon from '@mui/icons-material/ClearTwoTone';
 import CheckTwoToneIcon from '@mui/icons-material/CheckTwoTone';
+import DownloadTwoToneIcon from '@mui/icons-material/DownloadTwoTone';
 import { respondPurchaseOrder } from '../../../slices/purchaseOrder';
 import BasicField from '../components/BasicField';
+import api from '../../../utils/api';
 import { getCustomFieldValuesForDetails } from '../type';
 
 interface PurchaseOrderDetailsProps {
@@ -52,6 +55,7 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
   };
   const [approving, setApproving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
+  const [downloading, setDownloading] = useState(false);
   const { hasEditPermission, hasDeletePermission, hasViewPermission } =
     useAuth();
   const dispatch = useDispatch();
@@ -91,6 +95,28 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
     dispatch(respondPurchaseOrder(purchaseOrder.id, false)).finally(() =>
       setCancelling(false)
     );
+  };
+  const onDownload = async () => {
+    setDownloading(true);
+    try {
+      const response = await api.get<Response>(
+        `purchase-orders/${purchaseOrder.id}/pdf`,
+        { raw: true, accept: 'application/pdf' }
+      );
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `purchase-order-${purchaseOrder.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      showSnackBar(t('an_error_occured'), 'error');
+    } finally {
+      setDownloading(false);
+    }
   };
   const detailsFieldsToRender = (
     purchaseOrder1: PurchaseOrder
@@ -198,17 +224,34 @@ export default function PurchaseOrderDetails(props: PurchaseOrderDetailsProps) {
         flexDirection="row"
         justifyContent="space-between"
       >
-        <Box>
+        <Box sx={{ minWidth: 0 }}>
           <Typography variant="h2">{purchaseOrder?.name}</Typography>
           <Typography variant="h6">{purchaseOrder?.shippingAddress}</Typography>
           <Typography variant="h6">{t(purchaseOrder?.status)}</Typography>
         </Box>
-        <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+          {hasViewPermission(PermissionEntity.PURCHASE_ORDERS) && (
+            <Tooltip title={t('download_purchase_order_pdf')}>
+              <span>
+                <IconButton
+                  onClick={onDownload}
+                  disabled={downloading}
+                  aria-label={t('download_purchase_order_pdf')}
+                >
+                  {downloading ? (
+                    <CircularProgress size="1rem" />
+                  ) : (
+                    <DownloadTwoToneIcon color="primary" />
+                  )}
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
           {hasEditPermission(
             PermissionEntity.PURCHASE_ORDERS,
             purchaseOrder
           ) && (
-            <IconButton onClick={handleOpenUpdate} style={{ marginRight: 10 }}>
+            <IconButton onClick={handleOpenUpdate}>
               <EditTwoToneIcon color="primary" />
             </IconButton>
           )}

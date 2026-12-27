@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Beszerzési rendelés PDF letöltése',
   work_order_status_review: "A munkalap megváltozott. Újbóli beküldés előtt tekintse át a jelenlegi állapotát. A bevitt adatok megmaradtak.",
   work_order_status_review_current: "Jelenlegi szerverállapot áttekintése",
   work_order_status_review_value: "Szerverállapot: {{status}} · Aktív időmérők: {{count}}",

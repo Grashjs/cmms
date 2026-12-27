@@ -1,4 +1,5 @@
 const ruJSON = {
+  download_purchase_order_pdf: 'Скачать PDF заказа на закупку',
   work_order_status_review: "Заказ на работу изменился. Проверьте текущий статус перед повторной отправкой. Введённые данные сохранены.",
   work_order_status_review_current: "Проверить текущий статус на сервере",
   work_order_status_review_value: "Статус на сервере: {{status}} · Активных таймеров: {{count}}",

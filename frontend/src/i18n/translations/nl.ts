@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Inkooporder als pdf downloaden',
   work_order_status_review: "De werkorder is gewijzigd. Beoordeel de huidige status voordat u opnieuw indient. Uw invoer blijft bewaard.",
   work_order_status_review_current: "Huidige serverstatus beoordelen",
   work_order_status_review_value: "Serverstatus: {{status}} · Actieve timers: {{count}}",

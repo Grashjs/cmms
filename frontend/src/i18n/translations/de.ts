@@ -1,4 +1,5 @@
 const deJSON = {
+  download_purchase_order_pdf: 'Bestellung als PDF herunterladen',
   work_order_status_review: "Der Arbeitsauftrag wurde geändert. Prüfen Sie vor dem erneuten Senden den aktuellen Status. Ihre Eingabe bleibt erhalten.",
   work_order_status_review_current: "Aktuellen Serverstatus prüfen",
   work_order_status_review_value: "Serverstatus: {{status}} · Aktive Timer: {{count}}",

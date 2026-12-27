@@ -1,4 +1,5 @@
 const plJSON = {
+  download_purchase_order_pdf: 'Pobierz zamówienie zakupu w PDF',
   work_order_status_review: "Zlecenie pracy uległo zmianie. Sprawdź jego aktualny status przed ponownym wysłaniem. Wpisane dane zostały zachowane.",
   work_order_status_review_current: "Sprawdź aktualny status na serwerze",
   work_order_status_review_value: "Status na serwerze: {{status}} · Aktywne stopery: {{count}}",

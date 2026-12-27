@@ -1751,6 +1751,7 @@ const locale = {
   copied: 'Copied!',
   copy: 'Copy',
   download: 'Download',
+  download_purchase_order_pdf: 'Download purchase order PDF',
   share: 'Share',
   delete: 'Delete',
   portal_not_found: 'Portal not found',
