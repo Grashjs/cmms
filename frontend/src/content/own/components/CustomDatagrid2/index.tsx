@@ -17,6 +17,7 @@ import {
   VisibilityState,
   ColumnResizeMode
 } from '@tanstack/react-table';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
   Box,
   Stack,
@@ -40,7 +41,9 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
+  Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -118,6 +121,8 @@ interface CustomDatagrid2Props<TData extends RowData> {
   onPinnedColumnsChange?: (pinnedColumns: string[]) => void;
   hidePagination?: boolean;
   getRowId?: (row: TData) => string;
+  virtualizeRows?: boolean;
+  virtualScrollResetKey?: string;
 }
 
 const PINNED_BG = '#F2F5F9';
@@ -152,7 +157,9 @@ function CustomDatagrid2<TData extends RowData>({
   onPinnedColumnsChange,
   noRowsAction,
   hidePagination,
-  getRowId
+  getRowId,
+  virtualizeRows = false,
+  virtualScrollResetKey
 }: CustomDatagrid2Props<TData>) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -161,6 +168,13 @@ function CustomDatagrid2<TData extends RowData>({
   const [tableHeight, setTableHeight] = useState<number>(500);
   const { user } = useAuth();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLTableSectionElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [focusedRowId, setFocusedRowId] = useState<string>();
+  const [pendingFocus, setPendingFocus] = useState<{
+    id: string;
+    backward: boolean;
+  }>();
 
   // Internal pinned columns state (used if external not provided)
   const [internalPinnedColumns, setInternalPinnedColumns] = useState<string[]>(
@@ -347,6 +361,88 @@ function CustomDatagrid2<TData extends RowData>({
     enableColumnResizing: enableColumnResizing,
     columnResizeMode: 'onChange' as ColumnResizeMode
   });
+
+  const rows = table.getRowModel().rows;
+  const focusedIndex = focusedRowId
+    ? rows.findIndex((row) => row.id === focusedRowId)
+    : -1;
+  const pendingIndex = pendingFocus
+    ? rows.findIndex((row) => row.id === pendingFocus.id)
+    : -1;
+  const virtualizer = useVirtualizer({
+    enabled: virtualizeRows,
+    count: rows.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 52,
+    getItemKey: (index) => rows[index].id,
+    overscan: 5,
+    scrollMargin: headerHeight,
+    scrollPaddingStart: headerHeight,
+    rangeExtractor: (range) =>
+      [
+        ...new Set([
+          ...defaultRangeExtractor(range),
+          focusedIndex,
+          pendingIndex
+        ])
+      ]
+        .filter((index) => index >= 0)
+        .sort((a, b) => a - b)
+  });
+  useLayoutEffect(() => {
+    if (!virtualizeRows || !headerRef.current) return;
+    const header = headerRef.current;
+    const measure = () =>
+      setHeaderHeight(header.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [virtualizeRows]);
+  useLayoutEffect(() => {
+    if (virtualScrollResetKey === undefined || !scrollContainerRef.current)
+      return;
+    scrollContainerRef.current.scrollTop = 0;
+    setPendingFocus(undefined);
+  }, [virtualScrollResetKey]);
+
+  const getTabStops = (row: HTMLElement) =>
+    Array.from(
+      row.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), a[href], [tabindex="0"]'
+      )
+    ).filter((element) => element.tabIndex >= 0);
+  const virtualItems = virtualizer.getVirtualItems();
+  useLayoutEffect(() => {
+    if (!pendingFocus) return;
+    const row = scrollContainerRef.current?.querySelector<HTMLElement>(
+      `tr[data-index="${pendingIndex}"]`
+    );
+    if (!row) return;
+    const stops = getTabStops(row);
+    const target = pendingFocus.backward
+      ? stops[stops.length - 1]
+      : row.tabIndex === 0
+      ? row
+      : stops[0];
+    (target ?? row).focus();
+    setPendingFocus(undefined);
+  }, [pendingFocus, pendingIndex, virtualItems]);
+
+  const spacer = (size: number, key: string) =>
+    size > 0 && (
+      <TableRow aria-hidden="true" key={key}>
+        <TableCell
+          colSpan={
+            table.getVisibleLeafColumns().length + Number(!!enableRowSelection)
+          }
+          sx={{ height: size, p: 0, border: 0 }}
+        />
+      </TableRow>
+    );
+  const visibleRows = virtualizeRows
+    ? virtualItems.map((item) => rows[item.index])
+    : rows;
 
   // Compute sticky left offsets for pinned columns
   // Pinned columns are those whose IDs are in pinnedColumns array
@@ -537,7 +633,7 @@ function CustomDatagrid2<TData extends RowData>({
             }
           }}
         >
-          <TableHead>
+          <TableHead ref={headerRef}>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
@@ -716,7 +812,12 @@ function CustomDatagrid2<TData extends RowData>({
                 />
               </Box>
             ) : (
-              table.getRowModel().rows.map((row) => {
+              visibleRows.map((row, visibleIndex) => {
+                const item = virtualItems[visibleIndex];
+                const gap = item
+                  ? item.start -
+                    (virtualItems[visibleIndex - 1]?.end ?? headerHeight)
+                  : 0;
                 const rowDepth = (row.original as any)?.depth ?? 0;
                 const isNested = rowDepth > 0;
                 const backgroundColor = isNested
@@ -726,9 +827,70 @@ function CustomDatagrid2<TData extends RowData>({
                   : undefined;
                 const textColor = isNested ? 'white' : undefined;
 
-                return (
+                const rowElement = (
                   <TableRow
                     key={row.id}
+                    data-index={item?.index}
+                    ref={item ? virtualizer.measureElement : undefined}
+                    tabIndex={item ? (enableRowSelection ? -1 : 0) : undefined}
+                    onFocus={item ? () => setFocusedRowId(row.id) : undefined}
+                    onBlur={
+                      item
+                        ? (event) => {
+                            if (
+                              !event.currentTarget.contains(event.relatedTarget)
+                            ) {
+                              setFocusedRowId(undefined);
+                            }
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      item
+                        ? (event) => {
+                            if (
+                              event.key === 'Enter' &&
+                              event.target === event.currentTarget
+                            ) {
+                              onRowClick?.(row.original);
+                            }
+                            if (
+                              event.key !== 'Tab' ||
+                              event.altKey ||
+                              event.ctrlKey ||
+                              event.metaKey
+                            )
+                              return;
+                            const stops = getTabStops(event.currentTarget);
+                            const boundary = event.shiftKey
+                              ? event.currentTarget.tabIndex === 0
+                                ? event.currentTarget
+                                : stops[0]
+                              : stops[stops.length - 1] ?? event.currentTarget;
+                            if (event.target !== boundary) return;
+                            const nextIndex =
+                              item.index + (event.shiftKey ? -1 : 1);
+                            const nextRow = rows[nextIndex];
+                            if (!nextRow) return;
+                            const mounted =
+                              scrollContainerRef.current?.querySelector<HTMLElement>(
+                                `tr[data-index="${nextIndex}"]`
+                              );
+                            if (
+                              mounted &&
+                              (mounted.tabIndex === 0 ||
+                                getTabStops(mounted).length > 0)
+                            )
+                              return;
+                            event.preventDefault();
+                            setPendingFocus({
+                              id: nextRow.id,
+                              backward: event.shiftKey
+                            });
+                            virtualizer.scrollToIndex(nextIndex);
+                          }
+                        : undefined
+                    }
                     onClick={() => onRowClick && onRowClick(row.original)}
                     sx={{
                       '&:last-child td, &:last-child th': { border: 0 },
@@ -788,8 +950,24 @@ function CustomDatagrid2<TData extends RowData>({
                     })}
                   </TableRow>
                 );
+                return item ? (
+                  <Fragment key={row.id}>
+                    {spacer(gap, `gap-${row.id}`)}
+                    {rowElement}
+                  </Fragment>
+                ) : (
+                  rowElement
+                );
               })
             )}
+            {virtualizeRows &&
+              virtualItems.length > 0 &&
+              spacer(
+                virtualizer.getTotalSize() +
+                  headerHeight -
+                  virtualItems[virtualItems.length - 1].end,
+                'end-gap'
+              )}
           </TableBody>
         </Table>
       </Box>

@@ -2,6 +2,8 @@ import { Platform } from 'react-native';
 import { IField } from '../models/form';
 import { formatSelect, formatSelectMultiple } from './formatters';
 import { isTask } from '../models/tasks';
+import * as Yup from 'yup';
+import type { WorkOrderCreationInput, WorkOrderCreationOptions } from '../offline/types';
 
 // iOS build must ignore NFC-specific fields and logic.
 const isIos = Platform.OS === 'ios';
@@ -139,6 +141,94 @@ export const formatWorkOrderValues = (values) => {
     }) ?? [];
   return newValues;
 };
+
+const localWorkOrderFields = new Set([
+  'title', 'description', 'priority', 'dueDate', 'estimatedStartDate',
+  'estimatedDuration', 'asset', 'location', 'requiredSignature', 'tasks'
+]);
+const workOrderCompletionFields = new Set([
+  'primaryUser', 'assignedTo', 'team', 'category', 'image', 'files'
+]);
+
+export function getLocalWorkOrderForm(
+  fields: IField[],
+  shape: Record<string, Yup.AnySchema>,
+  requiredMessage: string,
+  completingOnline = false,
+  assetLocation?: { assets: WorkOrderCreationOptions['assets']; message: string }
+) {
+  const localFields = fields.filter(({ name }) =>
+    localWorkOrderFields.has(name) ||
+    name.startsWith('customField_') ||
+    (completingOnline && workOrderCompletionFields.has(name))
+  );
+  const hiddenFields = fields.filter((field) => !localFields.includes(field));
+  const localShape = { ...shape };
+  for (const { name, type, multiple, required } of localFields) {
+    if (name === 'title' || !required || !shape[name]) continue;
+    const schema = shape[name].required(requiredMessage);
+    localShape[name] = type === 'file' || (type === 'select' && multiple)
+      ? (schema as Yup.ArraySchema<unknown[], unknown>).min(1, requiredMessage)
+      : schema;
+  }
+  localShape.title = (shape.title as Yup.StringSchema).trim().max(255);
+  if (assetLocation && !completingOnline) {
+    localShape.asset = (localShape.asset ?? Yup.object().nullable()).test(
+      'asset-location', assetLocation.message, function (asset) {
+        const locationId = this.parent.location?.value;
+        if (!locationId || !asset?.value) return true;
+        const knownAsset = assetLocation.assets.find(({ id }) => id === Number(asset.value));
+        return knownAsset?.locationId == null || knownAsset.locationId === Number(locationId);
+      }
+    );
+  }
+  return {
+    fields: localFields,
+    hiddenFields,
+    validation: Yup.object().shape(localShape).pick(localFields.map(({ name }) => name))
+  };
+}
+
+export function formatLocalWorkOrderValues(
+  values: ReturnType<typeof formatWorkOrderValues>
+): Omit<WorkOrderCreationInput, 'tasks' | 'completion'> {
+  const date = (value?: string | Date) =>
+    value ? new Date(value).toISOString() : undefined;
+  return {
+    title: values.title.trim(),
+    description: values.description,
+    priority: values.priority,
+    dueDate: date(values.dueDate),
+    estimatedStartDate: date(values.estimatedStartDate),
+    estimatedDuration: Number(values.estimatedDuration ?? 1),
+    assetId: values.asset?.id || undefined,
+    locationId: values.location?.id || undefined,
+    requiredSignature: values.requiredSignature === true,
+    customFields: values.customFields
+      .filter(({ value }) => value != null && String(value).trim())
+      .map(({ id, value }) => ({
+        id,
+        value: value instanceof Date ? value.toISOString() : String(value)
+      }))
+  };
+}
+
+export function getWorkOrderCompletionValues(
+  completion?: WorkOrderCreationInput['completion']
+) {
+  if (!completion) return {};
+  const select = (item?: { id: number; name: string }) =>
+    item && { label: item.name, value: item.id };
+  return {
+    primaryUser: select(completion.primaryUser),
+    assignedTo: completion.assignedTo?.map(select),
+    team: select(completion.team),
+    category: select(completion.category),
+    image: completion.image ? [completion.image] : [],
+    files: completion.files
+  };
+}
+
 export const formatRequestValues = (values) => {
   const newValues = { ...values };
   newValues.primaryUser = formatSelect(newValues.primaryUser);

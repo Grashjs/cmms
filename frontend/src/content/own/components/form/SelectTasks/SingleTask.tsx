@@ -32,7 +32,8 @@ interface SingleTaskProps {
   task: Task;
   preview?: boolean;
   disabled?: boolean;
-  handleChange?: (value: string | number, id: number) => void;
+  handleChange?: (value: string | number, id: number, revision?: number) => void;
+  onValueInput?: (value: string, id: number) => number;
   handleSaveNotes?: (value: string, id: number) => Promise<void>;
   handleNoteChange?: (value: string, id: number) => void;
   handleSelectImages?: (id: number) => void;
@@ -44,6 +45,7 @@ interface SingleTaskProps {
 export default function SingleTask({
   task,
   handleChange,
+  onValueInput,
   handleNoteChange,
   handleSaveNotes,
   preview,
@@ -59,22 +61,19 @@ export default function SingleTask({
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const { user, hasCreatePermission, hasFeature } = useAuth();
 
-  // The debounced function is created once (recreating it on every render
-  // would give each keystroke its own timer), so it calls the latest props
-  // through a ref instead of the handleChange captured on mount.
-  const latestProps = useRef({ handleChange, preview, taskId: task.id });
-  latestProps.current = { handleChange, preview, taskId: task.id };
+  const latestProps = useRef({ handleChange, preview });
+  latestProps.current = { handleChange, preview };
 
   const debouncedChangeHandler = useMemo(
     () =>
-      debounce((value: string) => {
-        const { handleChange, preview, taskId } = latestProps.current;
-        if (!preview) handleChange(value, taskId);
+      debounce((value: string, revision?: number) => {
+        const { handleChange, preview } = latestProps.current;
+        if (!preview) handleChange?.(value, task.id, revision);
       }, 1500),
-    []
+    [task.id]
   );
   // Send a value typed right before the panel closes instead of dropping it.
-  useEffect(() => () => debouncedChangeHandler.flush(), []);
+  useEffect(() => () => debouncedChangeHandler.flush(), [debouncedChangeHandler]);
 
   const subtaskOptions = [
     { label: t('OPEN'), value: 'OPEN' },
@@ -153,10 +152,13 @@ export default function SingleTask({
           ) : (
             <Box sx={{ backgroundColor: 'white' }}>
               <TextField
-                onChange={(event) =>
-                  debouncedChangeHandler(event.target.value)
-                }
-                defaultValue={task.value}
+                onChange={(event) => {
+                  if (preview) return;
+                  const value = event.target.value;
+                  const revision = onValueInput?.(value, task.id);
+                  debouncedChangeHandler(value, revision);
+                }}
+                value={task.value ?? ''}
                 label={t('value')}
                 disabled={
                   (task.taskBase.user && task.taskBase.user.id !== user.id) ||

@@ -101,8 +101,8 @@ public class AssetController {
                                               HttpServletRequest req) {
         User user = userService.whoami(req);
         List<Asset> assets = assetService.findChildren(id, user, Pageable.unpaged());
-        Set<Long> parentIdsWithChildren = assetService.getParentIdsWithChildren(
-                assets.stream().map(Asset::getId).collect(Collectors.toList()));
+        Set<Long> parentIdsWithChildren = assetService.getParentIdsWithVisibleChildren(
+                assets.stream().map(Asset::getId).collect(Collectors.toList()), user);
         return assets.stream().map(asset -> assetMapper.toShowDto(asset, parentIdsWithChildren)).collect(Collectors.toList());
     }
 
@@ -115,11 +115,11 @@ public class AssetController {
         Page<Asset> assetPage =
                 assetService.findChildrenPaginated(id, user, pageable);
         Set<Long> parentIdsWithChildren =
-                assetService.getParentIdsWithChildren(
+                assetService.getParentIdsWithVisibleChildren(
                         assetPage.getContent()
                                 .stream()
                                 .map(Asset::getId)
-                                .collect(Collectors.toList()));
+                                .collect(Collectors.toList()), user);
 
         return assetPage.map(asset ->
                 assetMapper.toShowDto(asset, parentIdsWithChildren));
