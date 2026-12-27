@@ -630,6 +630,65 @@ class AssetIntegrationTest extends AbstractIntegrationTest {
         }
 
         @Test
+        void restrictedRootListings_hideOtherAssetsAndDoNotAdvertiseHiddenChildren() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Asset viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.ASSETS))));
+            Asset hiddenRoot = createAsset("Hidden root");
+            Asset assignedRoot = createAsset("Assigned root");
+            assignedRoot.setPrimaryUser(viewer);
+            Asset hiddenChild = createAsset("Hidden child");
+            hiddenChild.setParentAsset(assignedRoot);
+            assetRepository.saveAndFlush(hiddenChild);
+            em.clear();
+            setCurrentUser(viewer);
+
+            List<Asset> legacy = assetService.findChildren(0L, viewer, Pageable.unpaged());
+            Page<Asset> page = assetService.findChildrenPaginated(0L, viewer, PageRequest.of(0, 1));
+            assertEquals(List.of(assignedRoot.getId()), legacy.stream().map(Asset::getId).toList());
+            assertEquals(List.of(assignedRoot.getId()), page.map(Asset::getId).getContent());
+            assertEquals(1, page.getTotalElements());
+            assertTrue(assetService.getParentIdsWithVisibleChildren(List.of(assignedRoot.getId()), viewer).isEmpty());
+            assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomException.class,
+                    () -> assetService.findChildren(hiddenRoot.getId(), viewer, Pageable.unpaged())).getHttpStatus());
+        }
+
+        @Test
+        void restrictedChildListings_applyAllAssignmentRulesBeforePagination() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Asset viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.ASSETS))));
+            Asset parent = createAsset("Parent");
+            parent.setPrimaryUser(viewer);
+            Asset hidden = createAsset("Hidden child");
+            Asset directlyAssigned = createAsset("Directly assigned");
+            directlyAssigned.getAssignedTo().add(viewer);
+            Asset primaryAssignment = createAsset("Primary assignment");
+            primaryAssignment.setPrimaryUser(viewer);
+            Team team = new Team();
+            team.setName("Maintenance");
+            team.getUsers().add(viewer);
+            em.persist(team);
+            Asset teamAssignment = createAsset("Team assignment");
+            teamAssignment.getTeams().add(team);
+            setCurrentUser(viewer);
+            Asset owned = createAsset("Owned child");
+            for (Asset child : List.of(hidden, directlyAssigned, primaryAssignment, teamAssignment, owned)) {
+                child.setParentAsset(parent);
+            }
+            em.flush();
+            em.clear();
+
+            List<Asset> legacy = assetService.findChildren(parent.getId(), viewer, Pageable.unpaged());
+            Page<Asset> page = assetService.findChildrenPaginated(parent.getId(), viewer,
+                    PageRequest.of(0, 1, Sort.by("id")));
+            assertEquals(Set.of(directlyAssigned.getId(), primaryAssignment.getId(), teamAssignment.getId(),
+                    owned.getId()), new HashSet<>(legacy.stream().map(Asset::getId).toList()));
+            assertEquals(List.of(directlyAssigned.getId()), page.map(Asset::getId).getContent());
+            assertEquals(4, page.getTotalElements());
+            assertEquals(Set.of(parent.getId()),
+                    assetService.getParentIdsWithVisibleChildren(List.of(parent.getId()), viewer));
+        }
+
+        @Test
         void getByNfcIdAndCompany_withoutLicense_throwsForbidden() {
             Asset asset = createAsset("NFC");
             asset.setNfcId("NFC-SCAN");

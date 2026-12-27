@@ -3,6 +3,7 @@ package com.grash.controller;
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.dto.*;
 import com.grash.mapper.LocationMapper;
+import com.grash.model.Location;
 import com.grash.model.User;
 import com.grash.security.CurrentUser;
 import com.grash.service.LocationService;
@@ -22,6 +23,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import java.util.Collection;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @RestController
@@ -50,8 +52,11 @@ public class LocationController {
     @Deprecated
     public Collection<LocationShowDTO> getChildrenById(@Parameter(description = "Location ID") @PathVariable("id") Long id,
                                                        @Parameter(hidden = true) @CurrentUser User user) {
-        return locationService.getChildren(id, user).stream()
-                .map(location -> locationMapper.toShowDto(location, locationService))
+        Collection<Location> locations = locationService.getChildren(id, user);
+        Set<Long> parentIds = locationService.getParentIdsWithVisibleChildren(
+                locations.stream().map(Location::getId).toList(), user);
+        return locations.stream()
+                .map(location -> locationMapper.toTreeShowDto(location, parentIds))
                 .collect(Collectors.toList());
     }
 
@@ -60,8 +65,10 @@ public class LocationController {
     public Page<LocationShowDTO> getChildrenByIdPaginated(@PathVariable("id") Long id,
                                                           Pageable pageable,
                                                           @Parameter(hidden = true) @CurrentUser User user) {
-        return locationService.getChildrenPaginated(id, pageable, user)
-                .map(location -> locationMapper.toShowDto(location, locationService));
+        Page<Location> locations = locationService.getChildrenPaginated(id, pageable, user);
+        Set<Long> parentIds = locationService.getParentIdsWithVisibleChildren(
+                locations.getContent().stream().map(Location::getId).toList(), user);
+        return locations.map(location -> locationMapper.toTreeShowDto(location, parentIds));
     }
 
     @GetMapping("/mini")
