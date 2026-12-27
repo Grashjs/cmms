@@ -838,7 +838,6 @@ const ruJSON = {
   saved_view_applied: 'Представление «{{name}}» применено',
   no_saved_views: 'У вас пока нет сохранённых представлений.',
   delete_saved_view_confirmation: 'Удалить сохранённое представление «{{name}}»?',
-  try_again: 'Повторить попытку',
   required_files: 'Загрузите хотя бы один файл',
   required_file_name: 'Введите имя файла',
   add_files: 'Добавить файлы',

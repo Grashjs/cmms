@@ -781,7 +781,6 @@ const locale = {
   saved_view_applied: 'تم تطبيق طريقة العرض «{{name}}»',
   no_saved_views: 'ليست لديك طرق عرض محفوظة بعد.',
   delete_saved_view_confirmation: 'هل تريد حذف طريقة العرض المحفوظة «{{name}}»؟',
-  try_again: 'إعادة المحاولة',
   required_files: 'الرجاء تحميل ملف واحد على الأقل',
   required_file_name: 'الرجاء إدخال اسم الملف',
   add_files: 'إضافة الملفات',

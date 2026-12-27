@@ -794,7 +794,6 @@ const trJSON = {
   saved_view_applied: '“{{name}}” görünümü uygulandı',
   no_saved_views: 'Henüz kayıtlı görünümünüz yok.',
   delete_saved_view_confirmation: '“{{name}}” adlı kayıtlı görünüm silinsin mi?',
-  try_again: 'Tekrar dene',
   required_files: 'Lütfen en az bir dosya yükleyin',
   required_file_name: 'Lütfen bir dosya adı girin',
   add_files: 'Dosya Ekle',

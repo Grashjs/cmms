@@ -835,7 +835,6 @@ const locale = {
   saved_view_applied: 'Weergave ‘{{name}}’ toegepast',
   no_saved_views: 'Je hebt nog geen opgeslagen weergaven.',
   delete_saved_view_confirmation: 'Opgeslagen weergave ‘{{name}}’ verwijderen?',
-  try_again: 'Opnieuw proberen',
   required_files: 'Upload minimaal één bestand',
   required_file_name: 'Voer een bestandsnaam in',
   add_files: 'Bestanden toevoegen',

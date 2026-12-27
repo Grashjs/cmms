@@ -671,7 +671,6 @@ const locale = {
   saved_view_applied: '已应用视图“{{name}}”',
   no_saved_views: '你还没有保存任何视图。',
   delete_saved_view_confirmation: '要删除已保存的视图“{{name}}”吗？',
-  try_again: '重试',
   required_files: '至少上传一个文件',
   required_file_name: '输入文件名',
   add_files: '添加文件',

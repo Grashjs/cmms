@@ -833,7 +833,6 @@ const plJSON = {
   saved_view_applied: 'Zastosowano widok „{{name}}”',
   no_saved_views: 'Nie masz jeszcze zapisanych widoków.',
   delete_saved_view_confirmation: 'Usunąć zapisany widok „{{name}}”?',
-  try_again: 'Spróbuj ponownie',
   required_files: 'Prześlij przynajmniej jeden plik',
   required_file_name: 'Wprowadź nazwę pliku',
   add_files: 'Dodaj pliki',

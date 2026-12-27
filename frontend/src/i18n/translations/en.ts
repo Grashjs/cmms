@@ -803,7 +803,6 @@ const locale = {
   saved_view_applied: 'Applied view “{{name}}”',
   no_saved_views: 'You have no saved views yet.',
   delete_saved_view_confirmation: 'Delete the saved view “{{name}}”?',
-  try_again: 'Try again',
   required_files: 'Please upload at least a file',
   required_file_name: 'Please enter a file name',
   add_files: 'Add Files',

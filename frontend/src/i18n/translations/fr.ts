@@ -952,7 +952,6 @@ const frJSON = {
   saved_view_applied: 'Vue « {{name}} » appliquée',
   no_saved_views: 'Vous n’avez pas encore de vues enregistrées.',
   delete_saved_view_confirmation: 'Supprimer la vue enregistrée « {{name}} » ?',
-  try_again: 'Réessayer',
   required_files: 'Veuillez télécharger au moins un fichier',
   required_file_name: 'Veuillez entrer un nom de fichier',
   add_files: 'Ajouter des fichiers',

@@ -869,7 +869,6 @@ const deJSON = {
   saved_view_applied: 'Ansicht „{{name}}“ angewendet',
   no_saved_views: 'Sie haben noch keine gespeicherten Ansichten.',
   delete_saved_view_confirmation: 'Gespeicherte Ansicht „{{name}}“ löschen?',
-  try_again: 'Erneut versuchen',
   required_files: 'Bitte laden Sie mindestens eine Datei hoch',
   required_file_name: 'Bitte geben Sie einen Dateinamen ein',
   add_files: 'Dateien hinzufügen',

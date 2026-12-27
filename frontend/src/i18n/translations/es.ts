@@ -842,7 +842,6 @@ const esJSON = {
   saved_view_applied: 'Vista «{{name}}» aplicada',
   no_saved_views: 'Aún no tienes vistas guardadas.',
   delete_saved_view_confirmation: '¿Eliminar la vista guardada «{{name}}»?',
-  try_again: 'Volver a intentar',
   required_files: 'Por favor, suba al menos un archivo',
   required_file_name: 'Por favor, introduzca un nombre para el archivo',
   add_files: 'Agregar archivos',

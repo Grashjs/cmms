@@ -855,7 +855,6 @@ const ptBRJSON = {
   saved_view_applied: 'Visualização “{{name}}” aplicada',
   no_saved_views: 'Você ainda não tem visualizações salvas.',
   delete_saved_view_confirmation: 'Excluir a visualização salva “{{name}}”?',
-  try_again: 'Tentar novamente',
   required_files: 'Por favor, faça o upload de pelo menos um arquivo',
   required_file_name: 'Por favor, insira um nome de arquivo',
   add_files: 'Adicionar Arquivos',

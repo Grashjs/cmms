@@ -757,7 +757,6 @@ const locale = {
   saved_view_applied: 'A(z) „{{name}}” nézet alkalmazva',
   no_saved_views: 'Még nincsenek mentett nézetei.',
   delete_saved_view_confirmation: 'Törli a(z) „{{name}}” mentett nézetet?',
-  try_again: 'Újrapróbálkozás',
   required_files: 'Tölts fel legalább egy fájlt',
   required_file_name: 'Add meg a fájl nevét',
   add_files: 'Fájlok Hozzáadása',
