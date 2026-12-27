@@ -484,7 +484,7 @@ function PurchaseOrders() {
               ...getCustomFieldsValues(currentPurchaseOrder),
               vendor: currentPurchaseOrder?.vendor
                 ? {
-                    label: currentPurchaseOrder.vendor.name,
+                    label: currentPurchaseOrder.vendor.companyName,
                     value: currentPurchaseOrder.vendor.id.toString()
                   }
                 : null,
