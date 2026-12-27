@@ -317,6 +317,7 @@ const deJSON = {
   add_additional_cost: 'Zusätzliche Kosten hinzufügen',
   additional_costs: 'Zusätzliche Kosten',
   add_parts: 'Teile hinzufügen',
+  parts_load_failure: 'Die Teile konnten nicht geladen werden. Bitte vor dem Ändern erneut versuchen.',
   'wo.title_description': 'Geben Sie den Titel des Arbeitsauftrags ein',
   image: 'Bild',
   estimated_duration: 'Geschätzte Dauer in Stunden',

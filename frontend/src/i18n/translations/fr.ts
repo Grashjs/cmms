@@ -417,6 +417,7 @@ const frJSON = {
   add_additional_cost: 'Ajouter un coût supplémentaire',
   additional_costs: 'Coûts supplémentaires',
   add_parts: 'Ajouter des pièces',
+  parts_load_failure: "Les pièces n'ont pas pu être chargées. Réessayez avant de les modifier.",
   'wo.title_description': 'Entrez le titre du bon de travail',
   image: 'Image',
   estimated_duration: 'Durée estimée en heures',

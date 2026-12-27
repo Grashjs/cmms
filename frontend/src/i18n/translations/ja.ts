@@ -300,6 +300,7 @@ const locale = {
   add_additional_cost: '追加費用を追加',
   additional_costs: '追加費用',
   add_parts: '部品を追加',
+  parts_load_failure: '部品を読み込めませんでした。変更する前にもう一度お試しください。',
   'wo.title_description': '作業指示書のタイトルを入力してください',
   image: '画像',
   estimated_duration: '推定所要時間（時間）',

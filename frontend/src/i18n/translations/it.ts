@@ -312,6 +312,7 @@ const locale = {
   add_additional_cost: 'Aggiungi costo aggiuntivo',
   additional_costs: 'Costi aggiuntivi',
   add_parts: 'Aggiungi parti',
+  parts_load_failure: 'Impossibile caricare le parti. Riprova prima di modificarle.',
   'wo.title_description': "Inserisci il titolo dell'ordine di lavoro",
   image: 'Immagine',
   estimated_duration: 'Durata stimata in ore',

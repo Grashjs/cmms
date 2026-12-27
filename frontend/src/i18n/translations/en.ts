@@ -303,6 +303,7 @@ const locale = {
   add_additional_cost: 'Add additional Cost',
   additional_costs: 'Additional Costs',
   add_parts: 'Add Parts',
+  parts_load_failure: 'The parts could not be loaded. Try again before changing them.',
   'wo.title_description': 'Enter Work Order title',
   image: 'Image',
   estimated_duration: 'Estimated Duration in Hours',

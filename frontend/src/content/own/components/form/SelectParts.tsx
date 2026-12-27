@@ -28,12 +28,17 @@ import { getMultiParts } from "../../../../slices/multipart";
 import { matchesSearch } from '../../../../utils/search';
 
 interface SelectPartsProps {
-  /** When it returns a promise, the dialog can't be reopened until it settles: it would start from an outdated list. */
-  onChange: (parts: PartMiniDTO[]) => void | Promise<unknown>;
+  onChange: (parts: PartMiniDTO[]) => void;
   selected: number[];
+  /** While a save is pending the dialog can't be opened: it would start from an outdated list. */
+  saving?: boolean;
 }
 
-export default function SelectParts({ onChange, selected }: SelectPartsProps) {
+export default function SelectParts({
+  onChange,
+  selected,
+  saving = false
+}: SelectPartsProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
   const { partsMini } = useSelector((state) => state.parts);
@@ -43,7 +48,6 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchString, setSearchString] = useState<string>('');
   const [openModal, setOpenModal] = useState<boolean>(false);
-  const [saving, setSaving] = useState<boolean>(false);
   const [lastSelected, setLastSelected] = useState<number[]>(selected);
   const handleTabsChange = (_event: ChangeEvent<{}>, value: string): void => {
     setCurrentTab(value);
@@ -196,10 +200,7 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
             disabled={!selectedParts.length}
             onClick={() => {
               setOpenModal(false);
-              setSaving(true);
-              Promise.resolve(onChange(selectedParts)).finally(() =>
-                setSaving(false)
-              );
+              onChange(selectedParts);
             }}
           >
             {t('add_parts')}

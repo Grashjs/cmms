@@ -319,6 +319,7 @@ const locale = {
   add_additional_cost: 'Extra Költségek hozzáadása',
   additional_costs: 'Extra Költségek',
   add_parts: 'Alkatrészek Hozzáadása',
+  parts_load_failure: 'Az alkatrészek betöltése nem sikerült. Próbálja újra, mielőtt módosítja őket.',
   'wo.title_description': 'Add meg a Munkarendelés címét',
   image: 'Kép',
   estimated_duration: 'Becsült Időtartam Órákban',
