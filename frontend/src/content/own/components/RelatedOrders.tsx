@@ -250,14 +250,30 @@ export default function RelatedOrders({
         </Alert>
       )}
       {loading && (
-        <Typography role="status">{t('related_orders_loading')}</Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 64
+          }}
+        >
+          <CircularProgress
+            size={24}
+            aria-label={t('related_orders_loading')}
+          />
+        </Box>
       )}
       {!loading && !error && !related.length && (
-        <Typography>{t('no_results')}</Typography>
+        <Typography
+          sx={(theme) => ({ mt: 1, color: theme.colors.alpha.black[70] })}
+        >
+          {t('no_results')}
+        </Typography>
       )}
       <List>
         {related.map((order) => (
-          <ListItem key={order.id} disableGutters>
+          <ListItem key={order.id} disableGutters sx={{ columnGap: 1 }}>
             {readOnly ? (
               <Typography component="span">
                 {order.title ?? order.name} (#{order.id})
