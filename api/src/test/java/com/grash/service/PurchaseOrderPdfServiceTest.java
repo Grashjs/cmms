@@ -10,6 +10,7 @@ import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfTextExtractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
@@ -118,11 +119,13 @@ class PurchaseOrderPdfServiceTest {
     }
 
     @Test
-    void rejectsOtherCompanyBeforeLoadingParts() {
-        Company other = mock(Company.class);
-        when(other.getId()).thenReturn(2L);
-        order.setCompany(other);
-        assertThrows(CustomException.class, () -> pdfService.generate(5L, user));
+    void rejectsAnotherUsersOrderWithoutViewOthersPermissionBeforeLoadingParts() {
+        order.setCreatedBy(20L);
+        when(user.getRole().getViewOtherPermissions()).thenReturn(Set.of());
+
+        CustomException exception = assertThrows(CustomException.class, () -> pdfService.generate(5L, user));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getHttpStatus());
         verifyNoInteractions(quantities);
     }
 
