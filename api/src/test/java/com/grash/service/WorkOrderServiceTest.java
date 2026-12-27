@@ -3555,6 +3555,46 @@ class WorkOrderServiceTest {
 
             verify(notificationService).create(any(Notification.class));
         }
+
+        @Test
+        void requesterAccountDeleted_changesStatusWithoutNotifying() {
+            WorkOrder wo = buildWorkOrder(1L);
+            wo.setAsset(buildAsset(10L));
+            wo.setStatus(Status.OPEN);
+            wo.setFirstTimeToReact(null);
+            Request req = new Request();
+            req.setCreatedBy(5L);
+            req.setContact("requester@example.com");
+            wo.setParentRequest(req);
+
+            WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
+            dto.setBaseRevision(0L);
+            dto.setActiveTimerRuns(List.of());
+            dto.setFeedback("Completed on site");
+            dto.setStatus(Status.COMPLETE);
+
+            when(workOrderRepository.findForUpdate(1L, user.getCompany().getId())).thenReturn(Optional.of(wo));
+            when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
+                WorkOrder saved = inv.getArgument(0);
+                saved.setId(1L);
+                saved.setCompletedOn(new Date());
+                return saved;
+            });
+            when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
+            doNothing().when(em).refresh(any());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
+            when(userService.findById(5L)).thenReturn(Optional.empty());
+            generalPreferences.setWoUpdateForRequesters(true);
+
+            WorkOrder result = workOrderService.changeStatus(dto, 1L, user, "ios");
+
+            assertEquals(Status.COMPLETE, result.getStatus());
+            verify(userService).findById(5L);
+            verify(notificationService, never()).create(any(Notification.class));
+            verify(mailService, never()).sendMessageUsingThymeleafTemplate(any(), any(), anyMap(), any(), any(), any());
+        }
     }
 
     @Nested
