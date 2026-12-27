@@ -917,6 +917,7 @@ export const CustomSelect = ({
       return (
         <>
           <SelectTasksModal
+            hideAssignments={field.hideTaskAssignments}
             open={openTask}
             onClose={() => setOpenTask(false)}
             selected={fieldValue ?? []}

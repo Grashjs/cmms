@@ -17,6 +17,7 @@ import { MeterMiniDTO } from 'src/models/owns/meter';
 
 export type DraggableListProps = {
   tasks: Task[];
+  hideAssignments?: boolean;
   onDragEnd: OnDragEndResponder;
   onLabelChange: (value: string, id: number) => void;
   onTypeChange: (value: TaskType, id: number) => void;
@@ -30,6 +31,7 @@ export type DraggableListProps = {
 const DraggableTaskList = React.memo(
   ({
     tasks,
+    hideAssignments,
     onDragEnd,
     onLabelChange,
     onTypeChange,
@@ -44,10 +46,10 @@ const DraggableTaskList = React.memo(
     const { metersMini } = useSelector((state) => state.meters);
     const dispatch = useDispatch();
     useEffect(() => {
-      if (!usersMini.length) {
+      if (!hideAssignments && !usersMini.length) {
         dispatch(getUsersMini());
       }
-      if (!assetsMini.length) {
+      if (!hideAssignments && !assetsMini.length) {
         dispatch(getAssetsMini());
       }
       if (!metersMini.length) {
@@ -61,6 +63,7 @@ const DraggableTaskList = React.memo(
             <div ref={provided.innerRef} {...provided.droppableProps}>
               {tasks.map((item, index) => (
                 <DraggableTask
+                  hideAssignments={hideAssignments}
                   task={item}
                   index={index}
                   key={item.id}

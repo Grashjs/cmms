@@ -37,11 +37,18 @@ export const templateFormValues = (
   }))
 });
 
-const serializeTemplateTasks = (tasks: Task[] = []): TemplateTask[] =>
+const positiveId = (id?: number) =>
+  Number.isSafeInteger(id) && id > 0 ? id : undefined;
+
+const serializeTemplateTasks = (tasks: Task[] = [], includeAssignments = false) =>
   tasks.map(({ taskBase }) => ({
     label: taskBase.label,
     taskType: taskBase.taskType as TemplateTask['taskType'],
-    options: (taskBase.options ?? []).map(({ label }) => label)
+    options: (taskBase.options ?? []).map(({ label }) => label),
+    ...(includeAssignments && {
+      userId: positiveId(taskBase.user?.id),
+      assetId: positiveId(taskBase.asset?.id)
+    })
   }));
 
 const serializeTemplateParts = (parts: PartQuantityMiniDTO[] = []) =>
@@ -49,9 +56,10 @@ const serializeTemplateParts = (parts: PartQuantityMiniDTO[] = []) =>
 
 export const templateLines = (
   tasks?: Task[],
-  parts?: PartQuantityMiniDTO[]
+  parts?: PartQuantityMiniDTO[],
+  includeAssignments = false
 ) => {
-  const templateTasks = serializeTemplateTasks(tasks);
+  const templateTasks = serializeTemplateTasks(tasks, includeAssignments);
   const plannedParts = serializeTemplateParts(parts);
   if (
     templateTasks.some((task) => String(task.taskType) === 'METER') ||

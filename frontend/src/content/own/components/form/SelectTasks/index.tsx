@@ -38,6 +38,7 @@ import { MeterMiniDTO } from 'src/models/owns/meter';
 
 interface SelectTasksProps {
   selected: Task[];
+  hideAssignments?: boolean;
   infos?: { name: string; description: string; category: string };
   open: boolean;
   onClose: () => void;
@@ -47,6 +48,7 @@ interface SelectTasksProps {
 
 export default function SelectTasks({
                                       selected,
+                                      hideAssignments,
                                       onSelect,
                                       onClose,
                                       open,
@@ -342,6 +344,7 @@ export default function SelectTasks({
                   )}
                   <Grid item>
                     <DraggableTaskList
+                      hideAssignments={hideAssignments}
                       tasks={tasks}
                       onDragEnd={onDragEnd}
                       onLabelChange={onLabelChange}

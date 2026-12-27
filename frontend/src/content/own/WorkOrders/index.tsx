@@ -963,7 +963,7 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
                 fireGa4Event('first_wo_creation');
               let formattedValues = formatValues(values);
               if (selectedTemplate) {
-                const lines = templateLines(values.tasks, values.plannedParts);
+                const lines = templateLines(values.tasks, values.plannedParts, true);
                 if (!lines) {
                   showSnackBar(t('work_order_template_invalid_lines'), 'error');
                   return;

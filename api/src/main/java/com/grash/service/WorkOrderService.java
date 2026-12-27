@@ -15,7 +15,6 @@ import com.grash.exception.CustomException;
 import com.grash.factory.StorageServiceFactory;
 import com.grash.mapper.PreventiveMaintenanceMapper;
 import com.grash.mapper.WorkOrderMapper;
-import com.grash.dto.workOrder.WorkOrderTemplateDTO.TemplateTask;
 import com.grash.factory.MailServiceFactory;
 import com.grash.model.*;
 import com.grash.model.abstracts.Cost;
@@ -132,13 +131,36 @@ public class WorkOrderService {
         return create(workOrder, company, operationId, null);
     }
 
+    private TaskBase createTemplateTaskBase(WorkOrderPostDTO.TemplateCreationTask submitted, Company company) {
+        var templateTask = workOrderTemplateService.normalizeTask(submitted.definition());
+        TaskBase taskBase = new TaskBase();
+        taskBase.setCompany(company);
+        taskBase.setLabel(templateTask.label());
+        taskBase.setTaskType(templateTask.taskType());
+        for (String label : templateTask.options()) {
+            TaskOption taskOption = new TaskOption(label, taskBase);
+            taskOption.setCompany(company);
+            taskBase.getOptions().add(taskOption);
+        }
+        if (submitted.userId() != null) {
+            taskBase.setUser(userService.findByIdAndCompany(submitted.userId(), company.getId())
+                    .orElseThrow(() -> new CustomException("Template task assignee not found", HttpStatus.NOT_FOUND)));
+        }
+        if (submitted.assetId() != null) {
+            taskBase.setAsset(assetService.findByIdAndCompany(submitted.assetId(), company.getId())
+                    .orElseThrow(() -> new CustomException("Template task asset not found", HttpStatus.NOT_FOUND)));
+        }
+        return taskBase;
+    }
+
     private WorkOrder create(WorkOrder workOrder, Company company, UUID operationId, User templateUser) {
         checkUsageBasedLimit(company);
         WorkOrderPostDTO templateRequest = templateUser != null && workOrder instanceof WorkOrderPostDTO submitted
                 ? submitted : null;
         var plannedParts = templateRequest != null ? templateRequest.getPlannedParts() : null;
-        List<TemplateTask> templateTasks = templateRequest != null && templateRequest.getTemplateTasks() != null
-                ? workOrderTemplateService.normalizeTasks(templateRequest.getTemplateTasks()) : List.of();
+        List<TaskBase> templateTasks = templateRequest != null && templateRequest.getTemplateTasks() != null
+                ? templateRequest.getTemplateTasks().stream().map(task -> createTemplateTaskBase(task, company)).toList()
+                : List.of();
         Map<Long, Part> templateParts = plannedParts == null ? Map.of()
                 : workOrderTemplateService.validateParts(company.getId(), plannedParts, true);
         if (plannedParts != null) {
@@ -171,16 +193,7 @@ public class WorkOrderService {
         Sanitizer.sanitizeWorkOrder(workOrder);
 
         WorkOrder savedWorkOrder = workOrderRepository.saveAndFlush(workOrder);
-        for (var templateTask : templateTasks) {
-            TaskBase taskBase = new TaskBase();
-            taskBase.setCompany(company);
-            taskBase.setLabel(templateTask.label());
-            taskBase.setTaskType(templateTask.taskType());
-            for (String label : templateTask.options()) {
-                TaskOption taskOption = new TaskOption(label, taskBase);
-                taskOption.setCompany(company);
-                taskBase.getOptions().add(taskOption);
-            }
+        for (TaskBase taskBase : templateTasks) {
             em.persist(taskBase);
             taskService.create(taskBase, savedWorkOrder, null);
         }

@@ -131,16 +131,18 @@ public class WorkOrderTemplateService {
     }
 
     public List<TemplateTask> normalizeTasks(List<TemplateTask> tasks) {
-        return tasks.stream().map(task -> {
-            List<String> options = task.options().stream().map(WorkOrderTemplateService::cleanRequired).toList();
-            if (task.taskType() == TaskType.METER
-                    || (task.taskType() == TaskType.MULTIPLE && (options.size() < 2
-                        || options.stream().distinct().count() != options.size()))
-                    || (task.taskType() != TaskType.MULTIPLE && !options.isEmpty())) {
-                throw new CustomException("Invalid template task type or options", HttpStatus.BAD_REQUEST);
-            }
-            return new TemplateTask(cleanRequired(task.label()), task.taskType(), options);
-        }).toList();
+        return tasks.stream().map(this::normalizeTask).toList();
+    }
+
+    TemplateTask normalizeTask(TemplateTask task) {
+        List<String> options = task.options().stream().map(WorkOrderTemplateService::cleanRequired).toList();
+        if (task.taskType() == TaskType.METER
+                || (task.taskType() == TaskType.MULTIPLE && (options.size() < 2
+                    || options.stream().distinct().count() != options.size()))
+                || (task.taskType() != TaskType.MULTIPLE && !options.isEmpty())) {
+            throw new CustomException("Invalid template task type or options", HttpStatus.BAD_REQUEST);
+        }
+        return new TemplateTask(cleanRequired(task.label()), task.taskType(), options);
     }
 
     private static String cleanRequired(String text) {

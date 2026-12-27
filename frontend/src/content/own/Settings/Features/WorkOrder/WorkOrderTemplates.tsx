@@ -10,6 +10,7 @@ import {
   Switch,
   Typography
 } from '@mui/material';
+import * as Yup from 'yup';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useAuth from 'src/hooks/useAuth';
@@ -27,6 +28,26 @@ import {
   templateFormValues
 } from 'src/content/own/WorkOrders/templateFormValues';
 import SettingsSection from '../../components/SettingsSection';
+
+const templateValidation = Yup.object({
+  name: Yup.string().trim().required(),
+  title: Yup.string().trim().required(),
+  description: Yup.string(),
+  priority: Yup.object({
+    value: Yup.string().oneOf(['HIGH', 'MEDIUM', 'LOW', 'NONE']).required()
+  }).default(undefined).nullable(),
+  tasks: Yup.array().of(Yup.object({
+    taskBase: Yup.object({
+      label: Yup.string(),
+      taskType: Yup.string().required(),
+      options: Yup.array().of(Yup.object({ label: Yup.string() }))
+    })
+  })),
+  plannedParts: Yup.array().of(Yup.object({
+    part: Yup.object({ id: Yup.number().required() }),
+    quantity: Yup.number().required()
+  }))
+});
 
 export default function WorkOrderTemplates() {
   const { t } = useTranslation();
@@ -58,7 +79,7 @@ export default function WorkOrderTemplates() {
       type: 'select',
       type2: 'priority'
     },
-    { name: 'tasks', label: t('tasks'), type: 'select', type2: 'task' },
+    { name: 'tasks', label: t('tasks'), type: 'select', type2: 'task', hideTaskAssignments: true },
     { name: 'plannedParts', label: t('parts'), type: 'partQuantity' }
   ];
 
@@ -155,6 +176,7 @@ export default function WorkOrderTemplates() {
           {editing !== undefined && (
             <Form
               fields={fields}
+              validation={templateValidation}
               values={
                 editing
                   ? {

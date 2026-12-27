@@ -2,6 +2,7 @@ package com.grash.integration;
 
 import com.grash.dto.workOrder.WorkOrderTemplateDTO;
 import com.grash.dto.workOrder.WorkOrderPostDTO;
+import com.grash.dto.workOrder.WorkOrderPostDTO.TemplateCreationTask;
 import com.grash.dto.workOrder.WorkOrderTemplateDTO.PlannedPart;
 import com.grash.dto.workOrder.WorkOrderTemplateDTO.TemplateTask;
 import com.grash.exception.CustomException;
@@ -117,7 +118,11 @@ class WorkOrderTemplateIntegrationTest extends AbstractIntegrationTest {
         templates.setRequired(admin, true);
         Helper.setCurrentUser(admin);
 
-        WorkOrder first = workOrders.createByUser(templateOrder(template.id(), plannedPart), admin);
+        Asset asset = asset(admin.getCompany());
+        var assignedOrder = templateOrder(template.id(), plannedPart);
+        assignedOrder.setTemplateTasks(List.of(new TemplateCreationTask(
+                "Inspect seal", TaskType.MULTIPLE, List.of("Dry", "Leaking"), admin.getId(), asset.getId())));
+        WorkOrder first = workOrders.createByUser(assignedOrder, admin);
         WorkOrder second = workOrders.createByUser(templateOrder(template.id(), plannedPart), admin);
         entityManager.flush();
         entityManager.clear();
@@ -127,6 +132,10 @@ class WorkOrderTemplateIntegrationTest extends AbstractIntegrationTest {
         var firstPart = partQuantities.findByWorkOrder_Id(first.getId()).iterator().next();
         var secondPart = partQuantities.findByWorkOrder_Id(second.getId()).iterator().next();
         assertEquals(Status.OPEN, first.getStatus());
+        assertEquals(admin.getId(), firstTask.getTaskBase().getUser().getId());
+        assertEquals(asset.getId(), firstTask.getTaskBase().getAsset().getId());
+        assertNull(secondTask.getTaskBase().getUser());
+        assertNull(secondTask.getTaskBase().getAsset());
         assertNotEquals(firstTask.getId(), secondTask.getId());
         assertNotEquals(firstTask.getTaskBase().getId(), secondTask.getTaskBase().getId());
         assertNotEquals(firstPart.getId(), secondPart.getId());
@@ -134,12 +143,50 @@ class WorkOrderTemplateIntegrationTest extends AbstractIntegrationTest {
         assertEquals(6, entityManager.find(Part.class, part.getId()).getQuantity());
     }
 
+    @Test
+    void rejectsTaskAssignmentsFromAnotherCompanyBeforeSaving() {
+        User admin = user("assignment-admin", RoleCode.ADMIN, company("Assignment company"));
+        Company foreignCompany = company("Foreign assignment company");
+        User foreignUser = user("foreign-assignee", RoleCode.ADMIN, foreignCompany);
+        Asset foreignAsset = asset(foreignCompany);
+        var template = templates.save(admin, null, definition()).templates().get(0);
+        Helper.setCurrentUser(admin);
+        var order = new WorkOrderPostDTO();
+        order.setTitle("Foreign assignment must not save");
+        order.setTemplateId(template.id());
+        var task = definition().tasks().get(0);
+        Long workOrderCount = entityManager.createQuery("select count(wo) from WorkOrder wo", Long.class)
+                .getSingleResult();
+
+        order.setTemplateTasks(List.of(new TemplateCreationTask(
+                task.label(), task.taskType(), task.options(), foreignUser.getId(), null)));
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(CustomException.class, () -> workOrders.createByUser(order, admin)).getHttpStatus());
+
+        order.setTemplateTasks(List.of(new TemplateCreationTask(
+                task.label(), task.taskType(), task.options(), null, foreignAsset.getId())));
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(CustomException.class, () -> workOrders.createByUser(order, admin)).getHttpStatus());
+        assertEquals(workOrderCount, entityManager.createQuery("select count(wo) from WorkOrder wo", Long.class)
+                .getSingleResult());
+    }
+
+    private Asset asset(Company company) {
+        Asset asset = new Asset();
+        asset.setName("Inspection pump");
+        asset.setCompany(company);
+        entityManager.persist(asset);
+        return asset;
+    }
+
     private WorkOrderPostDTO templateOrder(Long templateId, PlannedPart plannedPart) {
         var workOrder = new WorkOrderPostDTO();
         workOrder.setTitle("Pump inspection");
         workOrder.setStatus(Status.COMPLETE);
         workOrder.setTemplateId(templateId);
-        workOrder.setTemplateTasks(definition().tasks());
+        var task = definition().tasks().get(0);
+        workOrder.setTemplateTasks(List.of(new TemplateCreationTask(
+                task.label(), task.taskType(), task.options(), null, null)));
         workOrder.setPlannedParts(List.of(plannedPart));
         return workOrder;
     }

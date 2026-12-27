@@ -34,6 +34,7 @@ const useStyles = makeStyles({
 
 export type DraggableListItemProps = {
   task: Task;
+  hideAssignments?: boolean;
   index: number;
   onLabelChange: (value: string, id: number) => void;
   onTypeChange: (value: TaskType, id: number) => void;
@@ -49,6 +50,7 @@ export type DraggableListItemProps = {
 
 const DraggableListItem = ({
                              task,
+                             hideAssignments,
                              index,
                              onLabelChange,
                              onTypeChange,
@@ -191,9 +193,11 @@ const DraggableListItem = ({
                   <IconButton onClick={() => onRemove(task.id)}>
                     <DoDisturbOnTwoToneIcon color="error" />
                   </IconButton>
-                  <IconButton onClick={handleOpenMenu}>
-                    <MoreVertTwoToneIcon />
-                  </IconButton>
+                  {!hideAssignments && (
+                    <IconButton onClick={handleOpenMenu}>
+                      <MoreVertTwoToneIcon />
+                    </IconButton>
+                  )}
                 </Box>
               </Box>
               <Collapse
@@ -211,7 +215,7 @@ const DraggableListItem = ({
                     ml: 2
                   }}
                 >
-                  {openAssignUser && (
+                  {!hideAssignments && openAssignUser && (
                     <Select
                       sx={{ mt: 1 }}
                       onChange={(event) =>
@@ -235,7 +239,7 @@ const DraggableListItem = ({
                       ))}
                     </Select>
                   )}
-                  {openAssignAsset && (
+                  {!hideAssignments && openAssignAsset && (
                     <Select
                       sx={{ mt: 1 }}
                       onChange={(event) =>
