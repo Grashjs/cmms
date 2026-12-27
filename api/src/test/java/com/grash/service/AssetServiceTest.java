@@ -889,7 +889,7 @@ class AssetServiceTest {
         @Test
         void rootIdForClient_returnsTopLevelAssets() {
             Asset asset = buildAsset(1L);
-            when(assetRepository.findByCompany_IdAndParentAssetIsNull(1L, Pageable.unpaged()))
+            when(assetRepository.findVisibleTreeAssets(1L, 0L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(asset)));
 
             List<Asset> result = assetService.findChildren(0L, user, Pageable.unpaged());
@@ -912,7 +912,7 @@ class AssetServiceTest {
             Asset asset = buildAsset(5L);
             Asset child = buildAsset(6L);
             when(assetRepository.findById(5L)).thenReturn(Optional.of(asset));
-            when(assetRepository.findByParentAsset_Id(5L, Pageable.unpaged()))
+            when(assetRepository.findVisibleTreeAssets(1L, 5L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(child)));
 
             List<Asset> result = assetService.findChildren(5L, user, Pageable.unpaged());
@@ -1686,7 +1686,7 @@ class AssetServiceTest {
         @Test
         void rootIdForClient_returnsTopLevelAssets() {
             Asset asset = buildAsset(1L);
-            when(assetRepository.findByCompany_IdAndParentAssetIsNull(1L, Pageable.unpaged()))
+            when(assetRepository.findVisibleTreeAssets(1L, 0L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(asset)));
 
             Page<Asset> result = assetService.findChildrenPaginated(0L, user, Pageable.unpaged());
@@ -1709,12 +1709,28 @@ class AssetServiceTest {
             Asset asset = buildAsset(5L);
             Asset child = buildAsset(6L);
             when(assetRepository.findById(5L)).thenReturn(Optional.of(asset));
-            when(assetRepository.findByParentAsset_Id(5L, Pageable.unpaged()))
+            when(assetRepository.findVisibleTreeAssets(1L, 5L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(child)));
 
             Page<Asset> result = assetService.findChildrenPaginated(5L, user, Pageable.unpaged());
 
             assertEquals(Collections.singletonList(child), result.getContent());
+        }
+
+        @Test
+        void invisibleParent_throwsForbiddenWithoutQueryingChildren() {
+            Role viewOnly = restrictedRole();
+            viewOnly.getViewPermissions().add(PermissionEntity.ASSETS);
+            user.setRole(viewOnly);
+            Asset parent = buildAsset(5L);
+            parent.setCreatedBy(99L);
+            when(assetRepository.findById(5L)).thenReturn(Optional.of(parent));
+
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> assetService.findChildrenPaginated(5L, user, Pageable.unpaged()));
+
+            assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
+            verifyNoMoreInteractions(assetRepository);
         }
     }
 

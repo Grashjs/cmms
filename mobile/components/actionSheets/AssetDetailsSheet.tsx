@@ -18,6 +18,7 @@ export default function AssetDetailsSheet(
     onCreateChildAsset: () => void;
     onDelete: () => void;
     asset: AssetDTO;
+    offlineCreation?: boolean;
   }>
 ) {
   const { t } = useTranslation();
@@ -29,7 +30,9 @@ export default function AssetDetailsSheet(
       title: t('edit'),
       icon: 'pencil',
       onPress: props.payload.onEdit,
-      visible: hasEditPermission(PermissionEntity.ASSETS, props.payload.asset)
+      visible:
+        !props.payload.offlineCreation &&
+        hasEditPermission(PermissionEntity.ASSETS, props.payload.asset)
     },
     {
       title: t('create_work_order'),
@@ -41,14 +44,18 @@ export default function AssetDetailsSheet(
       title: t('create_child_asset'),
       icon: 'package-variant-closed',
       onPress: props.payload.onCreateChildAsset,
-      visible: hasCreatePermission(PermissionEntity.ASSETS)
+      visible:
+        !props.payload.offlineCreation &&
+        hasCreatePermission(PermissionEntity.ASSETS)
     },
     {
       title: t('to_delete'),
       icon: 'delete-outline',
       onPress: props.payload.onDelete,
       color: theme.colors.error,
-      visible: hasDeletePermission(PermissionEntity.ASSETS, props.payload.asset)
+      visible:
+        !props.payload.offlineCreation &&
+        hasDeletePermission(PermissionEntity.ASSETS, props.payload.asset)
     }
   ];
 
