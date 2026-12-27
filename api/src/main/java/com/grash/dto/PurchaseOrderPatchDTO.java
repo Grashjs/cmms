@@ -2,12 +2,14 @@ package com.grash.dto;
 
 import com.grash.model.PurchaseOrderCategory;
 import com.grash.model.Vendor;
+import com.grash.dto.cutomField.CustomFieldValuePostDTO;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.Date;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -67,5 +69,5 @@ public class PurchaseOrderPatchDTO {
     @Schema(description = "Vendor reference", implementation = IdDTO.class)
     private Vendor vendor;
 
-    // private Company requesterInformation;
+    private List<CustomFieldValuePostDTO> customFields;
 }

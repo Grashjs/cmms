@@ -66,7 +66,9 @@ public class ScheduleController {
             if (!savedSchedule.getPreventiveMaintenance().canBeEditedBy(user))
                 throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
             Schedule updatedSchedule = scheduleService.update(id, schedule);
-            scheduleService.reScheduleWorkOrder(updatedSchedule);
+            // A user edit must not be paused again for being stale: editing is how a paused preventive
+            // maintenance is reactivated (PreventiveMaintenanceService.patch enables its schedule).
+            scheduleService.reScheduleWorkOrder(updatedSchedule, false);
             return updatedSchedule;
         } else throw new CustomException("Schedule not found", HttpStatus.NOT_FOUND);
     }

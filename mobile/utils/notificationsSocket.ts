@@ -44,8 +44,13 @@ export function createNotificationsClient<T>({
     heartbeatOutgoing: 10000,
     debug: () => {},
     beforeConnect: async () => {
-      const token = await getToken();
+      const token = await Promise.resolve()
+        .then(getToken)
+        .catch(() => null);
       client.connectHeaders = token ? { token } : {};
+      // STOMP checks whether the client is active after beforeConnect returns.
+      // Do not open a socket without credentials, including during logout.
+      if (!token) await client.deactivate();
     },
     onConnect: (_frame: IFrame) => {
       client.subscribe(destination, (message: IMessage) => {

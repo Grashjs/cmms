@@ -8,11 +8,12 @@ interface CustomSwitchProps {
   name: string;
   handleChange: (event: ChangeEvent<HTMLInputElement>) => void;
   checked: boolean;
+  disabled?: boolean;
   sx?: SxProps<Theme>;
   titleSx?: SxProps<Theme>;
 }
 export default function CustomSwitch(props: CustomSwitchProps) {
-  const { name, title, description, handleChange, checked, sx, titleSx } =
+  const { name, title, description, handleChange, checked, disabled, sx, titleSx } =
     props;
   return (
     <Grid item xs={12} sx={{ mb: 2, ...sx }}>
@@ -20,6 +21,7 @@ export default function CustomSwitch(props: CustomSwitchProps) {
         <Field
           onChange={handleChange}
           checked={checked}
+          disabled={disabled}
           as={Switch}
           name={name}
         />

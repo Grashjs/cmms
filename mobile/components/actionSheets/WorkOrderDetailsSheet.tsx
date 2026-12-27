@@ -12,9 +12,9 @@ import CustomActionSheet, {
 export default function WorkOrderDetailsSheet(
   props: SheetProps<{
     onEdit: () => void;
-    onGenerateReport: () => void;
-    onOpenArchive: () => void;
-    onDelete: () => void;
+    onGenerateReport?: () => void;
+    onOpenArchive?: () => void;
+    onDelete?: () => void;
     workOrder: WorkOrder;
   }>
 ) {
@@ -35,13 +35,13 @@ export default function WorkOrderDetailsSheet(
       title: t('to_export'),
       icon: 'download-outline',
       onPress: props.payload.onGenerateReport,
-      visible: true
+      visible: !!props.payload.onGenerateReport
     },
     {
       title: t('archive'),
       icon: 'archive-outline',
       onPress: props.payload.onOpenArchive,
-      visible: hasEditPermission(
+      visible: !!props.payload.onOpenArchive && hasEditPermission(
         PermissionEntity.WORK_ORDERS,
         props.payload.workOrder
       )
@@ -51,7 +51,7 @@ export default function WorkOrderDetailsSheet(
       icon: 'delete-outline',
       onPress: props.payload.onDelete,
       color: theme.colors.error,
-      visible: hasDeletePermission(
+      visible: !!props.payload.onDelete && hasDeletePermission(
         PermissionEntity.WORK_ORDERS,
         props.payload.workOrder
       )

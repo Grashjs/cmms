@@ -54,6 +54,23 @@ describe('createNotificationsClient', () => {
     expect(client.connectHeaders).toEqual({ token: 'refreshed' });
   });
 
+  it.each([
+    () => null,
+    () => Promise.reject(new Error('Credentials unavailable'))
+  ])(
+    'stops before connecting without credentials',
+    async (readWithoutToken) => {
+      let getToken: () => string | null | Promise<string | null> = () => 'old';
+      const client = create({ getToken: () => getToken() });
+      await client.config.beforeConnect();
+      expect(client.connectHeaders).toEqual({ token: 'old' });
+      getToken = readWithoutToken;
+      await client.config.beforeConnect();
+      expect(client.connectHeaders).toEqual({});
+      expect(client.deactivate).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('subscribes on every connection and only calls onReconnect after the first', () => {
     const onReconnect = jest.fn();
     const onNotification = jest.fn();
