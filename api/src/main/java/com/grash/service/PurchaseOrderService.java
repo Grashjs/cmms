@@ -66,7 +66,7 @@ public class PurchaseOrderService {
     private void setCustomFields(PurchaseOrder purchaseOrder, List<CustomFieldValuePostDTO> submitted) {
         customFieldValueService.setCustomFields(purchaseOrder, purchaseOrder.getCustomFieldValues(), submitted,
                 purchaseOrder.getCompany(), CustomFieldEntityType.PURCHASE_REQUEST,
-                value -> value.setPurchaseOrder(purchaseOrder), true);
+                value -> value.setPurchaseOrder(purchaseOrder));
     }
 
     public Collection<PurchaseOrder> getAll() {
