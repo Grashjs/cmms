@@ -39,8 +39,7 @@ import {
   getUserInfos,
   getUserSettings
 } from '../utils/userApi';
-import SockJS from 'sockjs-client';
-import { Stomp } from '@stomp/stompjs';
+import { createNotificationsClient } from '../utils/notificationsSocket';
 import UserSettings from '../models/userSettings';
 import CompanySettings from '../models/companySettings';
 import { GeneralPreferences } from '../models/generalPreferences';
@@ -60,7 +59,10 @@ import analytics from '@react-native-firebase/analytics';
 import { useDispatch } from '../store';
 import { revertAll } from '../utils/redux';
 import { getApiUrl } from '../config';
-import { newReceivedNotification } from '../slices/notification';
+import {
+  getNotifications,
+  newReceivedNotification
+} from '../slices/notification';
 import Notification from '../models/notification';
 import { getMobileOverviewStats } from '../slices/analytics/workOrder';
 import Meter from '../models/meter';
@@ -579,6 +581,10 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   const appState = useRef(AppState.currentState);
   const [openedSettings, setOpenedSettings] = useState<boolean>(false);
   const globalDispatch = useDispatch();
+  // Read through a ref so the notifications socket does not need to be
+  // recreated (or race) when the user settings change.
+  const userSettingsRef = useRef<UserSettings | null>(null);
+  userSettingsRef.current = state.userSettings;
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (
@@ -600,42 +606,90 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
       subscription.remove();
     };
   }, [openedSettings]);
+  const userId = state?.user?.id;
+  const userEmail = state?.user?.email;
+  const localSession = state.localSession;
   useEffect(() => {
-    if (!state.user || state.localSession) return;
-    const email = state.user.email;
-    const statsForAssignedWorkOrders = state.userSettings?.statsForAssignedWorkOrders;
+    if (!userId || !userEmail || localSession) return;
     const generation = sessionGeneration();
-    let active = true;
-    let client: ReturnType<typeof Stomp.over>;
+    let cancelled = false;
+    let restarting = false;
+    let client: ReturnType<typeof createNotificationsClient> | null = null;
     const isCurrent = () =>
-      active && generation === sessionGeneration() && !sessionChangeInProgress();
-    const registerStompClient = async () => {
+      !cancelled &&
+      generation === sessionGeneration() &&
+      !sessionChangeInProgress();
+    const refreshOverviewStats = () => {
+      const statsForAssignedWorkOrders =
+        userSettingsRef.current?.statsForAssignedWorkOrders;
+      if (statsForAssignedWorkOrders !== undefined)
+        globalDispatch(getMobileOverviewStats(statsForAssignedWorkOrders));
+    };
+    const connect = async () => {
       const currentApiUrl = await getApiUrl();
       if (!isCurrent()) return;
-      const credentials = await getCredentials(currentApiUrl);
-      if (!isCurrent() || !credentials?.accessToken) return;
-      client = Stomp.over(new SockJS(`${currentApiUrl}ws`));
-      client.connect({ token: credentials.accessToken }, () => {
-        if (!isCurrent()) {
-          void client.deactivate();
-          return;
-        }
-        client.subscribe(`/user/${email}/notifications`, (message) => {
+      client = createNotificationsClient<Notification>({
+        apiUrl: currentApiUrl,
+        getToken: async () => {
+          if (!isCurrent()) return null;
+          const credentials = await getCredentials(currentApiUrl);
+          return isCurrent() ? credentials?.accessToken ?? null : null;
+        },
+        destination: `/user/${userEmail}/notifications`,
+        onNotification: (notification) => {
           if (!isCurrent()) return;
-          const notification: Notification = JSON.parse(message.body);
           globalDispatch(newReceivedNotification(notification));
-          if (notification.notificationType === 'WORK_ORDER' &&
-              statsForAssignedWorkOrders !== undefined)
-            globalDispatch(getMobileOverviewStats(statsForAssignedWorkOrders));
-        });
+          if (notification.notificationType === 'WORK_ORDER')
+            refreshOverviewStats();
+        },
+        // Notifications sent while disconnected were not pushed: refetch them.
+        onReconnect: () => {
+          if (!isCurrent()) return;
+          globalDispatch(
+            getNotifications({
+              filterFields: [],
+              pageSize: 15,
+              pageNum: 0,
+              direction: 'DESC'
+            })
+          );
+          refreshOverviewStats();
+        }
       });
     };
-    void registerStompClient().catch(() => undefined);
+    void connect().catch(() => undefined);
+    // The OS suspends or kills the socket in background. When the app comes
+    // back, reconnect right away instead of waiting for the next retry.
+    const appStateSubscription = AppState.addEventListener(
+      'change',
+      (nextAppState) => {
+        if (
+          nextAppState === 'active' &&
+          client &&
+          !client.connected &&
+          !restarting &&
+          isCurrent()
+        ) {
+          const current = client;
+          restarting = true;
+          void current
+            .deactivate()
+            .then(() => {
+              if (isCurrent()) current.activate();
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              restarting = false;
+            });
+        }
+      }
+    );
     return () => {
-      active = false;
+      cancelled = true;
+      appStateSubscription.remove();
       void client?.deactivate();
     };
-  }, [state.user?.id, state.user?.email, state.userSettings?.statsForAssignedWorkOrders, state.localSession]);
+  }, [userId, userEmail, localSession, globalDispatch]);
   const switchLanguage = ({ lng }: { lng: any }) => {
     internationalization.changeLanguage(lng);
   };
