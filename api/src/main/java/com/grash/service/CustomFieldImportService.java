@@ -9,14 +9,9 @@ import com.grash.model.CustomField;
 import com.grash.model.CustomFieldValue;
 import com.grash.model.enums.ImportEntity;
 import com.grash.repository.CustomFieldRepository;
-import com.grash.utils.Sanitizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
-import java.net.URI;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Consumer;
@@ -81,36 +76,8 @@ public class CustomFieldImportService {
     }
 
     private String normalize(CustomField field, String rawValue, int row) {
-        String value = rawValue.strip();
         try {
-            return switch (field.getFieldType()) {
-                case SHORT_TEXT, LONG_TEXT -> {
-                    String cleaned = Sanitizer.cleanText(value);
-                    if (cleaned.isBlank()) throw new IllegalArgumentException();
-                    yield cleaned;
-                }
-                case NUMBER -> {
-                    if (!Double.isFinite(new BigDecimal(value).doubleValue())) throw new IllegalArgumentException();
-                    yield value;
-                }
-                case SINGLE_CHOICE -> {
-                    if (field.getOptions() != null && field.getOptions().contains(rawValue)) yield rawValue;
-                    if (field.getOptions() == null || !field.getOptions().contains(value)) {
-                        throw new IllegalArgumentException();
-                    }
-                    yield value;
-                }
-                case DATE -> LocalDate.parse(value).toString();
-                case DATE_TIME -> OffsetDateTime.parse(value).toInstant().toString();
-                case LINK -> {
-                    URI uri = URI.create(value);
-                    if (uri.getHost() == null || !("https".equalsIgnoreCase(uri.getScheme())
-                            || "http".equalsIgnoreCase(uri.getScheme()))) {
-                        throw new IllegalArgumentException();
-                    }
-                    yield value;
-                }
-            };
+            return CustomFieldValueNormalizer.normalize(field, rawValue);
         } catch (IllegalArgumentException | DateTimeParseException e) {
             String expected = switch (field.getFieldType()) {
                 case SHORT_TEXT, LONG_TEXT -> "non-empty text";

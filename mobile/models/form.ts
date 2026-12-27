@@ -46,6 +46,7 @@ export interface IField {
   name: string;
   withTime?: boolean;
   placeholder?: string;
+  showEmptyDateIcon?: boolean;
   fileType?: 'file' | 'image';
   helperText?: string;
   fullWidth?: boolean;

@@ -11,6 +11,7 @@ import com.grash.mapper.FileMapper;
 import com.grash.mapper.WorkOrderMapper;
 import com.grash.model.*;
 import com.grash.model.enums.PermissionEntity;
+import com.grash.model.enums.RoleCode;
 import com.grash.model.enums.RoleType;
 import com.grash.service.*;
 import com.grash.utils.TenantAspectUtils;
@@ -141,9 +142,11 @@ public class WorkOrderController {
     @PreAuthorize("hasRole('ROLE_CLIENT')")
     public WorkOrderShowDTO patch(@Parameter(description = "Work order fields to update") @Valid @RequestBody WorkOrderPatchDTO
                                           workOrder, @PathVariable("id") Long id,
+                                  @RequestParam(value = "attachmentsOnly", defaultValue = "false") boolean attachmentsOnly,
                                   HttpServletRequest req) {
         User user = userService.whoami(req);
-        WorkOrder patchedWorkOrder = workOrderService.patch(id, workOrder, user);
+        WorkOrder patchedWorkOrder = attachmentsOnly ? workOrderService.patch(id, workOrder, user, true)
+                : workOrderService.patch(id, workOrder, user);
         return workOrderMapper.toShowDto(patchedWorkOrder);
     }
 

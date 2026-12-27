@@ -3,12 +3,14 @@ package com.grash.dto;
 import com.grash.model.PurchaseOrderCategory;
 import com.grash.model.Vendor;
 import com.grash.model.enums.ApprovalStatus;
+import com.grash.dto.cutomField.CustomFieldValueShowDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.Collection;
 import java.util.Date;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -74,5 +76,7 @@ public class PurchaseOrderShowDTO extends AuditShowDTO {
 
     @Schema(description = "Part quantities in the purchase order")
     private Collection<PartQuantityShowDTO> partQuantities;
+
+    private List<CustomFieldValueShowDTO> customFieldValues;
 
 }

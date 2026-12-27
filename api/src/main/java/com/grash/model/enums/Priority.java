@@ -4,10 +4,18 @@ import java.util.Arrays;
 import java.util.List;
 
 public enum Priority {
-    NONE(Arrays.asList("None", "Aucune")),
-    LOW(Arrays.asList("Low", "Basse")),
-    MEDIUM(Arrays.asList("Medium", "Moyenne")),
-    HIGH(Arrays.asList("High", "Haute"));
+    NONE(Arrays.asList(
+            "None", "Aucune", "لا شيء", "Nema", "Keine", "Ninguna", "Nincs", "Nessuna", "なし", "Geen", "Brak",
+            "Nenhum", "Нет", "Ingen", "Hiçbiri")),
+    LOW(Arrays.asList(
+            "Low", "Basse", "منخفض", "Nizak", "Niedrig", "Baja", "Alacsony", "Bassa", "低", "Laag", "Niski",
+            "Baixa", "Низкий", "Låg", "Düşük")),
+    MEDIUM(Arrays.asList(
+            "Medium", "Moyenne", "متوسط", "Srednji", "Media", "Közepes", "中", "Gemiddeld", "Średni", "Média",
+            "Средний", "Medel", "Orta")),
+    HIGH(Arrays.asList(
+            "High", "Haute", "مرتفع", "Visok", "Hoch", "Alta", "Magas", "高", "Hoog", "Wysoki", "Высокий",
+            "Hög", "Yüksek"));
 
     private final List<String> strings;
 
