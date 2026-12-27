@@ -57,6 +57,7 @@ import {
   deleteWorkOrder,
   editWorkOrder,
   workOrderAttachmentChanges,
+  clearSingleWorkOrder,
   getSingleWorkOrder,
   getWorkOrders
 } from '../../../slices/workOrder';
@@ -398,6 +399,12 @@ function WorkOrders() {
     }
   }, [workOrderId]);
 
+  // Forget the separately fetched work order once the drawer is closed: when reopened from the
+  // list, the row is the up to date copy
+  useEffect(() => {
+    if (!openDrawer && !openDrawerForSingleWO) dispatch(clearSingleWorkOrder());
+  }, [openDrawer, openDrawerForSingleWO]);
+
   //see changes in ui on edit
   useEffect(() => {
     if (singleWorkOrder || workOrders.content.length) {
@@ -406,7 +413,11 @@ function WorkOrders() {
       );
       const updatedWorkOrder = openDrawerForSingleWO
         ? singleWorkOrder ?? currentInContent
-        : currentInContent;
+        : currentInContent ??
+          // no longer in the filtered list: use the copy fetched for the open drawer
+          (openDrawer && singleWorkOrder?.id === currentWorkOrder?.id
+            ? singleWorkOrder
+            : undefined);
       if (updatedWorkOrder) {
         if (openDrawerFromUrl) {
           setCurrentWorkOrder(updatedWorkOrder);
@@ -504,6 +515,13 @@ function WorkOrders() {
     if (handledNotifications.current === workOrderNotifications) return;
     handledNotifications.current = workOrderNotifications;
     dispatch(getWorkOrders(criteriaRef.current));
+    // The open work order may have left the filtered list: refresh it on its own,
+    // unless another one is already being fetched for the drawer
+    const openingAnother = openDrawerForSingleWO && !openDrawerFromUrl;
+    if (openDrawer && currentWorkOrder && !openingAnother)
+      dispatch(getSingleWorkOrder(currentWorkOrder.id)).catch(() => {
+        // background refresh: keep showing the current copy
+      });
   }, [workOrderNotifications]);
   const debouncedQueryChange = useMemo(
     () =>

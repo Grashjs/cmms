@@ -257,8 +257,12 @@ export const getWorkOrdersMini =
 export const getSingleWorkOrder =
   (id: number): AppThunk =>
   async (dispatch) => {
-    const workOrder = await api.get<WorkOrder>(`${basePath}/${id}`);
-    dispatch(slice.actions.getSingleWorkOrder({ workOrder }));
+    await cancellableFetch(
+      dispatch,
+      'getSingleWorkOrder',
+      (signal) => api.get<WorkOrder>(`${basePath}/${id}`, { signal }),
+      (workOrder) => dispatch(slice.actions.getSingleWorkOrder({ workOrder }))
+    );
   };
 export const addWorkOrder =
   (workOrder): AppThunk =>
