@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: '発注書のPDFをダウンロード',
   work_order_status_review: "作業指示が変更されました。再送信する前に現在のステータスを確認してください。入力内容は保持されています。",
   work_order_status_review_current: "現在のサーバーステータスを確認",
   work_order_status_review_value: "サーバーステータス：{{status}} · 稼働中のタイマー：{{count}}",
@@ -1159,6 +1160,7 @@ const locale = {
   related_orders_pending_required: "発注書が保留中の場合にのみ、関連付けを変更できます。",
   related_orders_save_failed: "{{saved}} 件の関連付けを保存しました。{{failed}} 件は保存できませんでした。残りの選択を再試行してください。{{reason}}",
   an_error_occured: 'エラーが発生しました。',
+  try_again: 'もう一度お試しください',
   density: '密度',
   compact: 'コンパクト',
   standard: '標準',

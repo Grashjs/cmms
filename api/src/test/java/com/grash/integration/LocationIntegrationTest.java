@@ -22,6 +22,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -130,9 +131,14 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Location createLocation(String name) {
+        return createLocation(name, null);
+    }
+
+    private Location createLocation(String name, Long creatorId) {
         Location location = new Location();
         location.setName(name);
         location.setCompany(company);
+        location.setCreatedBy(creatorId);
         location.setWorkers(new ArrayList<>());
         location.setTeams(new ArrayList<>());
         location.setCustomFieldValues(new ArrayList<>());
@@ -424,6 +430,66 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
 
             assertEquals(2, result.getTotalElements());
             assertEquals(1, result.getContent().size());
+        }
+
+        @Test
+        void restrictedRootListings_hideOtherLocationsAndDoNotAdvertiseHiddenChildren() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Location viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.LOCATIONS))));
+            Location hiddenRoot = createLocation("Hidden root");
+            Location assignedRoot = createLocation("Assigned root");
+            assignedRoot.getWorkers().add(viewer);
+            Location hiddenChild = createLocation("Hidden child");
+            hiddenChild.setParentLocation(assignedRoot);
+            em.flush();
+            em.clear();
+            setCurrentUser(viewer);
+
+            Collection<Location> legacy = locationService.getChildren(0L, viewer);
+            Page<Location> page = locationService.getChildrenPaginated(0L, PageRequest.of(0, 1), viewer);
+            assertEquals(List.of(assignedRoot.getId()), legacy.stream().map(Location::getId).toList());
+            assertEquals(List.of(assignedRoot.getId()), page.map(Location::getId).getContent());
+            assertEquals(1, page.getTotalElements());
+            assertTrue(locationService.getParentIdsWithVisibleChildren(List.of(assignedRoot.getId()), viewer).isEmpty());
+            assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomException.class,
+                    () -> locationService.getChildren(hiddenRoot.getId(), viewer)).getHttpStatus());
+        }
+
+        @Test
+        void restrictedChildListings_applyOwnershipAndAssignmentsBeforePagination() {
+            User viewer = createCompanyUser("restricted@test.com",
+                    createRole("Location viewer", RoleCode.VIEW_ONLY, new HashSet<>(Set.of(PermissionEntity.LOCATIONS))));
+            Location parent = createLocation("Parent");
+            parent.getWorkers().add(viewer);
+            Location hidden = createLocation("Hidden child");
+            Location workerAssignment = createLocation("Worker assignment");
+            workerAssignment.getWorkers().add(viewer);
+            Team team = new Team();
+            team.setName("Maintenance");
+            team.getUsers().add(viewer);
+            em.persist(team);
+            Location teamAssignment = createLocation("Team assignment");
+            teamAssignment.getTeams().add(team);
+            // Persist the explicit owner without letting the current auditor override the fixture.
+            SecurityContextHolder.clearContext();
+            Location owned = createLocation("Owned child", viewer.getId());
+            setCurrentUser(viewer);
+            for (Location child : List.of(hidden, workerAssignment, teamAssignment, owned)) {
+                child.setParentLocation(parent);
+            }
+            em.flush();
+            em.clear();
+
+            assertEquals(viewer.getId(), locationService.getById(owned.getId(), viewer).getCreatedBy());
+            Collection<Location> legacy = locationService.getChildren(parent.getId(), viewer);
+            Page<Location> page = locationService.getChildrenPaginated(parent.getId(),
+                    PageRequest.of(0, 1, Sort.by("id")), viewer);
+            assertEquals(Set.of(workerAssignment.getId(), teamAssignment.getId(), owned.getId()),
+                    new HashSet<>(legacy.stream().map(Location::getId).toList()));
+            assertEquals(List.of(workerAssignment.getId()), page.map(Location::getId).getContent());
+            assertEquals(3, page.getTotalElements());
+            assertEquals(Set.of(parent.getId()),
+                    locationService.getParentIdsWithVisibleChildren(List.of(parent.getId()), viewer));
         }
     }
 

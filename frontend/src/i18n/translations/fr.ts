@@ -1325,6 +1325,7 @@ const frJSON = {
   related_orders_save_failed:
     'Liens enregistrés : {{saved}}. Échec de l’enregistrement de {{failed}} liens. Réessayez pour les sélections restantes. {{reason}}',
   an_error_occured: "Une erreur s'est produite.",
+  try_again: 'Réessayer',
   density: 'Densité',
   compact: 'Compact',
   standard: 'Standard',
@@ -1968,6 +1969,7 @@ const frJSON = {
   copied: 'Copié !',
   copy: 'Copier',
   download: 'Télécharger',
+  download_purchase_order_pdf: 'Télécharger le bon de commande en PDF',
   share: 'Partager',
   noRows: {
     request_portal: {

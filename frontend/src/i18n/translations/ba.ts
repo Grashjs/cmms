@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Preuzmi narudžbenicu u PDF formatu',
   work_order_status_review: "Radni nalog je promijenjen. Pregledajte njegov trenutni status prije ponovnog slanja. Vaš unos je sačuvan.",
   work_order_status_review_current: "Pregledaj trenutni status na serveru",
   work_order_status_review_value: "Status na serveru: {{status}} · Aktivni tajmeri: {{count}}",
@@ -1181,6 +1182,7 @@ const locale = {
   related_orders_pending_required: "Veze se mogu mijenjati samo dok je zahtjev za nabavku na čekanju.",
   related_orders_save_failed: "Sačuvano veza: {{saved}}. Nije moguće sačuvati: {{failed}}. Pokušajte ponovo s preostalim odabirima. {{reason}}",
   an_error_occured: 'Došlo je do greške.',
+  try_again: 'Pokušaj ponovo',
   density: 'Gustoća',
   compact: 'Kompaktno',
   standard: 'Standardno',

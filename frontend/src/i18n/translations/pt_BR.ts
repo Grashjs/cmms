@@ -1,4 +1,5 @@
 const ptBRJSON = {
+  download_purchase_order_pdf: 'Baixar PDF do pedido de compra',
   work_order_status_review: "A ordem de serviço mudou. Revise o status atual antes de enviar novamente. Seus dados foram preservados.",
   work_order_status_review_current: "Revisar o status atual do servidor",
   work_order_status_review_value: "Status do servidor: {{status}} · Cronômetros ativos: {{count}}",
@@ -1231,6 +1232,7 @@ const ptBRJSON = {
   related_orders_pending_required: "Os vínculos só podem ser alterados enquanto a ordem de compra estiver pendente.",
   related_orders_save_failed: "{{saved}} vínculos salvos. Não foi possível salvar {{failed}}. Tente novamente as seleções restantes. {{reason}}",
   an_error_occured: 'Ocorreu um erro.',
+  try_again: 'Tentar novamente',
   density: 'Densidade',
   compact: 'Compacto',
   standard: 'Padrão',

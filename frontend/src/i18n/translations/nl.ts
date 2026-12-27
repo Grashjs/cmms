@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Inkooporder als pdf downloaden',
   work_order_status_review: "De werkorder is gewijzigd. Beoordeel de huidige status voordat u opnieuw indient. Uw invoer blijft bewaard.",
   work_order_status_review_current: "Huidige serverstatus beoordelen",
   work_order_status_review_value: "Serverstatus: {{status}} · Actieve timers: {{count}}",
@@ -1237,6 +1238,7 @@ const locale = {
   related_orders_pending_required: "Koppelingen kunnen alleen worden gewijzigd zolang de inkooporder in behandeling is.",
   related_orders_save_failed: "{{saved}} koppelingen opgeslagen. {{failed}} konden niet worden opgeslagen. Probeer de resterende selecties opnieuw. {{reason}}",
   an_error_occured: 'Er is een fout opgetreden.',
+  try_again: 'Opnieuw proberen',
   density: 'Dichtheid',
   compact: 'Compact',
   standard: 'Standaard',

@@ -338,30 +338,29 @@ public class LocationService {
     }
 
     public Collection<Location> getChildren(Long id, User user) {
-        if (!user.getRole().getViewPermissions().contains(PermissionEntity.LOCATIONS))
-            throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        if (id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)) {
-            return locationRepository.findByCompany_Id(user.getCompany().getId()).stream()
-                    .filter(location -> location.getParentLocation() == null)
-                    .collect(Collectors.toList());
-        }
-        Optional<Location> optionalLocation = locationRepository.findById(id);
-        if (optionalLocation.isPresent()) {
-            return locationRepository.findByParentLocation_Id(id, Pageable.unpaged()).stream()
-                    .collect(Collectors.toList());
-        } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+        return getChildrenPaginated(id, Pageable.unpaged(), user).getContent();
     }
 
     public Page<Location> getChildrenPaginated(Long id, Pageable pageable, User user) {
         if (!user.getRole().getViewPermissions().contains(PermissionEntity.LOCATIONS))
             throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
-        if (id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)) {
-            return locationRepository.findByCompany_IdAndParentLocationIsNull(user.getCompany().getId(), pageable);
+        Long companyId = id.equals(0L) && user.getRole().getRoleType().equals(RoleType.ROLE_CLIENT)
+                ? user.getCompany().getId()
+                : getById(id, user).getCompany().getId();
+        return locationRepository.findVisibleTreeLocations(companyId, id, user.getId(), canViewOtherLocations(user),
+                pageable);
+    }
+
+    public Set<Long> getParentIdsWithVisibleChildren(Collection<Long> locationIds, User user) {
+        if (locationIds.isEmpty() || !user.getRole().getViewPermissions().contains(PermissionEntity.LOCATIONS)) {
+            return Collections.emptySet();
         }
-        Optional<Location> optionalLocation = locationRepository.findById(id);
-        if (optionalLocation.isPresent()) {
-            return locationRepository.findByParentLocation_Id(id, pageable);
-        } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
+        return new HashSet<>(locationRepository.findParentIdsWithVisibleChildren(locationIds, user.getId(),
+                canViewOtherLocations(user)));
+    }
+
+    private boolean canViewOtherLocations(User user) {
+        return user.getRole().getViewOtherPermissions().contains(PermissionEntity.LOCATIONS);
     }
 
     public Collection<Location> getMiniPublic(String portalUUID, HttpServletRequest req) {

@@ -1160,6 +1160,7 @@ const locale = {
   related_orders_save_failed:
     'Saved {{saved}} links. Could not save {{failed}}. Retry the remaining selections. {{reason}}',
   an_error_occured: 'An error occurred.',
+  try_again: 'Try again',
   density: 'Density',
   compact: 'Compact',
   standard: 'Standard',
@@ -1763,6 +1764,7 @@ const locale = {
   copied: 'Copied!',
   copy: 'Copy',
   download: 'Download',
+  download_purchase_order_pdf: 'Download purchase order PDF',
   share: 'Share',
   delete: 'Delete',
   portal_not_found: 'Portal not found',

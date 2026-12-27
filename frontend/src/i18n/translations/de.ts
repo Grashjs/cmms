@@ -1,4 +1,5 @@
 const deJSON = {
+  download_purchase_order_pdf: 'Bestellung als PDF herunterladen',
   work_order_status_review: "Der Arbeitsauftrag wurde geändert. Prüfen Sie vor dem erneuten Senden den aktuellen Status. Ihre Eingabe bleibt erhalten.",
   work_order_status_review_current: "Aktuellen Serverstatus prüfen",
   work_order_status_review_value: "Serverstatus: {{status}} · Aktive Timer: {{count}}",
@@ -1249,6 +1250,7 @@ const deJSON = {
   related_orders_pending_required: "Verknüpfungen können nur geändert werden, solange die Bestellung aussteht.",
   related_orders_save_failed: "{{saved}} Verknüpfungen gespeichert. {{failed}} konnten nicht gespeichert werden. Versuchen Sie es mit den übrigen Auswahlen erneut. {{reason}}",
   an_error_occured: 'Ein Fehler ist aufgetreten.',
+  try_again: 'Erneut versuchen',
   density: 'Dichte',
   compact: 'Kompakt',
   standard: 'Standard',

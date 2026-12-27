@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Scarica il PDF dell’ordine di acquisto',
   work_order_status_review: "L’ordine di lavoro è cambiato. Esamina lo stato attuale prima di inviare nuovamente. I dati inseriti vengono conservati.",
   work_order_status_review_current: "Esamina lo stato attuale del server",
   work_order_status_review_value: "Stato del server: {{status}} · Cronometri attivi: {{count}}",
@@ -1205,6 +1206,7 @@ const locale = {
   related_orders_pending_required: "I collegamenti possono essere modificati solo quando l’ordine di acquisto è in attesa.",
   related_orders_save_failed: "Collegamenti salvati: {{saved}}. Impossibile salvarne {{failed}}. Riprova con le selezioni rimanenti. {{reason}}",
   an_error_occured: 'Si è verificato un errore.',
+  try_again: 'Riprova',
   density: 'Densità',
   compact: 'Compatto',
   standard: 'Standard',

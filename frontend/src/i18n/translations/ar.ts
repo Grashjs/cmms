@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'تنزيل أمر الشراء بصيغة PDF',
   work_order_status_review: "تغيّر أمر العمل. راجع حالته الحالية قبل الإرسال مجددًا. تم الاحتفاظ بإدخالك.",
   work_order_status_review_current: "مراجعة الحالة الحالية على الخادم",
   work_order_status_review_value: "حالة الخادم: {{status}} · المؤقتات النشطة: {{count}}",
@@ -1130,6 +1131,7 @@ const locale = {
   related_orders_pending_required: "لا يمكن تغيير الروابط إلا عندما يكون طلب الشراء قيد الانتظار.",
   related_orders_save_failed: "تم حفظ {{saved}} من الروابط. تعذر حفظ {{failed}}. أعد محاولة التحديدات المتبقية. {{reason}}",
   an_error_occured: 'حدث خطأ.',
+  try_again: 'حاول مرة أخرى',
   density: 'كثافة',
   compact: 'مضغوط',
   standard: 'معيار',

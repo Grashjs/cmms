@@ -1,4 +1,5 @@
 const ruJSON = {
+  download_purchase_order_pdf: 'Скачать PDF заказа на закупку',
   work_order_status_review: "Заказ на работу изменился. Проверьте текущий статус перед повторной отправкой. Введённые данные сохранены.",
   work_order_status_review_current: "Проверить текущий статус на сервере",
   work_order_status_review_value: "Статус на сервере: {{status}} · Активных таймеров: {{count}}",
@@ -1229,6 +1230,7 @@ const ruJSON = {
   related_orders_pending_required: "Связи можно изменять только пока заказ на закупку ожидает утверждения.",
   related_orders_save_failed: "Сохранено связей: {{saved}}. Не удалось сохранить: {{failed}}. Повторите попытку для оставшихся выбранных элементов. {{reason}}",
   an_error_occured: 'Произошла ошибка',
+  try_again: 'Повторить попытку',
   density: 'Плотность',
   compact: 'Компактный',
   standard: 'Стандартный',

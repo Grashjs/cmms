@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Ladda ner inköpsorder som PDF',
   work_order_status_review: "Arbetsordern har ändrats. Granska dess aktuella status innan du skickar igen. Dina uppgifter bevaras.",
   work_order_status_review_current: "Granska aktuell serverstatus",
   work_order_status_review_value: "Serverstatus: {{status}} · Aktiva tidtagare: {{count}}",
@@ -1184,6 +1185,7 @@ const locale = {
   related_orders_pending_required: "Länkar kan bara ändras medan inköpsordern väntar på godkännande.",
   related_orders_save_failed: "{{saved}} länkar sparades. {{failed}} kunde inte sparas. Försök igen med de återstående valen. {{reason}}",
   an_error_occured: 'Ett fel uppstod.',
+  try_again: 'Försök igen',
   density: 'Densitet',
   compact: 'Kompakt',
   standard: 'Standard',

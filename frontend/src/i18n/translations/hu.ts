@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: 'Beszerzési rendelés PDF letöltése',
   work_order_status_review: "A munkalap megváltozott. Újbóli beküldés előtt tekintse át a jelenlegi állapotát. A bevitt adatok megmaradtak.",
   work_order_status_review_current: "Jelenlegi szerverállapot áttekintése",
   work_order_status_review_value: "Szerverállapot: {{status}} · Aktív időmérők: {{count}}",
@@ -1035,6 +1036,7 @@ const locale = {
   related_orders_pending_required: "A kapcsolatok csak függőben lévő beszerzési rendelésnél módosíthatók.",
   related_orders_save_failed: "{{saved}} kapcsolat mentve. {{failed}} kapcsolatot nem sikerült menteni. Próbálja újra a fennmaradó kijelöléseket. {{reason}}",
   an_error_occured: 'Hiba történt.',
+  try_again: 'Próbálja újra',
   density: 'Sűrűség',
   compact: 'Kompakt',
   standard: 'Szabványos',

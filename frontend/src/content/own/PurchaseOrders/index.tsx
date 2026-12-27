@@ -36,7 +36,7 @@ import { IField, getCustomFieldsIFields } from '../type';
 import Form from '../components/form';
 import * as Yup from 'yup';
 import { isNumeric } from '../../../utils/validators';
-import { formatSelect, formatCustomFields } from '../../../utils/formatters';
+import { formatCustomFields, formatSelect } from '../../../utils/formatters';
 import { CustomSnackBarContext } from '../../../contexts/CustomSnackBarContext';
 import { CompanySettingsContext } from '../../../contexts/CompanySettingsContext';
 import useAuth from '../../../hooks/useAuth';
@@ -53,9 +53,12 @@ import Category from '../../../models/owns/category';
 import { SearchCriteria } from '../../../models/owns/page';
 import { onSearchQueryChange } from '../../../utils/overall';
 import SearchInput from '../components/SearchInput';
-import { getCustomFields } from '../../../slices/customField';
+import {
+  CustomFieldLoadState,
+  useCustomFields
+} from '../components/CustomFields/fieldHelpers';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
-import { getCustomFieldsRequiredShape } from '../type';
+import { getCustomFieldsRequiredShape, getCustomFieldsValues } from '../type';
 
 function PurchaseOrders() {
   const { t }: { t: any } = useTranslation();
@@ -75,7 +78,8 @@ function PurchaseOrders() {
   const { purchaseOrders, loadingGet, singlePurchaseOrder } = useSelector(
     (state) => state.purchaseOrders
   );
-  const { customFields } = useSelector((state) => state.customFields);
+  const fieldState = useCustomFields(openUpdateModal);
+  const customFields = fieldState.fields ?? [];
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
     filterFields: [],
@@ -174,11 +178,6 @@ function PurchaseOrders() {
       dispatch(getPartQuantitiesByPurchaseOrder(currentPurchaseOrder.id));
   }, [currentPurchaseOrder?.id]);
 
-  useEffect(() => {
-    if (openUpdateModal && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openUpdateModal]);
 
   const handleDelete = (id: number) => {
     handleCloseDetails();
@@ -476,22 +475,23 @@ function PurchaseOrders() {
         }}
       >
         <Box>
-          <Form
+          {fieldState.fields ? <Form
             fields={fields}
             validation={Yup.object().shape(shape)}
             submitText={t('save')}
             values={{
               ...currentPurchaseOrder,
+              ...getCustomFieldsValues(currentPurchaseOrder),
               vendor: currentPurchaseOrder?.vendor
                 ? {
-                    label: currentPurchaseOrder.vendor.name,
+                    label: currentPurchaseOrder.vendor.companyName,
                     value: currentPurchaseOrder.vendor.id.toString()
                   }
                 : null,
               category: currentPurchaseOrder?.category
                 ? {
                     label: currentPurchaseOrder.category.name,
-                    values: currentPurchaseOrder?.category.id
+                    value: currentPurchaseOrder.category.id.toString()
                   }
                 : null,
               partQuantities
@@ -500,9 +500,12 @@ function PurchaseOrders() {
             onSubmit={async (values) => {
               values.vendor = formatSelect(values.vendor);
               values.category = formatSelect(values.category);
-              values = formatCustomFields(values);
+              const formattedValues = formatCustomFields(values);
+              delete formattedValues.customFieldValues;
               return new Promise<void>((resolve, rej) => {
-                dispatch(editPurchaseOrder(currentPurchaseOrder.id, values))
+                dispatch(
+                  editPurchaseOrder(currentPurchaseOrder.id, formattedValues)
+                )
                   .then(() => {
                     dispatch(
                       editPOPartQuantities(
@@ -527,7 +530,7 @@ function PurchaseOrders() {
                   .finally(resolve);
               });
             }}
-          />
+          /> : <CustomFieldLoadState {...fieldState} />}
         </Box>
       </DialogContent>
     </Dialog>

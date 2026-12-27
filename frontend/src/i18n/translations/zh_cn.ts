@@ -1,4 +1,5 @@
 const locale = {
+  download_purchase_order_pdf: '下载采购订单 PDF',
   work_order_status_review: "工单已更改。再次提交前请检查其当前状态。您的输入已保留。",
   work_order_status_review_current: "检查服务器当前状态",
   work_order_status_review_value: "服务器状态：{{status}} · 活动计时器：{{count}}",
@@ -929,6 +930,7 @@ const locale = {
   related_orders_pending_required: "只有采购订单处于待审批状态时才能更改关联。",
   related_orders_save_failed: "已保存 {{saved}} 个关联，{{failed}} 个未能保存。请重试剩余的选择。{{reason}}",
   an_error_occured: '发生错误。',
+  try_again: '重试',
   density: '密度',
   compact: '紧凑',
   standard: '标准',

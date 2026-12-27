@@ -1,4 +1,5 @@
 const trJSON = {
+  download_purchase_order_pdf: 'Satın alma siparişinin PDF dosyasını indir',
   work_order_status_review: "İş emri değişti. Yeniden göndermeden önce mevcut durumunu inceleyin. Girdiniz korunuyor.",
   work_order_status_review_current: "Sunucudaki mevcut durumu incele",
   work_order_status_review_value: "Sunucu durumu: {{status}} · Etkin zamanlayıcılar: {{count}}",
@@ -1160,6 +1161,7 @@ const trJSON = {
   related_orders_pending_required: "Bağlantılar yalnızca satın alma siparişi beklemedeyken değiştirilebilir.",
   related_orders_save_failed: "{{saved}} bağlantı kaydedildi. {{failed}} bağlantı kaydedilemedi. Kalan seçimleri yeniden deneyin. {{reason}}",
   an_error_occured: 'Bir hata oluştu.',
+  try_again: 'Tekrar dene',
   density: 'Yoğunluk',
   compact: 'Kompakt',
   standard: 'Standart',

@@ -1,4 +1,5 @@
 const plJSON = {
+  download_purchase_order_pdf: 'Pobierz zamówienie zakupu w PDF',
   work_order_status_review: "Zlecenie pracy uległo zmianie. Sprawdź jego aktualny status przed ponownym wysłaniem. Wpisane dane zostały zachowane.",
   work_order_status_review_current: "Sprawdź aktualny status na serwerze",
   work_order_status_review_value: "Status na serwerze: {{status}} · Aktywne stopery: {{count}}",
@@ -1211,6 +1212,7 @@ const plJSON = {
   related_orders_pending_required: "Powiązania można zmieniać tylko wtedy, gdy zamówienie zakupu oczekuje na zatwierdzenie.",
   related_orders_save_failed: "Zapisano {{saved}} powiązań. Nie udało się zapisać {{failed}}. Spróbuj ponownie z pozostałymi wyborami. {{reason}}",
   an_error_occured: 'Wystąpił błąd',
+  try_again: 'Spróbuj ponownie',
   density: 'Gęstość',
   compact: 'Kompaktowy',
   standard: 'Standardowy',
