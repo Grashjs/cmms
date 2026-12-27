@@ -1226,6 +1226,7 @@ const locale = {
   toggle_menu: 'Menu wisselen',
   no_results: 'Geen resultaten gevonden',
   an_error_occured: 'Er is een fout opgetreden.',
+  try_again: 'Opnieuw proberen',
   density: 'Dichtheid',
   compact: 'Compact',
   standard: 'Standaard',

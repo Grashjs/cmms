@@ -1024,6 +1024,7 @@ const locale = {
   toggle_menu: 'Menü Váltása',
   no_results: 'Nincs találat',
   an_error_occured: 'Hiba történt.',
+  try_again: 'Próbálja újra',
   density: 'Sűrűség',
   compact: 'Kompakt',
   standard: 'Szabványos',

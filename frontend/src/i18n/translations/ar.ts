@@ -1119,6 +1119,7 @@ const locale = {
   toggle_menu: 'تبديل القائمة',
   no_results: 'لم يتم العثور على نتائج',
   an_error_occured: 'حدث خطأ.',
+  try_again: 'حاول مرة أخرى',
   density: 'كثافة',
   compact: 'مضغوط',
   standard: 'معيار',
