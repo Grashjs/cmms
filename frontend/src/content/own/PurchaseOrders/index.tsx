@@ -14,7 +14,8 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import * as React from 'react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { getErrorMessage } from '../../../utils/api';
 import { TitleContext } from '../../../contexts/TitleContext';
 import { GridEnrichedColDef } from '@mui/x-data-grid/models/colDef/gridColDef';
 import CustomDataGrid from '../components/CustomDatagrid';
@@ -90,6 +91,7 @@ function PurchaseOrders() {
 
   const [currentPurchaseOrder, setCurrentPurchaseOrder] =
     useState<PurchaseOrder>();
+  const currentPurchaseOrderId = useRef<number>();
   const partQuantities =
     partQuantitiesByPurchaseOrder[currentPurchaseOrder?.id] ?? [];
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -119,7 +121,18 @@ function PurchaseOrders() {
     );
     setOpenDrawer(true);
   };
-  const handleOpenUpdate = () => {
+  // Saving replaces the whole parts list, so the form only opens with parts that were just read:
+  // starting from an empty list because loading failed would delete them all.
+  const handleOpenUpdate = async () => {
+    const { id } = currentPurchaseOrder;
+    try {
+      await dispatch(getPartQuantitiesByPurchaseOrder(id));
+    } catch (err) {
+      showSnackBar(getErrorMessage(err, t('an_error_occured')), 'error');
+      return;
+    }
+    // Another purchase order was opened in the meantime
+    if (currentPurchaseOrderId.current !== id) return;
     setOpenUpdateModal(true);
   };
   const handleOpenDetails = (id: number) => {
@@ -174,10 +187,14 @@ function PurchaseOrders() {
   };
 
   useEffect(() => {
+    currentPurchaseOrderId.current = currentPurchaseOrder?.id;
     if (currentPurchaseOrder)
-      dispatch(getPartQuantitiesByPurchaseOrder(currentPurchaseOrder.id));
+      dispatch(
+        getPartQuantitiesByPurchaseOrder(currentPurchaseOrder.id)
+      ).catch((err) =>
+        showSnackBar(getErrorMessage(err, t('an_error_occured')), 'error')
+      );
   }, [currentPurchaseOrder?.id]);
-
 
   const handleDelete = (id: number) => {
     handleCloseDetails();
