@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -631,11 +632,10 @@ class RequestServiceTest {
                     anyBoolean(), anyString());
         }
 
-        private Request stubApprovable(AssetStatus currentStatus) {
+        private Request stubApprovable() {
             role.getViewPermissions().add(PermissionEntity.SETTINGS);
             Asset asset = new Asset();
             asset.setId(7L);
-            asset.setStatus(currentStatus);
             Request saved = buildRequest(1L);
             saved.setAsset(asset);
             when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
@@ -651,15 +651,9 @@ class RequestServiceTest {
             return saved;
         }
 
-        private void approveWith(AssetStatus status) {
-            RequestApproveDTO approveDTO = new RequestApproveDTO();
-            approveDTO.setAssetStatus(status);
-            requestService.approve(1L, approveDTO, user);
-        }
-
         @Test
         void approve_copiesDueDateAndEstimatedStartDate() {
-            Request saved = stubApprovable(AssetStatus.OPERATIONAL);
+            Request saved = stubApprovable();
             Date dueDate = new Date(2_000_000L);
             Date estimatedStartDate = new Date(1_000_000L);
             saved.setDueDate(dueDate);
@@ -669,38 +663,21 @@ class RequestServiceTest {
 
             verify(workOrderService).create(argThat(workOrder -> dueDate.equals(workOrder.getDueDate())
                     && estimatedStartDate.equals(workOrder.getEstimatedStartDate())), eq(company));
+            verify(assetService, never()).changeStatus(anyLong(), any(), any());
         }
 
         @Test
-        void approve_runningAssetSetDown_opensDowntime() {
-            stubApprovable(AssetStatus.OPERATIONAL);
+        void approve_withAssetStatus_changesItThroughAssetService() {
+            stubApprovable();
+            RequestApproveDTO approveDTO = new RequestApproveDTO();
+            approveDTO.setAssetStatus(AssetStatus.DOWN);
 
-            approveWith(AssetStatus.DOWN);
+            requestService.approve(1L, approveDTO, user);
 
-            verify(assetService).triggerDownTime(eq(7L), any(), eq(AssetStatus.DOWN));
-            verify(assetService, never()).stopDownTime(anyLong(), any());
-        }
-
-        @Test
-        void approve_downAssetSetUp_closesDowntimeAndKeepsChosenStatus() {
-            Request saved = stubApprovable(AssetStatus.DOWN);
-
-            approveWith(AssetStatus.INSPECTION_SCHEDULED);
-
-            verify(assetService).stopDownTime(eq(7L), any());
-            verify(assetService).save(saved.getAsset());
-            assertEquals(AssetStatus.INSPECTION_SCHEDULED, saved.getAsset().getStatus());
-        }
-
-        @Test
-        void approve_statusOnTheSameSide_onlyUpdatesStatus() {
-            Request saved = stubApprovable(AssetStatus.DOWN);
-
-            approveWith(AssetStatus.EMERGENCY_SHUTDOWN);
-
-            verify(assetService, never()).triggerDownTime(anyLong(), any(), any());
-            verify(assetService, never()).stopDownTime(anyLong(), any());
-            assertEquals(AssetStatus.EMERGENCY_SHUTDOWN, saved.getAsset().getStatus());
+            // After the work order: creating it waits for approvals running at the same time
+            InOrder inOrder = inOrder(workOrderService, assetService);
+            inOrder.verify(workOrderService).create(any(), eq(company));
+            inOrder.verify(assetService).changeStatus(eq(7L), eq(AssetStatus.DOWN), any());
         }
 
         @Test

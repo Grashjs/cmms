@@ -209,22 +209,6 @@ public class RequestService {
         return savedWorkOrder;
     }
 
-    /**
-     * Opens or closes the downtime when the status goes to or from a down one, like editing the asset does.
-     */
-    private void applyAssetStatus(Asset asset, AssetStatus newStatus, Locale locale) {
-        boolean wasDown = asset.getStatus() != null && asset.getStatus().isReallyDown();
-        if (newStatus.isReallyDown() && !wasDown) {
-            assetService.triggerDownTime(asset.getId(), locale, newStatus);
-            return;
-        }
-        if (!newStatus.isReallyDown() && wasDown) {
-            assetService.stopDownTime(asset.getId(), locale);
-        }
-        asset.setStatus(newStatus);
-        assetService.save(asset);
-    }
-
     public Request save(Request request) {
         return requestRepository.save(request);
     }
@@ -428,7 +412,8 @@ public class RequestService {
 
             WorkOrder createdWorkOrder = createWorkOrderFromRequest(savedRequest, user);
             if (savedRequest.getAsset() != null && requestApproveDTO.getAssetStatus() != null) {
-                applyAssetStatus(savedRequest.getAsset(), requestApproveDTO.getAssetStatus(), Helper.getLocale(user));
+                assetService.changeStatus(savedRequest.getAsset().getId(), requestApproveDTO.getAssetStatus(),
+                        Helper.getLocale(user));
             }
 
             Map<String, Object> webhookPayload = new HashMap<>();

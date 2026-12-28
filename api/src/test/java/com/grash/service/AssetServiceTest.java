@@ -1359,6 +1359,112 @@ class AssetServiceTest {
             verify(webhookDispatchService).dispatchWebhook(eq(company), eq(WebhookEvent.ASSET_STATUS_CHANGE),
                     anyMap(), eq("changedAsset"), any(), isNull(), eq(AssetStatus.DOWN), isNull(), isNull(), isNull());
         }
+
+        @Test
+        void parentWithRunningDowntime_doesNotOpenAnother() {
+            Asset asset = buildAsset(1L);
+            Asset parent = buildAsset(2L);
+            parent.setStatus(AssetStatus.DOWN);
+            asset.setParentAsset(parent);
+            when(assetRepository.findById(1L)).thenReturn(Optional.of(asset));
+            when(assetRepository.save(any(Asset.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(assetDowntimeService.findByAsset(2L)).thenReturn(Collections.singletonList(
+                    AssetDowntime.builder().startsOn(new Date(0L)).duration(0).build()));
+            stubWebhookShowDto();
+            stubMessageKeys();
+
+            assetService.triggerDownTime(1L, Locale.ENGLISH, AssetStatus.DOWN);
+
+            verify(assetDowntimeService).create(argThat(downtime -> downtime.getAsset() == asset), eq(false));
+            verify(assetDowntimeService, never()).create(argThat(downtime -> downtime.getAsset() == parent),
+                    anyBoolean());
+        }
+    }
+
+    @Nested
+    class ChangeStatus {
+
+        private Asset stubAsset(AssetStatus currentStatus) {
+            Asset asset = buildAsset(1L);
+            asset.setStatus(currentStatus);
+            when(assetRepository.findById(1L)).thenReturn(Optional.of(asset));
+            lenient().when(assetRepository.save(any(Asset.class))).thenAnswer(inv -> inv.getArgument(0));
+            lenient().when(assetRepository.findByParentAsset_Id(eq(1L), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(Collections.emptyList()));
+            lenient().when(assetMapper.toShowDto(any(Asset.class), any(AssetService.class)))
+                    .thenReturn(new AssetShowDTO());
+            stubMessageKeys();
+            return asset;
+        }
+
+        private void verifyStatusWebhooks(AssetStatus... statuses) {
+            InOrder inOrder = inOrder(webhookDispatchService);
+            for (AssetStatus status : statuses) {
+                inOrder.verify(webhookDispatchService).dispatchWebhook(eq(company),
+                        eq(WebhookEvent.ASSET_STATUS_CHANGE), argThat(payload -> payload.get("newStatus") == status),
+                        eq("changedAsset"), any(), isNull(), eq(status), isNull(), isNull(), isNull());
+            }
+            inOrder.verifyNoMoreInteractions();
+        }
+
+        @Test
+        void runningAssetSetDown_opensDowntime() {
+            Asset asset = stubAsset(AssetStatus.OPERATIONAL);
+
+            assetService.changeStatus(1L, AssetStatus.DOWN, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.DOWN, asset.getStatus());
+            verify(assetDowntimeService).create(any(AssetDowntime.class), eq(false));
+            verifyStatusWebhooks(AssetStatus.DOWN);
+        }
+
+        @Test
+        void downAssetSetUp_closesDowntimeAndSendsTheChosenStatus() {
+            Asset asset = stubAsset(AssetStatus.DOWN);
+            AssetDowntime running = AssetDowntime.builder().startsOn(new Date(0L)).duration(0).build();
+            when(assetDowntimeService.findByAsset(1L)).thenReturn(Collections.singletonList(running));
+
+            assetService.changeStatus(1L, AssetStatus.INSPECTION_SCHEDULED, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.INSPECTION_SCHEDULED, asset.getStatus());
+            assertTrue(running.getDuration() > 0);
+            verifyStatusWebhooks(AssetStatus.OPERATIONAL, AssetStatus.INSPECTION_SCHEDULED);
+        }
+
+        @Test
+        void downAssetSetToAnotherDownStatus_keepsDowntimeOpen() {
+            Asset asset = stubAsset(AssetStatus.DOWN);
+
+            assetService.changeStatus(1L, AssetStatus.EMERGENCY_SHUTDOWN, Locale.ENGLISH);
+
+            assertEquals(AssetStatus.EMERGENCY_SHUTDOWN, asset.getStatus());
+            verify(assetDowntimeService, never()).create(any(), anyBoolean());
+            verify(assetDowntimeService, never()).save(any());
+            verifyStatusWebhooks(AssetStatus.EMERGENCY_SHUTDOWN);
+        }
+
+        @Test
+        void sameStatus_doesNothing() {
+            stubAsset(AssetStatus.STANDBY);
+
+            assetService.changeStatus(1L, AssetStatus.STANDBY, Locale.ENGLISH);
+
+            verify(assetRepository, never()).save(any());
+            verifyStatusWebhooks();
+        }
+
+        @Test
+        void setDownMeanwhileByAnotherTransaction_doesNotOpenAnotherDowntime() {
+            Asset asset = stubAsset(AssetStatus.OPERATIONAL);
+            doAnswer(inv -> {
+                asset.setStatus(AssetStatus.DOWN);
+                return null;
+            }).when(em).refresh(asset);
+
+            assetService.changeStatus(1L, AssetStatus.DOWN, Locale.ENGLISH);
+
+            verify(assetDowntimeService, never()).create(any(), anyBoolean());
+        }
     }
 
     @Nested
