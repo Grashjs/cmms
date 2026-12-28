@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="2026_12_28_part_category_set_null_00000000001" author="Mimmox81">
+        <comment>Deleting a part category must not delete its parts</comment>
+        <dropForeignKeyConstraint baseTableName="part" constraintName="fk_part_category"/>
+        <addForeignKeyConstraint
+                baseTableName="part"
+                baseColumnNames="category_id"
+                referencedTableName="part_category"
+                referencedColumnNames="id"
+                constraintName="fk_part_category"
+                onDelete="SET NULL"/>
+    </changeSet>
+</databaseChangeLog>
