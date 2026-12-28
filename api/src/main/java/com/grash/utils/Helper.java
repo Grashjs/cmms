@@ -134,7 +134,7 @@ public class Helper {
     }
 
     public static Date addSeconds(Date date, int seconds) {
-        return new Date(date.getTime() + seconds * 1000);
+        return new Date(date.getTime() + seconds * 1000L);
     }
 
     public static Locale getLocale(User user) {
