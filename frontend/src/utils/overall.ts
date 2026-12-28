@@ -126,15 +126,8 @@ export const arrayToAoA = (array: string[][]): SpreadsheetData => {
   return result;
 };
 
-export const pushOrRemove = (array: string[], push: boolean, value: string) => {
-  if (push) {
-    array.push(value);
-  } else {
-    const index = array.findIndex((element) => element === value);
-    if (index !== -1) array.splice(index, 1);
-  }
-  return array;
-};
+export const pushOrRemove = (array: string[], push: boolean, value: string) =>
+  push ? [...array, value] : array.filter((element) => element !== value);
 
 export const onSearchQueryChange = <T>(
   event,
@@ -143,28 +136,46 @@ export const onSearchQueryChange = <T>(
   fieldsToSearch: Paths<T>[]
 ) => {
   const query = event.target.value;
-  let newFilterFields: FilterField[] = [...criteria.filterFields];
+  const [firstField, ...otherFields] = fieldsToSearch;
+  setCriteria((prevState) => {
+    // Remove only this helper's generated OR clause; panel filters can use
+    // the same fields.
+    let newFilterFields: FilterField[] = prevState.filterFields.filter(
+      (filterField) => {
+        if (
+          filterField.field !== firstField ||
+          filterField.operation !== 'cn' ||
+          filterField.alternatives?.length !== otherFields.length
+        ) {
+          return true;
+        }
 
-  newFilterFields = newFilterFields.filter(
-    // @ts-ignore
-    (filterField) => !fieldsToSearch.includes(filterField.field)
-  );
-  const firstField = fieldsToSearch.shift();
-  if (query)
-    newFilterFields = [
-      ...newFilterFields,
-      {
-        field: firstField,
-        value: query,
-        operation: 'cn' as SearchOperator,
-        alternatives: fieldsToSearch.map((field) => ({
-          field,
-          operation: 'cn' as SearchOperator,
-          value: query
-        }))
+        return !otherFields.every((field, index) => {
+          const alternative = filterField.alternatives[index];
+          return (
+            alternative.field === field &&
+            alternative.operation === 'cn' &&
+            alternative.value === filterField.value
+          );
+        });
       }
-    ];
-  setCriteria((prevState) => ({ ...prevState, filterFields: newFilterFields }));
+    );
+    if (query)
+      newFilterFields = [
+        ...newFilterFields,
+        {
+          field: firstField,
+          value: query,
+          operation: 'cn' as SearchOperator,
+          alternatives: otherFields.map((field) => ({
+            field,
+            operation: 'cn' as SearchOperator,
+            value: query
+          }))
+        }
+      ];
+    return { ...prevState, filterFields: newFilterFields };
+  });
 };
 
 export const fireGa4Event = (
