@@ -91,7 +91,7 @@ function PurchaseOrders() {
 
   const [currentPurchaseOrder, setCurrentPurchaseOrder] =
     useState<PurchaseOrder>();
-  const currentPurchaseOrderId = useRef<number>();
+  const editRequest = useRef<number>(0);
   const partQuantities =
     partQuantitiesByPurchaseOrder[currentPurchaseOrder?.id] ?? [];
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -124,15 +124,16 @@ function PurchaseOrders() {
   // Saving replaces the whole parts list, so the form only opens with parts that were just read:
   // starting from an empty list because loading failed would delete them all.
   const handleOpenUpdate = async () => {
-    const { id } = currentPurchaseOrder;
+    const request = ++editRequest.current;
     try {
-      await dispatch(getPartQuantitiesByPurchaseOrder(id));
+      await dispatch(getPartQuantitiesByPurchaseOrder(currentPurchaseOrder.id));
     } catch (err) {
+      if (editRequest.current !== request) return;
       showSnackBar(getErrorMessage(err, t('an_error_occured')), 'error');
       return;
     }
-    // Another purchase order was opened in the meantime
-    if (currentPurchaseOrderId.current !== id) return;
+    // The details were closed or another purchase order was opened in the meantime
+    if (editRequest.current !== request) return;
     setOpenUpdateModal(true);
   };
   const handleOpenDetails = (id: number) => {
@@ -187,7 +188,7 @@ function PurchaseOrders() {
   };
 
   useEffect(() => {
-    currentPurchaseOrderId.current = currentPurchaseOrder?.id;
+    editRequest.current++;
     if (currentPurchaseOrder)
       dispatch(
         getPartQuantitiesByPurchaseOrder(currentPurchaseOrder.id)
@@ -204,6 +205,7 @@ function PurchaseOrders() {
     setOpenDelete(false);
   };
   const handleCloseDetails = () => {
+    editRequest.current++;
     window.history.replaceState(null, 'PurchaseOrder', `/app/purchase-orders`);
     setOpenDrawer(false);
   };
