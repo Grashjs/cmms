@@ -176,6 +176,12 @@ class HelperTest {
     @Nested
     class AddSeconds {
         @Test
+        void moreThanTwentyFourDays_doesNotOverflow() {
+            int thirtyDays = 30 * 24 * 3600;
+            assertEquals(new Date(1000 + thirtyDays * 1000L), Helper.addSeconds(new Date(1000), thirtyDays));
+        }
+
+        @Test
         void addsSeconds() {
             Date base = new Date(0);
             Date result = Helper.addSeconds(base, 10);
