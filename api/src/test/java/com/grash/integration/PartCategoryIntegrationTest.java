@@ -20,6 +20,10 @@ class PartCategoryIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private PartCategoryRepository partCategoryRepository;
     @Autowired
+    private WorkOrderRepository workOrderRepository;
+    @Autowired
+    private PartQuantityRepository partQuantityRepository;
+    @Autowired
     private CompanyRepository companyRepository;
     @Autowired
     private CompanySettingsRepository companySettingsRepository;
@@ -31,7 +35,7 @@ class PartCategoryIntegrationTest extends AbstractIntegrationTest {
     private EntityManager em;
 
     @Test
-    void deletingACategory_keepsItsParts() {
+    void deletingACategory_keepsItsPartsAndWorkOrderLines() {
         SubscriptionPlan plan = subscriptionPlanRepository.save(SubscriptionPlan.builder()
                 .name("Test Plan")
                 .features(new HashSet<>())
@@ -51,6 +55,14 @@ class PartCategoryIntegrationTest extends AbstractIntegrationTest {
         part.setCompany(company);
         part.setCategory(category);
         Long partId = partRepository.saveAndFlush(part).getId();
+
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setTitle("Replace the bearing");
+        workOrder.setCompany(company);
+        workOrder = workOrderRepository.save(workOrder);
+        PartQuantity line = new PartQuantity(part, workOrder, null, 2);
+        line.setCompany(company);
+        Long lineId = partQuantityRepository.saveAndFlush(line).getId();
         em.clear();
 
         partCategoryRepository.deleteById(category.getId());
@@ -60,5 +72,10 @@ class PartCategoryIntegrationTest extends AbstractIntegrationTest {
         Optional<Part> savedPart = partRepository.findById(partId);
         assertTrue(savedPart.isPresent());
         assertNull(savedPart.get().getCategory());
+
+        Optional<PartQuantity> savedLine = partQuantityRepository.findById(lineId);
+        assertTrue(savedLine.isPresent());
+        assertEquals(partId, savedLine.get().getPart().getId());
+        assertEquals(2, savedLine.get().getQuantity());
     }
 }
