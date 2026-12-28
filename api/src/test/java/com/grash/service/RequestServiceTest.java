@@ -631,6 +631,78 @@ class RequestServiceTest {
                     anyBoolean(), anyString());
         }
 
+        private Request stubApprovable(AssetStatus currentStatus) {
+            role.getViewPermissions().add(PermissionEntity.SETTINGS);
+            Asset asset = new Asset();
+            asset.setId(7L);
+            asset.setStatus(currentStatus);
+            Request saved = buildRequest(1L);
+            saved.setAsset(asset);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderService.getWorkOrderFromWorkOrderBase(saved)).thenReturn(new WorkOrderPostDTO());
+            WorkOrder created = new WorkOrder();
+            created.setId(42L);
+            when(workOrderService.create(any(), eq(company))).thenReturn(created);
+            when(userService.findByCompany(1L)).thenReturn(Collections.emptyList());
+            when(userService.findById(1L)).thenReturn(Optional.of(user));
+            when(messageSource.getMessage(anyString(), any(), any())).thenReturn("title");
+            when(mailServiceFactory.getMailService()).thenReturn(mailService);
+            return saved;
+        }
+
+        private void approveWith(AssetStatus status) {
+            RequestApproveDTO approveDTO = new RequestApproveDTO();
+            approveDTO.setAssetStatus(status);
+            requestService.approve(1L, approveDTO, user);
+        }
+
+        @Test
+        void approve_copiesDueDateAndEstimatedStartDate() {
+            Request saved = stubApprovable(AssetStatus.OPERATIONAL);
+            Date dueDate = new Date(2_000_000L);
+            Date estimatedStartDate = new Date(1_000_000L);
+            saved.setDueDate(dueDate);
+            saved.setEstimatedStartDate(estimatedStartDate);
+
+            requestService.approve(1L, new RequestApproveDTO(), user);
+
+            verify(workOrderService).create(argThat(workOrder -> dueDate.equals(workOrder.getDueDate())
+                    && estimatedStartDate.equals(workOrder.getEstimatedStartDate())), eq(company));
+        }
+
+        @Test
+        void approve_runningAssetSetDown_opensDowntime() {
+            stubApprovable(AssetStatus.OPERATIONAL);
+
+            approveWith(AssetStatus.DOWN);
+
+            verify(assetService).triggerDownTime(eq(7L), any(), eq(AssetStatus.DOWN));
+            verify(assetService, never()).stopDownTime(anyLong(), any());
+        }
+
+        @Test
+        void approve_downAssetSetUp_closesDowntimeAndKeepsChosenStatus() {
+            Request saved = stubApprovable(AssetStatus.DOWN);
+
+            approveWith(AssetStatus.INSPECTION_SCHEDULED);
+
+            verify(assetService).stopDownTime(eq(7L), any());
+            verify(assetService).save(saved.getAsset());
+            assertEquals(AssetStatus.INSPECTION_SCHEDULED, saved.getAsset().getStatus());
+        }
+
+        @Test
+        void approve_statusOnTheSameSide_onlyUpdatesStatus() {
+            Request saved = stubApprovable(AssetStatus.DOWN);
+
+            approveWith(AssetStatus.EMERGENCY_SHUTDOWN);
+
+            verify(assetService, never()).triggerDownTime(anyLong(), any(), any());
+            verify(assetService, never()).stopDownTime(anyLong(), any());
+            assertEquals(AssetStatus.EMERGENCY_SHUTDOWN, saved.getAsset().getStatus());
+        }
+
         @Test
         void approveFromWorkflow_alreadyApproved_returnsExistingWorkOrder() {
             WorkOrder existing = new WorkOrder();
