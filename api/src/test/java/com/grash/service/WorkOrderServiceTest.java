@@ -1829,7 +1829,8 @@ class WorkOrderServiceTest {
 
             workOrderService.create(postDto, company);
 
-            verify(assetService).save(argThat(a -> a.getStatus() == AssetStatus.DOWN));
+            // the downtime is opened together with the status, like the asset form does
+            verify(assetService).triggerDownTime(eq(10L), any(), eq(AssetStatus.DOWN));
         }
 
         @Test
