@@ -12,12 +12,17 @@ interface PartQuantityState {
   partQuantitiesByWorkOrder: { [id: number]: PartQuantity[] };
   partQuantitiesByPurchaseOrder: { [id: number]: PartQuantity[] };
   loadingPartQuantities: { [id: number]: boolean };
+  /** The load failed: the list is unknown, not empty */
+  failedPartQuantities: { [id: number]: boolean };
+  savingPartQuantities: { [id: number]: boolean };
 }
 
 const initialState: PartQuantityState = {
   partQuantitiesByWorkOrder: {},
   partQuantitiesByPurchaseOrder: {},
-  loadingPartQuantities: {}
+  loadingPartQuantities: {},
+  failedPartQuantities: {},
+  savingPartQuantities: {}
 };
 
 const slice = createSlice({
@@ -31,6 +36,7 @@ const slice = createSlice({
     ) {
       const { partQuantities, id } = action.payload;
       state.partQuantitiesByWorkOrder[id] = partQuantities;
+      state.failedPartQuantities[id] = false;
     },
     getPartQuantitiesByPurchaseOrder(
       state: PartQuantityState,
@@ -71,6 +77,19 @@ const slice = createSlice({
           } else return pq;
         });
     },
+    setFailedByWorkOrder(
+      state: PartQuantityState,
+      action: PayloadAction<{ id: number }>
+    ) {
+      state.failedPartQuantities[action.payload.id] = true;
+    },
+    setSavingByWorkOrder(
+      state: PartQuantityState,
+      action: PayloadAction<{ saving: boolean; id: number }>
+    ) {
+      const { saving, id } = action.payload;
+      state.savingPartQuantities[id] = saving;
+    },
     setLoadingByWorkOrder(
       state: PartQuantityState,
       action: PayloadAction<{ loading: boolean; id: number }>
@@ -104,20 +123,31 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
+// Last load or save started for each work order. An outdated answer is not used: the next save replaces the whole
+// list, so starting from an old one would drop a part.
+const latestByWorkOrder: { [id: number]: number } = {};
+const nextVersion = (id: number) =>
+  (latestByWorkOrder[id] = (latestByWorkOrder[id] ?? 0) + 1);
+
 export const getPartQuantitiesByWorkOrder =
   (id: number): AppThunk =>
   async (dispatch) => {
+    const version = nextVersion(id);
     dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: true }));
     try {
       const partQuantities = await api.get<PartQuantity[]>(
         `${basePath}/work-order/${id}`
       );
+      if (latestByWorkOrder[id] !== version) return;
       dispatch(
         slice.actions.getPartQuantitiesByWorkOrder({ id, partQuantities })
       );
     } catch {
+      if (latestByWorkOrder[id] === version)
+        dispatch(slice.actions.setFailedByWorkOrder({ id }));
     } finally {
-      dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
+      if (latestByWorkOrder[id] === version)
+        dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
     }
   };
 
@@ -135,17 +165,30 @@ export const getPartQuantitiesByPurchaseOrder =
 export const editWOPartQuantities =
   (id: number, parts: number[]): AppThunk =>
   async (dispatch) => {
-    const partQuantities = await api.patch<PartQuantity[]>(
-      `${basePath}/work-order/${id}`,
-      parts,
-      null
-    );
-    dispatch(
-      slice.actions.getPartQuantitiesByWorkOrder({
-        id,
-        partQuantities
-      })
-    );
+    const version = nextVersion(id);
+    dispatch(slice.actions.setSavingByWorkOrder({ id, saving: true }));
+    try {
+      const partQuantities = await api.patch<PartQuantity[]>(
+        `${basePath}/work-order/${id}`,
+        parts,
+        null
+      );
+      // A load started in the meantime: there is no telling which answer is newer, so read again
+      if (latestByWorkOrder[id] !== version) {
+        await dispatch(getPartQuantitiesByWorkOrder(id));
+        return;
+      }
+      dispatch(
+        slice.actions.getPartQuantitiesByWorkOrder({ id, partQuantities })
+      );
+      dispatch(slice.actions.setLoadingByWorkOrder({ id, loading: false }));
+    } catch (error) {
+      // It may have reached the server anyway: start again from the actual list
+      await dispatch(getPartQuantitiesByWorkOrder(id));
+      throw error;
+    } finally {
+      dispatch(slice.actions.setSavingByWorkOrder({ id, saving: false }));
+    }
   };
 
 export const editPOPartQuantities =

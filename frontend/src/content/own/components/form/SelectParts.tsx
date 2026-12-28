@@ -30,9 +30,15 @@ import { matchesSearch } from '../../../../utils/search';
 interface SelectPartsProps {
   onChange: (parts: PartMiniDTO[]) => void;
   selected: number[];
+  /** While a save is pending the dialog can't be opened: it would start from an outdated list. */
+  saving?: boolean;
 }
 
-export default function SelectParts({ onChange, selected }: SelectPartsProps) {
+export default function SelectParts({
+  onChange,
+  selected,
+  saving = false
+}: SelectPartsProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
   const { partsMini } = useSelector((state) => state.parts);
@@ -42,6 +48,7 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchString, setSearchString] = useState<string>('');
   const [openModal, setOpenModal] = useState<boolean>(false);
+  const [lastSelected, setLastSelected] = useState<number[]>(selected);
   const handleTabsChange = (_event: ChangeEvent<{}>, value: string): void => {
     setCurrentTab(value);
   };
@@ -62,8 +69,22 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
   }, [selectedIds, partsMini]);
 
   useEffect(() => {
-    if (!selectedIds.length) setSelectedIds(selected);
-  }, [selected]);
+    // Follow the caller's list: a part removed outside this dialog must not come back. While the dialog is open only
+    // the differences are applied, so that new picks are kept.
+    setSelectedIds(
+      openModal
+        ? [
+            ...selectedIds.filter(
+              (id) => !lastSelected.includes(id) || selected.includes(id)
+            ),
+            ...selected.filter(
+              (id) => !lastSelected.includes(id) && !selectedIds.includes(id)
+            )
+          ]
+        : selected
+    );
+    setLastSelected(selected);
+  }, [selected.join(',')]);
 
   useEffect(() => {
     dispatch(getPartsMini());
@@ -178,15 +199,23 @@ export default function SelectParts({ onChange, selected }: SelectPartsProps) {
             variant="contained"
             disabled={!selectedParts.length}
             onClick={() => {
-              onChange(selectedParts);
               setOpenModal(false);
+              onChange(selectedParts);
             }}
           >
             {t('add_parts')}
           </Button>
         </DialogActions>
       </Dialog>
-      <Button startIcon={<AddTwoToneIcon />} onClick={() => setOpenModal(true)}>
+      <Button
+        startIcon={<AddTwoToneIcon />}
+        disabled={saving}
+        onClick={() => {
+          // A cancelled draft must not be kept: it could drop parts on the next save
+          setSelectedIds(selected);
+          setOpenModal(true);
+        }}
+      >
         {t('add_parts')}
       </Button>
     </>

@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -143,9 +144,12 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
     useState<boolean>(false);
   const [currentTab, setCurrentTab] = useState<string>('details');
   const [changingStatus, setChangingStatus] = useState<boolean>(false);
-  const { partQuantitiesByWorkOrder, loadingPartQuantities } = useSelector(
-    (state) => state.partQuantities
-  );
+  const {
+    partQuantitiesByWorkOrder,
+    loadingPartQuantities,
+    failedPartQuantities,
+    savingPartQuantities
+  } = useSelector((state) => state.partQuantities);
   const partQuantities = partQuantitiesByWorkOrder[workOrder.id] ?? [];
   const [controllingTime, setControllingTime] = useState<boolean>(false);
   const { timesByWorkOrder, loadingLabors } = useSelector(
@@ -1084,11 +1088,29 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                 <Stack width={'100%'} alignItems={'center'}>
                   <CircularProgress />
                 </Stack>
+              ) : failedPartQuantities[workOrder.id] ? (
+                <Alert
+                  severity="error"
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() =>
+                        dispatch(getPartQuantitiesByWorkOrder(workOrder.id))
+                      }
+                    >
+                      {t('try_again')}
+                    </Button>
+                  }
+                >
+                  {t('parts_load_failure')}
+                </Alert>
               ) : (
                 <Fragment>
                   <PartQuantitiesList
                     partQuantities={partQuantities}
                     disabled={
+                      savingPartQuantities[workOrder.id] ||
                       !hasEditPermission(
                         PermissionEntity.WORK_ORDERS,
                         workOrder
@@ -1101,10 +1123,11 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                     workOrder
                   ) && (
                     <SelectParts
+                      saving={savingPartQuantities[workOrder.id]}
                       selected={partQuantities.map(
                         (partQuantity) => partQuantity.part.id
                       )}
-                      onChange={(selectedParts) => {
+                      onChange={(selectedParts) =>
                         dispatch(
                           editWOPartQuantities(
                             workOrder.id,
@@ -1112,8 +1135,8 @@ export default function WorkOrderDetails(props: WorkOrderDetailsProps) {
                           )
                         ).catch((error) =>
                           showSnackBar(t('not_enough_part'), 'error')
-                        );
-                      }}
+                        )
+                      }
                     />
                   )}
                 </Fragment>

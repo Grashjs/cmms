@@ -1284,6 +1284,7 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
         }}
       >
         <WorkOrderDetails
+          key={currentWorkOrder?.id}
           workOrder={currentWorkOrder}
           onEdit={handleOpenUpdate}
           tasks={tasks}
