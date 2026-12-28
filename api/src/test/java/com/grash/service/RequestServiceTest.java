@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -629,6 +630,54 @@ class RequestServiceTest {
             assertEquals(created, saved.getWorkOrder());
             verify(notificationService, never()).createMultiple(argThat(notifications -> !notifications.isEmpty()),
                     anyBoolean(), anyString());
+        }
+
+        private Request stubApprovable() {
+            role.getViewPermissions().add(PermissionEntity.SETTINGS);
+            Asset asset = new Asset();
+            asset.setId(7L);
+            Request saved = buildRequest(1L);
+            saved.setAsset(asset);
+            when(requestRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(saved));
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderService.getWorkOrderFromWorkOrderBase(saved)).thenReturn(new WorkOrderPostDTO());
+            WorkOrder created = new WorkOrder();
+            created.setId(42L);
+            when(workOrderService.create(any(), eq(company))).thenReturn(created);
+            when(userService.findByCompany(1L)).thenReturn(Collections.emptyList());
+            when(userService.findById(1L)).thenReturn(Optional.of(user));
+            when(messageSource.getMessage(anyString(), any(), any())).thenReturn("title");
+            when(mailServiceFactory.getMailService()).thenReturn(mailService);
+            return saved;
+        }
+
+        @Test
+        void approve_copiesDueDateAndEstimatedStartDate() {
+            Request saved = stubApprovable();
+            Date dueDate = new Date(2_000_000L);
+            Date estimatedStartDate = new Date(1_000_000L);
+            saved.setDueDate(dueDate);
+            saved.setEstimatedStartDate(estimatedStartDate);
+
+            requestService.approve(1L, new RequestApproveDTO(), user);
+
+            verify(workOrderService).create(argThat(workOrder -> dueDate.equals(workOrder.getDueDate())
+                    && estimatedStartDate.equals(workOrder.getEstimatedStartDate())), eq(company));
+            verify(assetService, never()).changeStatus(anyLong(), any(), any());
+        }
+
+        @Test
+        void approve_withAssetStatus_changesItThroughAssetService() {
+            stubApprovable();
+            RequestApproveDTO approveDTO = new RequestApproveDTO();
+            approveDTO.setAssetStatus(AssetStatus.DOWN);
+
+            requestService.approve(1L, approveDTO, user);
+
+            // After the work order: creating it waits for approvals running at the same time
+            InOrder inOrder = inOrder(workOrderService, assetService);
+            inOrder.verify(workOrderService).create(any(), eq(company));
+            inOrder.verify(assetService).changeStatus(eq(7L), eq(AssetStatus.DOWN), any());
         }
 
         @Test

@@ -280,6 +280,29 @@ public class AssetService {
         effects.accept("asset-notification-" + id, () -> notify(savedAsset, message, body));
     }
 
+    /**
+     * Sets the status and opens or closes the downtime when it goes to or from a down one, like editing the asset does.
+     */
+    @Transactional
+    public void changeStatus(Long id, AssetStatus newStatus, Locale locale) {
+        Asset asset = findById(id).orElseThrow(() -> new EntityNotFoundException("Asset not found"));
+        // The caller may have loaded it before waiting for a lock: a status changed meanwhile would open a second downtime
+        em.refresh(asset);
+        boolean wasDown = asset.getStatus() != null && asset.getStatus().isReallyDown();
+        if (newStatus.isReallyDown() && !wasDown) {
+            triggerDownTime(id, locale, newStatus);
+            return;
+        }
+        if (!newStatus.isReallyDown() && wasDown) {
+            stopDownTime(id, locale);
+        }
+        AssetStatus previousStatus = asset.getStatus();
+        if (previousStatus == newStatus) return;
+        asset.setStatus(newStatus);
+        save(asset);
+        dispatchAssetStatusChangeWebhook(asset, previousStatus, newStatus);
+    }
+
     public void triggerDownTime(Long id, Locale locale, AssetStatus status) {
         Date now = new Date();
         Asset asset = findById(id).get();
@@ -287,7 +310,8 @@ public class AssetService {
         createAssetDowntime(asset, now, asset.getCompany());
         Asset parentAsset = asset.getParentAsset();
         while (parentAsset != null) {
-            createAssetDowntime(parentAsset, now, asset.getCompany());
+            // Restarting closes only one running downtime: a second one would stay open
+            if (!hasRunningDowntime(parentAsset)) createAssetDowntime(parentAsset, now, asset.getCompany());
             if (!parentAsset.getStatus().isReallyDown()) {
                 AssetStatus previousParentStatus = parentAsset.getStatus();
                 parentAsset.setStatus(status);
@@ -302,6 +326,11 @@ public class AssetService {
         String message = messageSource.getMessage("notification_asset_down", new Object[]{asset.getName()}, locale);
         notify(asset, message, messageSource.getMessage("asset_status_change", null, locale));
 
+    }
+
+    private boolean hasRunningDowntime(Asset asset) {
+        return assetDowntimeService.findByAsset(asset.getId()).stream()
+                .anyMatch(downtime -> downtime.getDuration() == 0);
     }
 
     private void createAssetDowntime(Asset asset, Date startsOn, Company company) {

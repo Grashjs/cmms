@@ -199,6 +199,9 @@ public class RequestService {
             workOrder.setPrimaryUser(primaryUser == null ? creator : primaryUser);
         }
         workOrder.setParentRequest(request);
+        // Not in getWorkOrderFromWorkOrderBase: preventive maintenances and meter triggers have their own dates
+        workOrder.setDueDate(request.getDueDate());
+        workOrder.setEstimatedStartDate(request.getEstimatedStartDate());
         WorkOrder savedWorkOrder = workOrderService.create(workOrder, creator.getCompany());
         request.setWorkOrder(savedWorkOrder);
         requestRepository.save(request);
@@ -409,8 +412,8 @@ public class RequestService {
 
             WorkOrder createdWorkOrder = createWorkOrderFromRequest(savedRequest, user);
             if (savedRequest.getAsset() != null && requestApproveDTO.getAssetStatus() != null) {
-                savedRequest.getAsset().setStatus(requestApproveDTO.getAssetStatus());
-                assetService.save(savedRequest.getAsset());
+                assetService.changeStatus(savedRequest.getAsset().getId(), requestApproveDTO.getAssetStatus(),
+                        Helper.getLocale(user));
             }
 
             Map<String, Object> webhookPayload = new HashMap<>();
