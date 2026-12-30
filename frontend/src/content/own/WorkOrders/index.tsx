@@ -96,7 +96,7 @@ import CompanyFilter from './Filters/CompanyFilter';
 import SignalCellularAltTwoToneIcon from '@mui/icons-material/SignalCellularAltTwoTone';
 import CircleTwoToneIcon from '@mui/icons-material/CircleTwoTone';
 import BusinessTwoToneIcon from '@mui/icons-material/BusinessTwoTone';
-import _ from 'lodash';
+import isEqual from 'lodash/isEqual';
 import SearchInput from '../components/SearchInput';
 import { PlanFeature } from '../../../models/owns/subscriptionPlan';
 import { getPreventiveMaintenanceUrl } from 'src/utils/urlPaths';
@@ -1178,7 +1178,7 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
                   minWidth: 0
                 }}
                 variant={
-                  _.isEqual(
+                  isEqual(
                     normalizeFields(criteria.filterFields),
                     normalizeFields(DEFAULT_FILTER_FIELDS)
                   )
