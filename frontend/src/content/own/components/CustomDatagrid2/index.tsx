@@ -19,7 +19,9 @@ import {
 } from '@tanstack/react-table';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
+  Alert,
   Box,
+  Button,
   Stack,
   Typography,
   useTheme,
@@ -40,6 +42,7 @@ import {
   Divider
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import type { ListStatus } from 'src/models/listRequest';
 import {
   Fragment,
   useEffect,
@@ -112,6 +115,12 @@ interface CustomDatagrid2Props<TData extends RowData> {
   // Custom render for no rows
   noRowsMessage?: string;
   noRowsAction?: string;
+  listState?: {
+    status: ListStatus;
+    filtered?: boolean;
+    forbiddenMessage: string;
+    onRetry: () => void;
+  };
   // Enable column reordering
   enableColumnReordering?: boolean;
   // Enable column resizing
@@ -156,6 +165,7 @@ function CustomDatagrid2<TData extends RowData>({
   pinnedColumns: externalPinnedColumns,
   onPinnedColumnsChange,
   noRowsAction,
+  listState,
   hidePagination,
   getRowId,
   virtualizeRows = false,
@@ -576,6 +586,7 @@ function CustomDatagrid2<TData extends RowData>({
   return (
     <Paper
       ref={tableRef}
+      aria-busy={listState ? loading : undefined}
       sx={{
         height: tableHeight,
         width: '100%',
@@ -587,6 +598,20 @@ function CustomDatagrid2<TData extends RowData>({
       }}
       variant="outlined"
     >
+      {(listState?.status === 'failed' || listState?.status === 'forbidden') && (
+        <Alert
+          severity="error"
+          action={listState.status === 'failed' && (
+            <Button color="inherit" onClick={listState.onRetry}>
+              {t('try_again')}
+            </Button>
+          )}
+        >
+          {listState.status === 'forbidden'
+            ? listState.forbiddenMessage
+            : t('an_error_occured')}
+        </Alert>
+      )}
       <Box
         ref={scrollContainerRef}
         sx={{
@@ -798,19 +823,21 @@ function CustomDatagrid2<TData extends RowData>({
               transition: 'opacity 0.2s'
             }}
           >
-            {table.getRowModel().rows.length === 0 ? (
-              <Box
-                style={{
-                  marginTop: 130,
-                  width: scrollContainerRef.current?.clientWidth ?? 500,
-                  maxWidth: scrollContainerRef.current?.clientWidth ?? 500
-                }}
-              >
-                <NoRowsMessageWrapper
-                  message={noRowsMessage}
-                  action={noRowsAction}
-                />
-              </Box>
+            {listState?.status === 'forbidden' ? null : table.getRowModel().rows.length === 0 ? (
+              (!listState || listState.status === 'ready') && (
+                <Box
+                  style={{
+                    marginTop: 130,
+                    width: scrollContainerRef.current?.clientWidth ?? 500,
+                    maxWidth: scrollContainerRef.current?.clientWidth ?? 500
+                  }}
+                >
+                  <NoRowsMessageWrapper
+                    message={listState?.filtered ? t('no_results') : noRowsMessage}
+                    action={listState?.filtered ? undefined : noRowsAction}
+                  />
+                </Box>
+              )
             ) : (
               visibleRows.map((row, visibleIndex) => {
                 const item = virtualItems[visibleIndex];

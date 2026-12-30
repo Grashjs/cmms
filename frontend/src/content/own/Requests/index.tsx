@@ -70,7 +70,7 @@ import {
 } from '../../../utils/filter';
 import { createColumnHelper } from '@tanstack/react-table';
 import useTableState from '../../../hooks/useTableState';
-import _ from 'lodash';
+import isEqual from 'lodash/isEqual';
 import FilterAltTwoToneIcon from '@mui/icons-material/FilterAltTwoTone';
 import CompanyFilter from '../WorkOrders/Filters/CompanyFilter';
 import EnumFilter from '../WorkOrders/Filters/EnumFilter';
@@ -607,7 +607,7 @@ function Requests() {
                   minWidth: 0
                 }}
                 variant={
-                  _.isEqual(
+                  isEqual(
                     normalizeFields(criteria.filterFields),
                     normalizeFields(DEFAULT_FILTER_FIELDS)
                   )
