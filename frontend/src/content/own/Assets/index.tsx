@@ -21,8 +21,7 @@ import { IField } from '../type';
 import {
   addAsset,
   getAssetChildren,
-  getAssets,
-  resetAssetsHierarchy
+  getAssets
 } from '../../../slices/asset';
 import { getCustomFieldsIFields, getCustomFieldsValues } from '../type';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
@@ -108,7 +107,8 @@ function Assets() {
   const dispatch = useDispatch();
   const {
     assetsHierarchy,
-    loadingGet,
+    listRequest,
+    hierarchyRequests,
     loadingHierarchy,
     assets,
     childrenPages
@@ -134,6 +134,7 @@ function Assets() {
   type ViewType = 'hierarchy' | 'list';
   const theme = useTheme();
   const [view, setView] = useState<ViewType>('hierarchy');
+  const listStatus = view === 'hierarchy' ? hierarchyRequests[0]?.status ?? 'idle' : listRequest.status;
   const [hierarchySorting, setHierarchySorting] = useState<SortingState>([]);
   const [pageable, setPageable] = useState<Pageable>({
     page: 0,
@@ -218,8 +219,8 @@ function Assets() {
 
         setSubRowsMap((prev) => ({ ...prev, [row.id]: [loadingRow] }));
         // Fetch the children
-        await dispatch(getAssetChildren(row.id, { ...pageable, page: 0 }));
-        setDeployedAssets((prevState) => [...prevState, row]);
+        const loaded = await dispatch(getAssetChildren(row.id, { ...pageable, page: 0 }));
+        if (loaded) setDeployedAssets((prevState) => [...prevState, row]);
 
         // Clean up the loading row once the fetch is complete
         setSubRowsMap((prev) => {
@@ -227,6 +228,7 @@ function Assets() {
           delete newMap[row.id];
           return newMap;
         });
+        if (!loaded) return;
       }
     }
 
@@ -244,10 +246,18 @@ function Assets() {
     setTitle(t('assets'));
   }, []);
 
+  const refreshHierarchy = async () => {
+    const loaded = await dispatch(getAssetChildren(0, pageable, true));
+    if (loaded) {
+      setExpanded({});
+      setSubRowsMap({});
+      setDeployedAssets([{ id: 0 }]);
+    }
+  };
+
   useEffect(() => {
     if (hasViewPermission(PermissionEntity.ASSETS)) {
-      handleReset(false);
-      dispatch(getAssetChildren(0, pageable));
+      refreshHierarchy();
     }
   }, [pageable]);
   useEffect(() => {
@@ -762,8 +772,9 @@ function Assets() {
       t
     )
   };
-  const handleReset = (callApi: boolean) => {
-    dispatch(resetAssetsHierarchy(callApi));
+  const refreshAssets = () => {
+    if (view === 'hierarchy') refreshHierarchy();
+    else dispatch(getAssets(criteria));
   };
 
   const renderAssetAddModal = () => (
@@ -993,7 +1004,7 @@ function Assets() {
           >
             <SearchInput onChange={debouncedQueryChange} />
             <Stack direction="row" spacing={1}>
-              <IconButton onClick={() => handleReset(true)} color="primary">
+              <IconButton onClick={refreshAssets} color="primary">
                 <ReplayTwoToneIcon />
               </IconButton>
               <IconButton onClick={handleOpenMenu} color="primary">
@@ -1041,7 +1052,15 @@ function Assets() {
                   ...customFieldColumns
                 ]}
                 data={tableData}
-                loading={view === 'hierarchy' ? loadingHierarchy : loadingGet}
+                loading={listStatus === 'idle' || listStatus === 'loading'}
+                listState={{
+                  status: listStatus,
+                  filtered: view === 'list' && criteria.filterFields.some(
+                    (filter) => filter.field !== 'archived' || filter.value !== false || filter.operation !== 'eq'
+                  ),
+                  forbiddenMessage: t('no_access_assets'),
+                  onRetry: refreshAssets
+                }}
                 pagination={
                   view === 'hierarchy'
                     ? { pageIndex: pageable.page, pageSize: pageable.size }

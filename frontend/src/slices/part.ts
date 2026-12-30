@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit';
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, nanoid } from '@reduxjs/toolkit';
+import { initialListRequest, ListRequestState, listFailure } from 'src/models/listRequest';
 import { getInitialPage, Page, SearchCriteria } from 'src/models/owns/page';
 import type { AppThunk } from 'src/store';
 import Part, { PartMiniDTO } from '../models/owns/part';
@@ -14,13 +15,15 @@ interface PartState {
   singlePart: Part;
   partsMini: PartMiniDTO[];
   loadingGet: boolean;
+  listRequest: ListRequestState;
 }
 
 const initialState: PartState = {
   parts: getInitialPage<Part>(),
   singlePart: null,
   partsMini: [],
-  loadingGet: false
+  loadingGet: false,
+  listRequest: initialListRequest
 };
 
 const slice = createSlice({
@@ -28,6 +31,9 @@ const slice = createSlice({
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    setListRequest(state: PartState, action: PayloadAction<ListRequestState>) {
+      state.listRequest = action.payload;
+    },
     getParts(state: PartState, action: PayloadAction<{ parts: Page<Part> }>) {
       const { parts } = action.payload;
       state.parts = parts;
@@ -85,15 +91,24 @@ export const reducer = slice.reducer;
 
 export const getParts =
   (criteria: SearchCriteria): AppThunk =>
-  async (dispatch) => {
-    await cancellableFetch(
+  async (dispatch, getState) => {
+    const requestId = nanoid();
+    const isCurrent = () => getState().parts.listRequest.requestId === requestId;
+    dispatch(slice.actions.setListRequest({ status: 'loading', requestId }));
+    try {
+      await cancellableFetch(
       dispatch,
       'getParts',
       (signal) =>
         api.post<Page<Part>>(`${basePath}/search`, criteria, { signal }),
-      (parts) => dispatch(slice.actions.getParts({ parts })),
-      (loading) => dispatch(slice.actions.setLoadingGet({ loading }))
-    );
+      (parts) => {
+        if (!isCurrent()) return;
+        dispatch(slice.actions.getParts({ parts }));
+        dispatch(slice.actions.setListRequest({ status: 'ready' }));
+      });
+    } catch (error) {
+      if (isCurrent()) dispatch(slice.actions.setListRequest({ status: listFailure(error) }));
+    }
   };
 
 export const getSinglePart =

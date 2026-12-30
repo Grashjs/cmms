@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit';
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, nanoid } from '@reduxjs/toolkit';
+import { initialListRequest, ListRequestState, listFailure } from 'src/models/listRequest';
 import type { AppThunk } from 'src/store';
 import { AssetDTO, AssetMiniDTO, AssetRow } from '../models/owns/asset';
 import api, { authHeader } from '../utils/api';
@@ -26,6 +27,8 @@ interface AssetState {
   assetsMini: AssetMiniDTO[];
   loadingGet: boolean;
   loadingHierarchy: boolean;
+  listRequest: ListRequestState;
+  hierarchyRequests: Record<number, ListRequestState>;
   childrenPages: { [key: number]: Page<AssetDTO> };
 }
 
@@ -38,6 +41,8 @@ const initialState: AssetState = {
   assetsMini: [],
   loadingGet: false,
   loadingHierarchy: false,
+  listRequest: initialListRequest,
+  hierarchyRequests: {},
   childrenPages: {}
 };
 
@@ -46,6 +51,16 @@ const slice = createSlice({
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    setListRequest(state: AssetState, action: PayloadAction<ListRequestState>) {
+      state.listRequest = action.payload;
+    },
+    setHierarchyRequest(state: AssetState, action: PayloadAction<{ parentId: number; request: ListRequestState }>) {
+      const { parentId, request } = action.payload;
+      state.hierarchyRequests[parentId] = request;
+      state.loadingHierarchy = Object.values(state.hierarchyRequests).some(
+        ({ status }) => status === 'loading'
+      );
+    },
     getAssets(
       state: AssetState,
       action: PayloadAction<{ assets: Page<AssetDTO> }>
@@ -84,13 +99,6 @@ const slice = createSlice({
       const { loading } = action.payload;
       state.loadingGet = loading;
     },
-    setLoadingHierarchy(
-      state: AssetState,
-      action: PayloadAction<{ loading: boolean }>
-    ) {
-      const { loading } = action.payload;
-      state.loadingHierarchy = loading;
-    },
     getAssetChildren(
       state: AssetState,
       action: PayloadAction<{ assets: AssetRow[]; id: number }>
@@ -115,9 +123,16 @@ const slice = createSlice({
     },
     getAssetChildrenPaginated(
       state: AssetState,
-      action: PayloadAction<{ assets: Page<AssetDTO>; id: number }>
+      action: PayloadAction<{ assets: Page<AssetDTO>; id: number; resetChildren?: boolean }>
     ) {
-      const { assets, id } = action.payload;
+      const { assets, id, resetChildren } = action.payload;
+      if (id === 0 && resetChildren) {
+        state.assetsHierarchy = [];
+        state.childrenPages = {};
+        state.hierarchyRequests = { 0: state.hierarchyRequests[0] };
+      } else if (id === 0) {
+        state.assetsHierarchy = state.assetsHierarchy.filter((asset) => asset.parentAsset);
+      }
       const parent = state.assetsHierarchy.findIndex(
         (asset) => asset.id === id
       );
@@ -176,14 +191,23 @@ export const reducer = slice.reducer;
 
 export const getAssets =
   (criteria: SearchCriteria): AppThunk =>
-  async (dispatch) => {
-    await cancellableFetch(
+  async (dispatch, getState) => {
+    const requestId = nanoid();
+    const isCurrent = () => getState().assets.listRequest.requestId === requestId;
+    dispatch(slice.actions.setListRequest({ status: 'loading', requestId }));
+    try {
+      await cancellableFetch(
       dispatch,
       'getAssets',
       (signal) => api.post<Page<AssetDTO>>(`${basePath}/search`, criteria, { signal }),
-      (assets) => dispatch(slice.actions.getAssets({ assets })),
-      (loading) => dispatch(slice.actions.setLoadingGet({ loading }))
-    );
+      (assets) => {
+        if (!isCurrent()) return;
+        dispatch(slice.actions.getAssets({ assets }));
+        dispatch(slice.actions.setListRequest({ status: 'ready' }));
+      });
+    } catch (error) {
+      if (isCurrent()) dispatch(slice.actions.setListRequest({ status: listFailure(error) }));
+    }
   };
 export const getAssetsMini =
   (locationId?: number): AppThunk =>
@@ -243,19 +267,34 @@ export const deleteAsset =
   };
 
 export const getAssetChildren =
-  (id: number, pageable: Pageable): AppThunk =>
-  async (dispatch) => {
-    dispatch(slice.actions.setLoadingHierarchy({ loading: true }));
-    const assets = await api.get<Page<AssetDTO>>(
-      `${basePath}/children/${id}/paginated?${pageableToQueryParams(pageable)}`
-    );
-    dispatch(
-      slice.actions.getAssetChildrenPaginated({
-        id,
-        assets
-      })
-    );
-    dispatch(slice.actions.setLoadingHierarchy({ loading: false }));
+  (id: number, pageable: Pageable, resetChildren = false): AppThunk =>
+  async (dispatch, getState) => {
+    const requestId = nanoid();
+    const isCurrent = () =>
+      getState().assets.hierarchyRequests[id]?.requestId === requestId;
+    const setRequest = (request: ListRequestState) =>
+      dispatch(slice.actions.setHierarchyRequest({ parentId: id, request }));
+    setRequest({ status: 'loading', requestId });
+    let loaded = false;
+    try {
+      await cancellableFetch(
+        dispatch,
+        `getAssetChildren:${id}`,
+        (signal) => api.get<Page<AssetDTO>>(
+          `${basePath}/children/${id}/paginated?${pageableToQueryParams(pageable)}`, { signal }
+        ),
+        (assets) => {
+          if (!isCurrent()) return;
+          dispatch(slice.actions.getAssetChildrenPaginated({ id, assets, resetChildren }));
+          setRequest({ status: 'ready' });
+          loaded = true;
+        }
+      );
+      return loaded;
+    } catch (error) {
+      if (isCurrent()) setRequest({ status: listFailure(error) });
+      return false;
+    }
   };
 
 export const getAssetDetails =

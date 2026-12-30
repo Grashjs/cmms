@@ -107,7 +107,7 @@ const Parts = ({ setAction }: PropsType) => {
   const { getFormattedDate, uploadFiles, getFormattedCurrency } = useContext(
     CompanySettingsContext
   );
-  const { parts, loadingGet, singlePart } = useSelector((state) => state.parts);
+  const { parts, listRequest, singlePart } = useSelector((state) => state.parts);
   const { customFields, customFieldColumns } = useCustomFieldColumns<Part>(
     CustomFieldEntityType.PART
   );
@@ -763,7 +763,13 @@ const Parts = ({ setAction }: PropsType) => {
         <CustomDatagrid2
           columns={[...columns, ...customFieldColumns]}
           data={parts.content}
-          loading={loadingGet}
+          loading={listRequest.status === 'idle' || listRequest.status === 'loading'}
+          listState={{
+            status: listRequest.status,
+            filtered: criteria.filterFields.length > 0,
+            forbiddenMessage: t('no_access_inventory'),
+            onRetry: () => dispatch(getParts(criteria))
+          }}
           pagination={pagination}
           onPaginationChange={setPagination}
           totalRows={parts.totalElements}
