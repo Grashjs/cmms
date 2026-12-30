@@ -32,6 +32,7 @@ export interface IField {
     | 'coordinates'
     | 'dateRange'
     | 'signature';
+  hideTaskAssignments?: boolean;
   type2?:
     | 'customer'
     | 'vendor'

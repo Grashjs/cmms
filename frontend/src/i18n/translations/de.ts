@@ -1,4 +1,12 @@
 const deJSON = {
+  work_order_templates: "Arbeitsauftragsvorlagen",
+  work_order_template: "Arbeitsauftragsvorlage",
+  work_order_templates_required: "Arbeitsauftragsvorlage erforderlich",
+  no_work_order_template: "Keine Vorlage",
+  work_order_template_replace: "Aktuelle Formularwerte durch die ausgewählte Vorlage ersetzen?",
+  work_order_template_invalid_lines: "Verwenden Sie unterstützte Aufgabentypen und eine positive Menge für jedes Teil.",
+  work_order_templates_load_failed: "Arbeitsauftragsvorlagen konnten nicht geladen oder aktualisiert werden.",
+  delete_work_order_template: "Vorlage „{{name}}“ löschen?",
   download_purchase_order_pdf: 'Bestellung als PDF herunterladen',
   work_order_status_review: "Der Arbeitsauftrag wurde geändert. Prüfen Sie vor dem erneuten Senden den aktuellen Status. Ihre Eingabe bleibt erhalten.",
   work_order_status_review_current: "Aktuellen Serverstatus prüfen",

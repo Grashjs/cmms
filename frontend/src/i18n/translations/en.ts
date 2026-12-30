@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "Work order templates",
+  work_order_template: "Work order template",
+  work_order_templates_required: "Require a work order template",
+  no_work_order_template: "No template",
+  work_order_template_replace: "Replace the current form values with the selected template?",
+  work_order_template_invalid_lines: "Use supported task types and enter a positive quantity for each part.",
+  work_order_templates_load_failed: "Could not load or update work order templates.",
+  delete_work_order_template: "Delete the template “{{name}}”?",
   work_order_status_review: "The work order changed. Review its current status before submitting again. Your input is preserved.",
   work_order_status_review_current: "Review current server status",
   work_order_status_review_value: "Server status: {{status}} · Active timers: {{count}}",

@@ -85,6 +85,7 @@ public class WorkOrderService {
     private PartQuantityService partQuantityService;
     private final NotificationService notificationService;
     private final WorkOrderMapper workOrderMapper;
+    private final WorkOrderTemplateService workOrderTemplateService;
     private final EntityManager em;
     private final MailServiceFactory mailServiceFactory;
     private final WorkOrderCategoryService workOrderCategoryService;
@@ -107,6 +108,12 @@ public class WorkOrderService {
     private final Environment environment;
     private final ResourceBundleMessageSource emailMessageSource;
     private TaskService taskService;
+    private PartService templatePartService;
+
+    @Autowired
+    void setTemplatePartService(@Lazy PartService partService) {
+        this.templatePartService = partService;
+    }
     private RelationService relationService;
     private CommentService commentService;
     private ScheduleService scheduleService;
@@ -125,11 +132,50 @@ public class WorkOrderService {
      */
     @Transactional
     public WorkOrder create(WorkOrder workOrder, Company company, User creator) {
-        return create(workOrder, company, creator, null);
+        return create(workOrder, company, creator, null, false);
     }
 
-    private WorkOrder create(WorkOrder workOrder, Company company, User creator, UUID operationId) {
+    private TaskBase createTemplateTaskBase(WorkOrderPostDTO.TemplateCreationTask submitted, Company company) {
+        var templateTask = workOrderTemplateService.normalizeTask(submitted.definition());
+        TaskBase taskBase = new TaskBase();
+        taskBase.setCompany(company);
+        taskBase.setLabel(templateTask.label());
+        taskBase.setTaskType(templateTask.taskType());
+        for (String label : templateTask.options()) {
+            TaskOption taskOption = new TaskOption(label, taskBase);
+            taskOption.setCompany(company);
+            taskBase.getOptions().add(taskOption);
+        }
+        if (submitted.userId() != null) {
+            taskBase.setUser(userService.findByIdAndCompany(submitted.userId(), company.getId())
+                    .orElseThrow(() -> new CustomException("Template task assignee not found", HttpStatus.NOT_FOUND)));
+        }
+        if (submitted.assetId() != null) {
+            taskBase.setAsset(assetService.findByIdAndCompany(submitted.assetId(), company.getId())
+                    .orElseThrow(() -> new CustomException("Template task asset not found", HttpStatus.NOT_FOUND)));
+        }
+        return taskBase;
+    }
+
+    private WorkOrder create(WorkOrder workOrder, Company company, User creator, UUID operationId,
+                             boolean applyTemplate) {
         checkUsageBasedLimit(company);
+        WorkOrderPostDTO templateRequest = applyTemplate && workOrder instanceof WorkOrderPostDTO submitted
+                ? submitted : null;
+        var plannedParts = templateRequest != null ? templateRequest.getPlannedParts() : null;
+        List<TaskBase> templateTasks = templateRequest != null && templateRequest.getTemplateTasks() != null
+                ? templateRequest.getTemplateTasks().stream().map(task -> createTemplateTaskBase(task, company)).toList()
+                : List.of();
+        Map<Long, Part> templateParts = plannedParts == null ? Map.of()
+                : workOrderTemplateService.validateParts(company.getId(), plannedParts, true);
+        if (plannedParts != null) {
+            for (var plannedPart : plannedParts) {
+                Part part = templateParts.get(plannedPart.partId());
+                if (!part.isNonStock() && part.getQuantity() < plannedPart.quantity()) {
+                    throw new CustomException("There is not enough of this part", HttpStatus.NOT_ACCEPTABLE);
+                }
+            }
+        }
         if (workOrder instanceof WorkOrderPostDTO workOrderPostDTO) {
             workOrder = workOrderMapper.fromPostDto(workOrderPostDTO);
             // Links set by the system (PM generation, request approval) can't come from the client,
@@ -148,6 +194,7 @@ public class WorkOrderService {
         }
         workOrder.setCustomId(getWorkOrderNumber(company));
         workOrder.setId(null);
+        if (templateRequest != null) workOrder.setStatus(Status.OPEN);
         // A work order created as complete gets its completion data, like one closed through changeStatus
         boolean createdComplete = workOrder.getStatus() == Status.COMPLETE;
         workOrder.setCompletedBy(createdComplete ? creator : null);
@@ -157,6 +204,20 @@ public class WorkOrderService {
         Sanitizer.sanitizeWorkOrder(workOrder);
 
         WorkOrder savedWorkOrder = workOrderRepository.saveAndFlush(workOrder);
+        for (TaskBase taskBase : templateTasks) {
+            em.persist(taskBase);
+            taskService.create(taskBase, savedWorkOrder, null);
+        }
+        if (plannedParts != null) {
+            for (var plannedPart : plannedParts) {
+                Part part = templateParts.get(plannedPart.partId());
+                templatePartService.consumePart(part.getId(), plannedPart.quantity(), savedWorkOrder,
+                        Helper.getLocale(creator), false);
+                PartQuantity partQuantity = new PartQuantity(part, savedWorkOrder, null, plannedPart.quantity());
+                partQuantity.setCompany(company);
+                partQuantityService.create(partQuantity);
+            }
+        }
         em.refresh(savedWorkOrder);
         Locale locale = Helper.getLocale(company);
         if (operationId == null) notify(savedWorkOrder, locale);
@@ -1304,7 +1365,15 @@ public class WorkOrderService {
             User primaryUser = workOrderReq.getPrimaryUser();
             workOrderReq.setPrimaryUser(primaryUser == null ? user : primaryUser);
         }
-        WorkOrder createdWorkOrder = create(workOrderReq, user.getCompany(), user, operationId);
+        workOrderTemplateService.validateSelection(user, workOrderReq.getTemplateId());
+        if (workOrderReq.getTemplateId() == null
+                && ((workOrderReq.getTemplateTasks() != null && !workOrderReq.getTemplateTasks().isEmpty())
+                    || (workOrderReq.getPlannedParts() != null && !workOrderReq.getPlannedParts().isEmpty()))) {
+            throw new CustomException("Select a template before submitting template tasks or parts",
+                    HttpStatus.BAD_REQUEST);
+        }
+        WorkOrder createdWorkOrder = create(workOrderReq, user.getCompany(), user, operationId,
+                workOrderReq.getTemplateId() != null);
 
         if (!user.getCompany().isFirstWorkOrderCreated()) {
             user.getCompany().setFirstWorkOrderCreated(true);

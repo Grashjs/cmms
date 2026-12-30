@@ -1,4 +1,12 @@
 const ruJSON = {
+  work_order_templates: "Шаблоны нарядов",
+  work_order_template: "Шаблон наряда",
+  work_order_templates_required: "Требовать шаблон наряда",
+  no_work_order_template: "Без шаблона",
+  work_order_template_replace: "Заменить текущие значения формы данными выбранного шаблона?",
+  work_order_template_invalid_lines: "Используйте поддерживаемые типы задач и укажите положительное количество каждой детали.",
+  work_order_templates_load_failed: "Не удалось загрузить или обновить шаблоны нарядов.",
+  delete_work_order_template: "Удалить шаблон «{{name}}»?",
   download_purchase_order_pdf: 'Скачать PDF заказа на закупку',
   work_order_status_review: "Заказ на работу изменился. Проверьте текущий статус перед повторной отправкой. Введённые данные сохранены.",
   work_order_status_review_current: "Проверить текущий статус на сервере",

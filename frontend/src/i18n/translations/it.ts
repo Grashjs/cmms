@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "Modelli di ordini di lavoro",
+  work_order_template: "Modello di ordine di lavoro",
+  work_order_templates_required: "Richiedi un modello di ordine di lavoro",
+  no_work_order_template: "Nessun modello",
+  work_order_template_replace: "Sostituire i valori del modulo con quelli del modello selezionato?",
+  work_order_template_invalid_lines: "Usa tipi di attività supportati e inserisci una quantità positiva per ogni ricambio.",
+  work_order_templates_load_failed: "Impossibile caricare o aggiornare i modelli di ordini di lavoro.",
+  delete_work_order_template: "Eliminare il modello «{{name}}»?",
   download_purchase_order_pdf: 'Scarica il PDF dell’ordine di acquisto',
   work_order_status_review: "L’ordine di lavoro è cambiato. Esamina lo stato attuale prima di inviare nuovamente. I dati inseriti vengono conservati.",
   work_order_status_review_current: "Esamina lo stato attuale del server",

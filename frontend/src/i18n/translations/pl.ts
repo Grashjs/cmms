@@ -1,4 +1,12 @@
 const plJSON = {
+  work_order_templates: "Szablony zleceń pracy",
+  work_order_template: "Szablon zlecenia pracy",
+  work_order_templates_required: "Wymagaj szablonu zlecenia pracy",
+  no_work_order_template: "Bez szablonu",
+  work_order_template_replace: "Zastąpić obecne dane formularza wybranym szablonem?",
+  work_order_template_invalid_lines: "Wybierz obsługiwane typy zadań i wpisz dodatnią ilość każdej części.",
+  work_order_templates_load_failed: "Nie udało się wczytać lub zaktualizować szablonów zleceń pracy.",
+  delete_work_order_template: "Usunąć szablon „{{name}}”?",
   download_purchase_order_pdf: 'Pobierz zamówienie zakupu w PDF',
   work_order_status_review: "Zlecenie pracy uległo zmianie. Sprawdź jego aktualny status przed ponownym wysłaniem. Wpisane dane zostały zachowane.",
   work_order_status_review_current: "Sprawdź aktualny status na serwerze",

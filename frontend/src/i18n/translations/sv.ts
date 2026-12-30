@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "Arbetsordermallar",
+  work_order_template: "Arbetsordermall",
+  work_order_templates_required: "Kräv en arbetsordermall",
+  no_work_order_template: "Ingen mall",
+  work_order_template_replace: "Ersätt formulärets värden med den valda mallen?",
+  work_order_template_invalid_lines: "Använd uppgiftstyper som stöds och ange ett positivt antal för varje del.",
+  work_order_templates_load_failed: "Det gick inte att läsa in eller uppdatera arbetsordermallarna.",
+  delete_work_order_template: "Ta bort mallen ”{{name}}”?",
   download_purchase_order_pdf: 'Ladda ner inköpsorder som PDF',
   work_order_status_review: "Arbetsordern har ändrats. Granska dess aktuella status innan du skickar igen. Dina uppgifter bevaras.",
   work_order_status_review_current: "Granska aktuell serverstatus",

@@ -1,4 +1,7 @@
 import { Helmet } from 'react-helmet-async';
+import { Alert, TextField } from '@mui/material';
+import { fetchWorkOrderTemplates } from 'src/slices/workOrderTemplate';
+import { templateLines, templateFormValues } from './templateFormValues';
 import {
   Box,
   Button,
@@ -244,6 +247,24 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
     setSearchParams(newParams);
   };
   const [openAddModal, setOpenAddModal] = useState<boolean>(false);
+  const [creatingWorkOrder, setCreatingWorkOrder] = useState(false);
+  const creationInFlight = useRef(false);
+  const [templateId, setTemplateId] = useState<number>();
+  const templateScope = `${user?.companyId}:${user?.id}`;
+  const templateState = useSelector((state) => state.workOrderTemplates);
+  const currentTemplates = templateState.scope === templateScope ? templateState.templates : [];
+  const templateStatus = templateState.scope === templateScope ? templateState.status : 'idle';
+  const templateRequired = templateState.scope === templateScope && templateState.required;
+  const selectedTemplate = currentTemplates.find((template) => template.id === templateId);
+  const canCreateWorkOrder = hasCreatePermission(PermissionEntity.WORK_ORDERS);
+  useEffect(() => {
+    if (!openAddModal || !canCreateWorkOrder) {
+      setTemplateId(undefined);
+      return;
+    }
+    const request = dispatch(fetchWorkOrderTemplates(templateScope));
+    return () => request.abort();
+  }, [openAddModal, canCreateWorkOrder, templateScope, dispatch]);
   const [openDiscardDialog, setOpenDiscardDialog] = useState<boolean>(false);
   const [isFormDirty, setIsFormDirty] = useState<boolean>(false);
   const [copyWorkOrderData, setCopyWorkOrderData] = useState<WorkOrder | null>(
@@ -836,12 +857,24 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
   const getFieldsAndShapes = (): [Array<IField>, { [key: string]: any }] => {
     return getWOFieldsAndShapes(defaultFields, defaultShape);
   };
+  const newWorkOrderDefaults = {
+    requiredSignature: false,
+    dueDate: initialDueDate,
+    asset: assetParamObject
+      ? { label: assetParamObject.name, value: assetParamObject.id }
+      : null,
+    location: locationParamObject
+      ? { label: locationParamObject.name, value: locationParamObject.id }
+      : null,
+    estimatedDuration: 1
+  };
   const renderWorkOrderAddModal = () => (
     <Dialog
       fullWidth
       maxWidth="md"
       open={openAddModal}
       onClose={() => {
+        if (creationInFlight.current) return;
         if (isFormDirty) {
           setOpenDiscardDialog(true);
         } else {
@@ -867,12 +900,49 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
         }}
       >
         <Box>
+          {templateStatus === 'failed' && (
+            <Alert severity="error" action={<Button onClick={() => dispatch(fetchWorkOrderTemplates(templateScope))}>{t('try_again')}</Button>}>
+              {t('work_order_templates_load_failed')}
+            </Alert>
+          )}
+          {currentTemplates.length > 0 && (
+            <TextField
+              select
+              fullWidth
+              margin="normal"
+              label={t('work_order_template')}
+              required={templateRequired}
+              disabled={creatingWorkOrder}
+              value={templateId ?? ''}
+              onChange={(event) => {
+                if (creationInFlight.current) return;
+                if (isFormDirty && !window.confirm(t('work_order_template_replace'))) return;
+                setIsFormDirty(false);
+                setTemplateId(event.target.value ? Number(event.target.value) : undefined);
+              }}
+            >
+              <MenuItem value="" disabled={templateRequired}>{t('no_work_order_template')}</MenuItem>
+              {currentTemplates.map((template) => (
+                <MenuItem key={template.id} value={template.id}>{template.name}</MenuItem>
+              ))}
+            </TextField>
+          )}
           <Form
-            fields={getFieldsAndShapes()[0]}
+            key={templateId ?? 'no-template'}
+            fields={selectedTemplate ? [
+              ...getFieldsAndShapes()[0],
+              { name: 'plannedParts', label: t('parts'), type: 'partQuantity' }
+            ] : getFieldsAndShapes()[0]}
             validation={Yup.object().shape(getFieldsAndShapes()[1])}
+            isButtonEnabled={() => templateStatus === 'ready' && (!templateRequired || Boolean(selectedTemplate))}
             submitText={t('add')}
             values={
-              copyWorkOrderData
+              selectedTemplate
+                ? {
+                    ...newWorkOrderDefaults,
+                    ...templateFormValues(selectedTemplate, t)
+                  }
+                : copyWorkOrderData
                 ? {
                     ...copyWorkOrderData,
                     tasks: tasks.map((task) => ({
@@ -894,30 +964,26 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
                     parentPreventiveMaintenance: null,
                     firstTimeToReact: null
                   }
-                : {
-                    requiredSignature: false,
-                    dueDate: initialDueDate,
-                    asset: assetParamObject
-                      ? {
-                          label: assetParamObject.name,
-                          value: assetParamObject.id
-                        }
-                      : null,
-                    location: locationParamObject
-                      ? {
-                          label: locationParamObject.name,
-                          value: locationParamObject.id
-                        }
-                      : null,
-                    estimatedDuration: 1
-                  }
+                : newWorkOrderDefaults
             }
             onChange={() => setIsFormDirty(true)}
             onSubmit={async (values) => {
+              if (creationInFlight.current) return;
               setIsFormDirty(false);
               if (workOrders.totalElements === 0)
                 fireGa4Event('first_wo_creation');
               let formattedValues = formatValues(values);
+              if (selectedTemplate) {
+                const lines = templateLines(values.tasks, values.plannedParts, true);
+                if (!lines) {
+                  showSnackBar(t('work_order_template_invalid_lines'), 'error');
+                  return;
+                }
+                formattedValues = { ...formattedValues, templateId: selectedTemplate.id, ...lines };
+                delete formattedValues.tasks;
+              }
+              creationInFlight.current = true;
+              setCreatingWorkOrder(true);
               try {
                 const uploadedFiles = await uploadFiles(
                   formattedValues.files,
@@ -938,6 +1004,9 @@ function WorkOrders({ preferenceScope }: { preferenceScope: string }) {
               } catch (err) {
                 onCreationFailure(err);
                 throw err;
+              } finally {
+                creationInFlight.current = false;
+                setCreatingWorkOrder(false);
               }
             }}
           />

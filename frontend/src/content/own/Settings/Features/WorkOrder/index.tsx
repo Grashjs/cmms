@@ -7,11 +7,12 @@ import useAuth from '../../../../../hooks/useAuth';
 import { GeneralPreferences } from '../../../../../models/owns/generalPreferences';
 import SettingsSection from '../../components/SettingsSection';
 import { ChevronRight } from '@mui/icons-material';
+import WorkOrderTemplates from './WorkOrderTemplates';
 
 function WorkOrderSettings() {
   const { t }: { t: any } = useTranslation();
   const navigate = useNavigate();
-  const { patchGeneralPreferences, companySettings } = useAuth();
+  const { patchGeneralPreferences, companySettings, user } = useAuth();
   const { generalPreferences } = companySettings;
 
   const switches: {
@@ -125,6 +126,7 @@ function WorkOrderSettings() {
             </form>
           )}
         </Formik>
+        {user.role.code === 'ADMIN' && <WorkOrderTemplates key={`${user.companyId}:${user.id}`} />}
       </Box>
     </Grid>
   );

@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "Werkordersjablonen",
+  work_order_template: "Werkordersjabloon",
+  work_order_templates_required: "Werkordersjabloon verplicht",
+  no_work_order_template: "Geen sjabloon",
+  work_order_template_replace: "De huidige formulierwaarden vervangen door het geselecteerde sjabloon?",
+  work_order_template_invalid_lines: "Gebruik ondersteunde taaktypen en voer een positieve hoeveelheid in voor elk onderdeel.",
+  work_order_templates_load_failed: "Kon werkordersjablonen niet laden of bijwerken.",
+  delete_work_order_template: "Sjabloon ‘{{name}}’ verwijderen?",
   download_purchase_order_pdf: 'Inkooporder als pdf downloaden',
   work_order_status_review: "De werkorder is gewijzigd. Beoordeel de huidige status voordat u opnieuw indient. Uw invoer blijft bewaard.",
   work_order_status_review_current: "Huidige serverstatus beoordelen",

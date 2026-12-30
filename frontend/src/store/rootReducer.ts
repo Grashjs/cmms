@@ -11,6 +11,7 @@ import { reducer as purchaseOrderReducer } from 'src/slices/purchaseOrder';
 import { reducer as relatedOrdersReducer } from 'src/slices/relatedOrders';
 import { reducer as requestReducer } from 'src/slices/request';
 import { reducer as workOrderReducer } from 'src/slices/workOrder';
+import { reducer as workOrderTemplateReducer } from 'src/slices/workOrderTemplate';
 import { reducer as savedWorkOrderViewReducer } from 'src/slices/savedWorkOrderView';
 import { reducer as assetReducer } from 'src/slices/asset';
 import { reducer as categoryReducer } from 'src/slices/category';
@@ -60,6 +61,7 @@ const rootReducer = combineReducers({
   relatedOrders: relatedOrdersReducer,
   requests: requestReducer,
   workOrders: workOrderReducer,
+  workOrderTemplates: workOrderTemplateReducer,
   savedWorkOrderViews: savedWorkOrderViewReducer,
   categories: categoryReducer,
   multiParts: multiPartsReducer,

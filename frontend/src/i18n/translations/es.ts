@@ -1,4 +1,12 @@
 const esJSON = {
+  work_order_templates: "Plantillas de órdenes de trabajo",
+  work_order_template: "Plantilla de orden de trabajo",
+  work_order_templates_required: "Exigir una plantilla de orden de trabajo",
+  no_work_order_template: "Sin plantilla",
+  work_order_template_replace: "¿Reemplazar los valores actuales por los de la plantilla seleccionada?",
+  work_order_template_invalid_lines: "Usa tipos de tarea compatibles e indica una cantidad positiva para cada pieza.",
+  work_order_templates_load_failed: "No se pudieron cargar o actualizar las plantillas de órdenes de trabajo.",
+  delete_work_order_template: "¿Eliminar la plantilla «{{name}}»?",
   download_purchase_order_pdf: 'Descargar orden de compra en PDF',
   work_order_status_review: "La orden de trabajo ha cambiado. Revise su estado actual antes de enviarla de nuevo. Su entrada se conserva.",
   work_order_status_review_current: "Revisar el estado actual del servidor",

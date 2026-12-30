@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "作業指示テンプレート",
+  work_order_template: "作業指示テンプレート",
+  work_order_templates_required: "作業指示にテンプレートを必須にする",
+  no_work_order_template: "テンプレートなし",
+  work_order_template_replace: "フォームの現在の値を選択したテンプレートの値に置き換えますか？",
+  work_order_template_invalid_lines: "対応するタスクの種類を使用し、各部品の数量に正の値を入力してください。",
+  work_order_templates_load_failed: "作業指示テンプレートを読み込めないか、更新できませんでした。",
+  delete_work_order_template: "テンプレート「{{name}}」を削除しますか？",
   download_purchase_order_pdf: '発注書のPDFをダウンロード',
   work_order_status_review: "作業指示が変更されました。再送信する前に現在のステータスを確認してください。入力内容は保持されています。",
   work_order_status_review_current: "現在のサーバーステータスを確認",

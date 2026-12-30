@@ -1,4 +1,12 @@
 const trJSON = {
+  work_order_templates: "İş emri şablonları",
+  work_order_template: "İş emri şablonu",
+  work_order_templates_required: "İş emri şablonunu zorunlu kıl",
+  no_work_order_template: "Şablon yok",
+  work_order_template_replace: "Formdaki mevcut değerler seçili şablonla değiştirilsin mi?",
+  work_order_template_invalid_lines: "Desteklenen görev türlerini kullanın ve her parça için pozitif bir miktar girin.",
+  work_order_templates_load_failed: "İş emri şablonları yüklenemedi veya güncellenemedi.",
+  delete_work_order_template: "“{{name}}” şablonu silinsin mi?",
   download_purchase_order_pdf: 'Satın alma siparişinin PDF dosyasını indir',
   work_order_status_review: "İş emri değişti. Yeniden göndermeden önce mevcut durumunu inceleyin. Girdiniz korunuyor.",
   work_order_status_review_current: "Sunucudaki mevcut durumu incele",

@@ -1,4 +1,12 @@
 const frJSON = {
+  work_order_templates: "Modèles d’ordres de travail",
+  work_order_template: "Modèle d’ordre de travail",
+  work_order_templates_required: "Exiger un modèle d’ordre de travail",
+  no_work_order_template: "Aucun modèle",
+  work_order_template_replace: "Remplacer les valeurs du formulaire par celles du modèle sélectionné ?",
+  work_order_template_invalid_lines: "Utilisez des types de tâche pris en charge et saisissez une quantité positive pour chaque pièce.",
+  work_order_templates_load_failed: "Impossible de charger ou de mettre à jour les modèles d’ordres de travail.",
+  delete_work_order_template: "Supprimer le modèle « {{name}} » ?",
   work_order_status_review: "L’intervention a changé. Examinez son statut actuel avant une nouvelle soumission. Votre saisie est conservée.",
   work_order_status_review_current: "Examiner le statut actuel du serveur",
   work_order_status_review_value: "Statut serveur : {{status}} · Chronomètres actifs : {{count}}",

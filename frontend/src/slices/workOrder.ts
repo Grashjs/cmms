@@ -278,6 +278,7 @@ export const addWorkOrder =
         })
       );
     }
+    if (workOrder.templateId != null) return workOrderResponse;
     const taskBases =
       workOrder.tasks?.map((task) => {
         return {

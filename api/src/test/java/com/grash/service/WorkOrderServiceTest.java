@@ -74,6 +74,8 @@ class WorkOrderServiceTest {
     @Mock
     private PartQuantityService partQuantityService;
     @Mock
+    private WorkOrderTemplateService workOrderTemplateService;
+    @Mock
     private NotificationService notificationService;
     @Mock
     private WorkOrderMapper workOrderMapper;

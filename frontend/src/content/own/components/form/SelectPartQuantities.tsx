@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDispatch } from '../../../../store';
 import PartQuantity, {
   PartQuantityMiniDTO
 } from '../../../../models/owns/partQuantity';
@@ -22,7 +21,6 @@ export default function SelectPartQuantities({
   );
 
   const { t }: { t: any } = useTranslation();
-  const dispatch = useDispatch();
   const onPartQuantityChange = (value: string, partQuantity) => {
     let partQuantitiesClone = [...partQuantities];
     partQuantitiesClone = partQuantitiesClone.map((pq) => {
@@ -44,16 +42,18 @@ export default function SelectPartQuantities({
         partQuantities={partQuantities}
         onChange={onPartQuantityChange}
         disabled={false}
-        onDelete={(partQuantity) =>
-          setPartQuantities((prevState) =>
-            prevState.filter((pq) => pq.id !== partQuantity.id)
-          )
-        }
+        onDelete={(partQuantity) => {
+          const remainingPartQuantities = partQuantities.filter((pq) => pq.id !== partQuantity.id);
+          setPartQuantities(remainingPartQuantities);
+          onChange(remainingPartQuantities);
+        }}
       />
       <SelectParts
         selected={partQuantities.map((partQuantity) => partQuantity.part.id)}
         onChange={(newParts) => {
           const newPartQuantities = newParts.map((part) => {
+            const existingPartQuantity = partQuantities.find((pq) => pq.part.id === part.id);
+            if (existingPartQuantity) return existingPartQuantity;
             return {
               part,
               quantity: 0,
@@ -65,6 +65,7 @@ export default function SelectPartQuantities({
             };
           });
           setPartQuantities(newPartQuantities);
+          onChange(newPartQuantities);
         }}
       />
     </>

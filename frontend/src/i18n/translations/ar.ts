@@ -1,4 +1,12 @@
 const locale = {
+  work_order_templates: "قوالب أوامر العمل",
+  work_order_template: "قالب أمر العمل",
+  work_order_templates_required: "اشتراط قالب لأمر العمل",
+  no_work_order_template: "بدون قالب",
+  work_order_template_replace: "هل تريد استبدال قيم النموذج الحالية بقيم القالب المحدد؟",
+  work_order_template_invalid_lines: "استخدم أنواع المهام المدعومة وأدخل كمية موجبة لكل قطعة.",
+  work_order_templates_load_failed: "تعذر تحميل قوالب أوامر العمل أو تحديثها.",
+  delete_work_order_template: "هل تريد حذف القالب «{{name}}»؟",
   download_purchase_order_pdf: 'تنزيل أمر الشراء بصيغة PDF',
   work_order_status_review: "تغيّر أمر العمل. راجع حالته الحالية قبل الإرسال مجددًا. تم الاحتفاظ بإدخالك.",
   work_order_status_review_current: "مراجعة الحالة الحالية على الخادم",

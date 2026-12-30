@@ -1,4 +1,12 @@
 const ptBRJSON = {
+  work_order_templates: "Modelos de ordens de serviço",
+  work_order_template: "Modelo de ordem de serviço",
+  work_order_templates_required: "Exigir um modelo de ordem de serviço",
+  no_work_order_template: "Sem modelo",
+  work_order_template_replace: "Substituir os valores do formulário pelos do modelo selecionado?",
+  work_order_template_invalid_lines: "Use tipos de tarefa compatíveis e informe uma quantidade positiva para cada peça.",
+  work_order_templates_load_failed: "Não foi possível carregar ou atualizar os modelos de ordens de serviço.",
+  delete_work_order_template: "Excluir o modelo “{{name}}”?",
   download_purchase_order_pdf: 'Baixar PDF do pedido de compra',
   work_order_status_review: "A ordem de serviço mudou. Revise o status atual antes de enviar novamente. Seus dados foram preservados.",
   work_order_status_review_current: "Revisar o status atual do servidor",
