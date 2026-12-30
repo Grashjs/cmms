@@ -44,7 +44,10 @@ const serializeTemplateTasks = (tasks: Task[] = [], includeAssignments = false) 
   tasks.map(({ taskBase }) => ({
     label: taskBase.label,
     taskType: taskBase.taskType as TemplateTask['taskType'],
-    options: (taskBase.options ?? []).map(({ label }) => label),
+    options:
+      taskBase.taskType === 'MULTIPLE'
+        ? (taskBase.options ?? []).map(({ label }) => label)
+        : [],
     ...(includeAssignments && {
       userId: positiveId(taskBase.user?.id),
       assetId: positiveId(taskBase.asset?.id)

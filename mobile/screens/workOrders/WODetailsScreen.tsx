@@ -761,6 +761,7 @@ export default function WODetailsScreen({
           }
           if (error) {
             showSnackBar(t(error), 'error');
+            return;
           } else {
             let reviewedGuard = guard!;
             navigation.navigate('CompleteWorkOrder', {

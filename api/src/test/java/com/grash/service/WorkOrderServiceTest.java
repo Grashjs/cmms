@@ -1897,6 +1897,66 @@ class WorkOrderServiceTest {
 
             verify(workOrderRepository).saveAndFlush(argThat(wo -> "WO000001".equals(wo.getCustomId())));
         }
+
+        @Test
+        void createdAsComplete_setsCompletedOnAndCompletedBy() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            mapped.setStatus(Status.COMPLETE);
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company, user);
+
+            assertNotNull(created.getCompletedOn());
+            assertEquals(user, created.getCompletedBy());
+        }
+
+        @Test
+        void createdAsOpen_clearsCompletionData() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            mapped.setStatus(Status.OPEN);
+            mapped.setCompletedOn(new Date());
+            mapped.setCompletedBy(user);
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company, user);
+
+            assertNull(created.getCompletedOn());
+            assertNull(created.getCompletedBy());
+        }
+
+        @Test
+        void clientCannotLinkPreventiveMaintenanceOrFirstReaction() {
+            WorkOrderPostDTO postDto = new WorkOrderPostDTO();
+            postDto.setTitle("Copied WO");
+
+            WorkOrder mapped = buildWorkOrder(1L);
+            PreventiveMaintenance pm = new PreventiveMaintenance();
+            pm.setId(5L);
+            mapped.setParentPreventiveMaintenance(pm);
+            mapped.setFirstTimeToReact(new Date());
+            stubCreateBase(mapped);
+
+            WorkOrder created = workOrderService.create(postDto, company);
+
+            assertNull(created.getParentPreventiveMaintenance());
+            assertNull(created.getFirstTimeToReact());
+        }
+
+        @Test
+        void isCompliant_completeWithoutCompletedOn_doesNotThrow() {
+            WorkOrder wo = buildWorkOrder(1L);
+            wo.setStatus(Status.COMPLETE);
+            wo.setDueDate(new Date());
+            wo.setCompletedOn(null);
+
+            assertFalse(assertDoesNotThrow(wo::isCompliant));
+        }
     }
 
     @Nested
@@ -3496,6 +3556,46 @@ class WorkOrderServiceTest {
             workOrderService.changeStatus(dto, 1L, user, "ios");
 
             verify(notificationService).create(any(Notification.class));
+        }
+
+        @Test
+        void requesterAccountDeleted_changesStatusWithoutNotifying() {
+            WorkOrder wo = buildWorkOrder(1L);
+            wo.setAsset(buildAsset(10L));
+            wo.setStatus(Status.OPEN);
+            wo.setFirstTimeToReact(null);
+            Request req = new Request();
+            req.setCreatedBy(5L);
+            req.setContact("requester@example.com");
+            wo.setParentRequest(req);
+
+            WorkOrderChangeStatusDTO dto = new WorkOrderChangeStatusDTO();
+            dto.setBaseRevision(0L);
+            dto.setActiveTimerRuns(List.of());
+            dto.setFeedback("Completed on site");
+            dto.setStatus(Status.COMPLETE);
+
+            when(workOrderRepository.findForUpdate(1L, user.getCompany().getId())).thenReturn(Optional.of(wo));
+            when(workOrderRepository.saveAndFlush(any())).thenAnswer(inv -> {
+                WorkOrder saved = inv.getArgument(0);
+                saved.setId(1L);
+                saved.setCompletedOn(new Date());
+                return saved;
+            });
+            when(workOrderMapper.toShowDto(any())).thenReturn(new com.grash.dto.workOrder.WorkOrderShowDTO());
+            doNothing().when(em).refresh(any());
+            when(laborService.findRunningByWorkOrder(1L)).thenReturn(Collections.emptyList());
+            when(workflowService.findByMainConditionAndCompany(any(), anyLong())).thenReturn(Collections.emptyList());
+            when(workOrderRepository.findByAsset_Id(10L)).thenReturn(Collections.emptyList());
+            when(userService.findById(5L)).thenReturn(Optional.empty());
+            generalPreferences.setWoUpdateForRequesters(true);
+
+            WorkOrder result = workOrderService.changeStatus(dto, 1L, user, "ios");
+
+            assertEquals(Status.COMPLETE, result.getStatus());
+            verify(userService).findById(5L);
+            verify(notificationService, never()).create(any(Notification.class));
+            verify(mailService, never()).sendMessageUsingThymeleafTemplate(any(), any(), anyMap(), any(), any(), any());
         }
     }
 

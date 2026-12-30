@@ -132,6 +132,8 @@ class WorkOrderTemplateIntegrationTest extends AbstractIntegrationTest {
         var firstPart = partQuantities.findByWorkOrder_Id(first.getId()).iterator().next();
         var secondPart = partQuantities.findByWorkOrder_Id(second.getId()).iterator().next();
         assertEquals(Status.OPEN, first.getStatus());
+        assertNull(first.getCompletedBy());
+        assertNull(first.getCompletedOn());
         assertEquals(admin.getId(), firstTask.getTaskBase().getUser().getId());
         assertEquals(asset.getId(), firstTask.getTaskBase().getAsset().getId());
         assertNull(secondTask.getTaskBase().getUser());

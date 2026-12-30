@@ -105,18 +105,21 @@ export default function RelatedOrders({
     dispatch(prepareRelatedSearch(key));
     setDialogError('');
     let request: { abort: () => void } | undefined;
-    const timer = setTimeout(() => {
-      request = dispatch(
-        searchRelatedOrders({
-          key,
-          source,
-          id,
-          pageNumber,
-          query,
-          errorFallback
-        })
-      );
-    }, 300);
+    const timer = setTimeout(
+      () => {
+        request = dispatch(
+          searchRelatedOrders({
+            key,
+            source,
+            id,
+            pageNumber,
+            query,
+            errorFallback
+          })
+        );
+      },
+      fromPO ? (query ? 1300 : 0) : 300
+    );
     return () => {
       clearTimeout(timer);
       request?.abort();
@@ -127,6 +130,7 @@ export default function RelatedOrders({
     canOpenPicker,
     key,
     source,
+    fromPO,
     id,
     pageNumber,
     query,
@@ -250,14 +254,30 @@ export default function RelatedOrders({
         </Alert>
       )}
       {loading && (
-        <Typography role="status">{t('related_orders_loading')}</Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 64
+          }}
+        >
+          <CircularProgress
+            size={24}
+            aria-label={t('related_orders_loading')}
+          />
+        </Box>
       )}
       {!loading && !error && !related.length && (
-        <Typography>{t('no_results')}</Typography>
+        <Typography
+          sx={(theme) => ({ mt: 1, color: theme.colors.alpha.black[70] })}
+        >
+          {t('no_results')}
+        </Typography>
       )}
       <List>
         {related.map((order) => (
-          <ListItem key={order.id} disableGutters>
+          <ListItem key={order.id} disableGutters sx={{ columnGap: 1 }}>
             {readOnly ? (
               <Typography component="span">
                 {order.title ?? order.name} (#{order.id})
@@ -351,7 +371,9 @@ export default function RelatedOrders({
                 filterOptions={(options) => options}
                 isOptionEqualToValue={(option, value) => option.id === value.id}
                 getOptionLabel={(order) =>
-                  `${order.title ?? order.name} (#${order.id})`
+                  fromPO && order.customId
+                    ? `${order.title} - ${order.customId}`
+                    : `${order.title ?? order.name} (#${order.id})`
                 }
                 onChange={(_, value) => setSelected(value)}
                 onInputChange={(_, value, reason) => {
@@ -364,7 +386,7 @@ export default function RelatedOrders({
                   <TextField {...params} label={title} autoFocus />
                 )}
               />
-              {(pageNumber > 0 || !lastPage) && (
+              {!fromPO && (pageNumber > 0 || !lastPage) && (
                 <Stack direction="row" spacing={1}>
                   <Button
                     disabled={readOnly || busy || searching || pageNumber === 0}

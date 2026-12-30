@@ -163,7 +163,9 @@ export default function SavedViews({
                   {t('an_error_occured')}
                 </Alert>
               ) : !views ? (
-                <CircularProgress size={24} aria-label={t('saved_views')} />
+                <Stack alignItems="center">
+                  <CircularProgress size={24} aria-label={t('saved_views')} />
+                </Stack>
               ) : views.length ? (
                 <Stack spacing={1}>
                   {views.map((view) => (
