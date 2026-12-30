@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -24,6 +25,9 @@ function WOByCompletedBy({ handleOpenModal, start, end, companyId }: WOByPrimary
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeByCompletedBy
+  );
   const { completeByCompletedBy, loading } = useSelector(
     (state) => state.woAnalytics
   );
@@ -44,7 +48,15 @@ function WOByCompletedBy({ handleOpenModal, start, end, companyId }: WOByPrimary
   });
   const title = t('grouped_by_completed_by');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-analysis-woby-completed-by.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('completed_by'), t('count')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={title}
+    >
       {loading.completeByCompletedBy ? (
         <Loading />
       ) : (

@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -36,6 +37,9 @@ function IncompleteWO({ handleOpenModal, start, end, companyId }: WOStatusIncomp
     (state) => state.woAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.incompleteByPriority
+  );
 
   useEffect(() => {
     dispatch(getIncompleteByPriority(start, end, companyId));
@@ -81,7 +85,15 @@ function IncompleteWO({ handleOpenModal, start, end, companyId }: WOStatusIncomp
   ];
   const title = t('work_remaining');
   return (
-    <AnalyticsCard title={title} description="work_remaining_description">
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-status-incomplete-wo.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('priority'), t('work_orders'), t('estimated_duration')],
+        rows: formattedData.map((row) => [row.label, row.count, row.estimatedHours])
+      }}
+      title={title} description="work_remaining_description"
+    >
       {loading.incompleteByPriority ? (
         <Loading />
       ) : (

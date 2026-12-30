@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTranslation } from 'react-i18next';
 import {
   Bar,
@@ -32,6 +33,9 @@ interface WOStatusPieProps {
 function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId }: WOStatusPieProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.repairTimeByAsset
+  );
   const { repairTimeByAsset, loading } = useSelector(
     (state) => state.assetAnalytics
   );
@@ -44,6 +48,7 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
   const formattedData: {
     label: string;
     duration: number;
+    average: string;
     color: string;
     filters: Filter[];
   }[] = repairTimeByAsset.map((asset, index, arr) => {
@@ -58,7 +63,15 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
 
   const title = t('MTTR');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'asset-reliability-repair-time-by-asset.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('mean_time_to_repair_in_hours'), t('average')],
+        rows: formattedData.map((row) => [row.label, row.duration, row.average])
+      }}
+      title={title}
+    >
       {loading.downtimesByAsset ? (
         <Loading />
       ) : (

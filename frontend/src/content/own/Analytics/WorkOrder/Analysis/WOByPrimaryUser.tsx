@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -24,6 +25,9 @@ function WOByPrimaryUser({ handleOpenModal, start, end, companyId }: WOByPrimary
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeByPrimaryUser
+  );
   const { completeByPrimaryUser, loading } = useSelector(
     (state) => state.woAnalytics
   );
@@ -44,7 +48,15 @@ function WOByPrimaryUser({ handleOpenModal, start, end, companyId }: WOByPrimary
   });
   const title = t('grouped_by_assigned_to');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-analysis-woby-primary-user.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('worker'), t('count')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={title}
+    >
       {loading.completeByPrimaryUser ? (
         <Loading />
       ) : (

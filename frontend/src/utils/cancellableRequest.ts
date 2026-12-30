@@ -15,7 +15,7 @@ interface CancellableRequest {
  */
 const controllers = new Map<string, AbortController>();
 
-function createCancellableRequest(key: string): CancellableRequest {
+export function createCancellableRequest(key: string): CancellableRequest {
   controllers.get(key)?.abort();
 
   const controller = new AbortController();

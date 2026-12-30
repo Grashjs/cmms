@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -34,6 +35,9 @@ function PartConsumptionsByDate({ handleOpenModal, start, end, companyId }: Down
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.partAnalytics.reportRequests.partConsumptionsByDate
+  );
   const { partConsumptionsByDate, loading } = useSelector(
     (state) => state.partAnalytics
   );
@@ -59,7 +63,15 @@ function PartConsumptionsByDate({ handleOpenModal, start, end, companyId }: Down
   });
   const title = t('consumed_parts_costs');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'part-consumption-part-consumptions-by-date.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), t('cost')],
+        rows: formattedData.map((row) => [row.label, row.cost])
+      }}
+      title={title}
+    >
       {loading.partConsumptionsByDate ? (
         <Loading />
       ) : (

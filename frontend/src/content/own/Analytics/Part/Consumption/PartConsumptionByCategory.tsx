@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -25,6 +26,9 @@ function PartConsumptionByCategory({ handleOpenModal, start, end, companyId }: P
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.partAnalytics.reportRequests.partConsumptionsByCategory
+  );
   const { partConsumptionsByCategory, loading } = useSelector(
     (state) => state.partAnalytics
   );
@@ -45,7 +49,15 @@ function PartConsumptionByCategory({ handleOpenModal, start, end, companyId }: P
   });
   const title = t('grouped_by_category');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'part-consumption-part-consumption-by-category.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('category'), t('cost')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={title}
+    >
       {loading.partConsumptionsByCategory ? (
         <Loading />
       ) : (

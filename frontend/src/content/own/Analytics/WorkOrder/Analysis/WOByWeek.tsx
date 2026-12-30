@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { CircularProgress, Stack, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -29,6 +30,9 @@ function WOByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
   const theme = useTheme();
   const { completeByWeek, loading } = useSelector((state) => state.woAnalytics);
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeByWeek
+  );
 
   useEffect(() => {
     dispatch(getCompleteByWeek(companyId));
@@ -73,6 +77,12 @@ function WOByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
   ];
   return (
     <AnalyticsCard
+      csv={{
+        fileName: 'work-order-analysis-woby-week.csv',
+        ready: isReportReady(csvRequest, companyId),
+        headers: [t('week'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+      }}
       title={title}
       description="completion_comparison_description"
     >

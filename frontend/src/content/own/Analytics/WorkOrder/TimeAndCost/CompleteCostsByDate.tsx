@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -35,6 +36,9 @@ function CompleteCostsByDate({ handleOpenModal, start, end, companyId }: WOStatu
     (state) => state.woAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeCostsByDate
+  );
 
   useEffect(() => {
     dispatch(getCompleteCostsByDate(start, end, companyId));
@@ -74,7 +78,15 @@ function CompleteCostsByDate({ handleOpenModal, start, end, companyId }: WOStatu
   ];
   const title = t('cost_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-time-and-cost-complete-costs-by-date.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.completeCostsByDate ? (
         <Loading />
       ) : (

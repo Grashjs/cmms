@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -39,6 +40,9 @@ function RequestsResolution({ handleOpenModal, start, end, companyId }: OwnProps
     (state) => state.requestAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.requestAnalytics.reportRequests.requestsResolvedByDate
+  );
 
   useEffect(() => {
     dispatch(getRequestsResolvedByDate(start, end, companyId));
@@ -63,7 +67,15 @@ function RequestsResolution({ handleOpenModal, start, end, companyId }: OwnProps
   });
   const title = t('resolution_rate');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'request-analysis-requests-resolution.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), t('count'), t('resolved'), t('resolution_rate')],
+        rows: formattedData.map((row) => [row.label, row.received, row.resolved, row.resolutionRate])
+      }}
+      title={title}
+    >
       {loading.requestsResolvedByDate ? (
         <Loading />
       ) : (

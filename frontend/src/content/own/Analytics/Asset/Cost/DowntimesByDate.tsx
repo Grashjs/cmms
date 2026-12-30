@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -35,6 +36,9 @@ function DowntimesByDate({ handleOpenModal, start, end, companyId }: DowntimesBy
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.downtimesByDate
+  );
   const { downtimesByDate, loading } = useSelector(
     (state) => state.assetAnalytics
   );
@@ -62,7 +66,15 @@ function DowntimesByDate({ handleOpenModal, start, end, companyId }: DowntimesBy
   });
   const title = t('downtime_and_costs_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'asset-cost-downtimes-by-date.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), t('total_maintenance_cost'), t('total_downtime_in_hours')],
+        rows: formattedData.map((row) => [row.label, row.cost, row.duration])
+      }}
+      title={title}
+    >
       {loading.downtimesByDate ? (
         <Loading />
       ) : (

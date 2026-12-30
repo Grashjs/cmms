@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -23,6 +24,9 @@ function WOStatusPie({ handleOpenModal, start, end, companyId }: WOStatusPieProp
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.incompleteByStatus
+  );
   const { incompleteByStatus, loading } = useSelector(
     (state) => state.woAnalytics
   );
@@ -72,7 +76,15 @@ function WOStatusPie({ handleOpenModal, start, end, companyId }: WOStatusPieProp
     );
   }, [formattedData]);
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-status-wostatus-pie.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('status'), t('count')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={title}
+    >
       {loading.incompleteByStatus ? (
         <Loading />
       ) : (

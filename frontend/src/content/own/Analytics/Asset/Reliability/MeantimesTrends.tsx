@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -31,6 +32,9 @@ interface HoursWorkedProps {
 function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorkedProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.downtimesMeantimeByDate
+  );
   const theme = useTheme();
   const { downtimesMeantimeByDate, loading } = useSelector(
     (state) => state.assetAnalytics
@@ -60,7 +64,15 @@ function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorked
   ];
   const title = t('downtimes_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'asset-reliability-meantimes-trends.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.downtimesMeantimeByDate ? (
         <Loading />
       ) : (

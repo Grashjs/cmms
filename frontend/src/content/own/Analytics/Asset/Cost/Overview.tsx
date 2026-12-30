@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -22,6 +23,9 @@ interface WOStatusNumbersProps {
 function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.assetsCosts
+  );
   const { assetsCosts, loading } = useSelector((state) => state.assetAnalytics);
   const { getFormattedCurrency } = useContext(CompanySettingsContext);
   useEffect(() => {
@@ -59,6 +63,12 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
   ];
   return (
     <AnalyticsCard
+      csv={{
+        fileName: 'asset-cost-overview.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('name'), t('value')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
       title={t('cost_center')}
       height={200}
       description="rav_description"

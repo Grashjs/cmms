@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { CircularProgress, Stack, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -31,6 +32,9 @@ function TimeByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
     (state) => state.woAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeTimesByWeek
+  );
 
   useEffect(() => {
     dispatch(getCompleteTimesByWeek(companyId));
@@ -72,7 +76,15 @@ function TimeByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
     }
   ];
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-analysis-time-by-week.csv',
+        ready: isReportReady(csvRequest, companyId),
+        headers: [t('week'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.completeTimesByWeek ? (
         <Stack
           width="100%"

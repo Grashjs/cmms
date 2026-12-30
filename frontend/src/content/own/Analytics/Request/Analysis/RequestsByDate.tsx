@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -32,6 +33,9 @@ function RequestsByDate({ handleOpenModal, start, end, companyId }: OwnProps) {
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.requestAnalytics.reportRequests.requestsByDate
+  );
   const { requestsByDate, loading } = useSelector(
     (state) => state.requestAnalytics
   );
@@ -60,7 +64,15 @@ function RequestsByDate({ handleOpenModal, start, end, companyId }: OwnProps) {
   ];
   const title = t('requests_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'request-analysis-requests-by-date.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('date'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.requestsByDate ? (
         <Loading />
       ) : (

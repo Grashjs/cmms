@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -34,13 +35,16 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.statusesByDate
+  );
   const { statusesByDate, loading } = useSelector(
     (state) => state.woAnalytics
   );
 
+  const localStart = new Date(end);
+  localStart.setDate(localStart.getDate() - 7);
   useEffect(() => {
-    const localStart = new Date(end);
-    localStart.setDate(localStart.getDate() - 7);
     dispatch(getStatusesByDate(start > localStart ? start : localStart, end, companyId));
   }, [start, end, companyId]);
 
@@ -65,7 +69,15 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
   });
   const title = t('wo_status');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-status-status-by-date.csv',
+        ready: isReportReady(csvRequest, start > localStart ? start : localStart, end, companyId),
+        headers: [t('date'), t('COMPLETE'), t('ON_HOLD'), t('IN_PROGRESS'), t('OPEN')],
+        rows: formattedData.map((row) => [row.label, row.complete, row.onHold, row.inProgress, row.open])
+      }}
+      title={title}
+    >
       {loading.statusesByDate ? (
         <Loading />
       ) : (

@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -23,6 +24,9 @@ function RequestStatsByPriority({ handleOpenModal, start, end, companyId }: OwnP
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.requestAnalytics.reportRequests.requestStatsByPriority
+  );
   const { requestStatsByPriority, loading } = useSelector(
     (state) => state.requestAnalytics
   );
@@ -66,7 +70,15 @@ function RequestStatsByPriority({ handleOpenModal, start, end, companyId }: OwnP
   ];
   const title = t('requests_by_priority');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'request-analysis-request-stats-by-priority.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('priority'), t('count')],
+        rows: formattedData.map((row) => [row.label, row.count])
+      }}
+      title={title}
+    >
       {loading.requestStatsByPriority ? (
         <Loading />
       ) : (

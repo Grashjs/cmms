@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -37,6 +38,9 @@ function IncompleteWOByAsset({ handleOpenModal, start, end, companyId }: WOStatu
     (state) => state.woAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.incompleteByAsset
+  );
 
   useEffect(() => {
     dispatch(getIncompleteByAsset(start, end, companyId));
@@ -47,6 +51,7 @@ function IncompleteWOByAsset({ handleOpenModal, start, end, companyId }: WOStatu
   const formattedData: {
     label: string;
     count: number;
+    averageAge: number;
     color: string;
     filters: Filter[];
   }[] = incompleteByAsset.map((asset) => {
@@ -60,7 +65,15 @@ function IncompleteWOByAsset({ handleOpenModal, start, end, companyId }: WOStatu
   });
   const title = t('assets');
   return (
-    <AnalyticsCard title={title} description="wo_age_description">
+    <AnalyticsCard
+      csv={{
+        fileName: 'work-order-aging-incomplete-by-asset.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('work_orders'), t('average_age')],
+        rows: formattedData.map((row) => [row.label, row.count, row.averageAge])
+      }}
+      title={title} description="wo_age_description"
+    >
       {loading.incompleteByAsset ? (
         <Loading />
       ) : (

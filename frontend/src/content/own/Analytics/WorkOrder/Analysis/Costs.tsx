@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -21,6 +22,9 @@ interface HoursWorkedProps {
 function Costs({ handleOpenModal, start, end, companyId }: HoursWorkedProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeCosts
+  );
   const { completeCosts, loading } = useSelector((state) => state.woAnalytics);
   const { getFormattedCurrency } = useContext(CompanySettingsContext);
   useEffect(() => {
@@ -43,6 +47,12 @@ function Costs({ handleOpenModal, start, end, companyId }: HoursWorkedProps) {
   const title = t('costs');
   return (
     <AnalyticsCard
+      csv={{
+        fileName: 'work-order-analysis-costs.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('name'), t('value')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
       title={title}
       height={200}
       description="total_cost_description"

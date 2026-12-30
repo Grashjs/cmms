@@ -1,3 +1,4 @@
+import { isReportReady } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -37,6 +38,9 @@ function PartConsumptionsByAsset({ handleOpenModal, start, end, companyId }: WOS
     (state) => state.partAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.partAnalytics.reportRequests.partConsumptionsByAsset
+  );
 
   useEffect(() => {
     dispatch(getPartConsumptionsByAsset(start, end, companyId));
@@ -59,7 +63,15 @@ function PartConsumptionsByAsset({ handleOpenModal, start, end, companyId }: WOS
   });
   const title = t('part_consumption_by_asset');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      csv={{
+        fileName: 'part-consumption-part-consumptions-by-asset.csv',
+        ready: isReportReady(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('cost')],
+        rows: formattedData.map((row) => [row.label, row.cost])
+      }}
+      title={title}
+    >
       {loading.partConsumptionsByAsset ? (
         <Loading />
       ) : (
