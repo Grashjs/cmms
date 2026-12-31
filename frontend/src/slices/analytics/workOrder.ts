@@ -1,3 +1,4 @@
+import { loadAnalyticsReport, ReportRequest, reportScope } from './reportRequest';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
@@ -18,13 +19,14 @@ import {
   WOTimeByWeek
 } from '../../models/owns/analytics/workOrder';
 import { revertAll } from 'src/utils/redux';
-import { cancellableFetch } from 'src/utils/cancellableRequest';
+import { createCancellableRequest } from 'src/utils/cancellableRequest';
 
 const basePath = 'analytics/work-orders';
 
 const companyQuery = (companyId?: number) => companyId ? `?companyId=${companyId}` : '';
 
 interface WOStatstate {
+  reportRequests: Record<string, ReportRequest>;
   overview: WoOverviewStats;
   incompleteOverview: IncompleteWoStats;
   incompleteByPriority: WOStatsByPriority;
@@ -41,12 +43,13 @@ interface WOStatstate {
   completeCostsByDate: WOCostByDate[];
   statusesByDate: WOStatusesByDate[];
   hours: WOHours;
-  loading: Omit<Record<keyof WOStatstate, boolean>, 'loading'>;
+  loading: Omit<Record<keyof WOStatstate, boolean>, 'loading' | 'reportRequests'>;
 }
 
-type Operation = keyof WOStatstate;
+type Operation = keyof WOStatstate['loading'];
 
 const initialState: WOStatstate = {
+  reportRequests: {},
   overview: {
     total: 0,
     complete: 0,
@@ -125,10 +128,15 @@ const initialState: WOStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'workOrderAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    trackReport(state, action: PayloadAction<{ operation: Operation; request: ReportRequest }>) {
+      const { operation, request } = action.payload;
+      state.reportRequests[operation] = request;
+      state.loading[operation] = request.status === 'loading';
+    },
     getStats(
       state: WOStatstate,
       action: PayloadAction<{ overviewStats: WoOverviewStats }>
@@ -250,266 +258,178 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
-export const getOverviewStats = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(slice.actions.setLoading({ operation: 'overview', loading: true }));
-  const overviewStats = await api.post<WoOverviewStats>(
-    `${basePath}/complete/overview${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getStats({ overviewStats }));
-  dispatch(slice.actions.setLoading({ operation: 'overview', loading: false }));
-};
-export const getIncompleteStats = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(slice.actions.setLoading({ operation: 'overview', loading: true }));
-  const overviewStats = await api.post<IncompleteWoStats>(
-    `${basePath}/incomplete/overview${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getIncompleteStats({ overviewStats }));
-  dispatch(slice.actions.setLoading({ operation: 'overview', loading: false }));
-};
-export const getIncompleteByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByPriority',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOStatsByPriority>(
-    `${basePath}/incomplete/priority${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getIncompleteByPriority({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByPriority',
-      loading: false
-    })
+export const getOverviewStats = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.overview,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'overview', request })),
+    () => api.post<WoOverviewStats>(
+      `${basePath}/complete/overview${companyQuery(companyId)}`, { start, end }
+    ),
+    (overviewStats) => dispatch(slice.actions.getStats({ overviewStats }))
   );
 };
-export const getIncompleteByStatus = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByStatus',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOStatsByStatus>(
-    `${basePath}/incomplete/statuses${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getIncompleteByStatus({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByStatus',
-      loading: false
-    })
+export const getIncompleteStats = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.incompleteOverview,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'incompleteOverview', request })),
+    () => api.post<IncompleteWoStats>(
+      `${basePath}/incomplete/overview${companyQuery(companyId)}`, { start, end }
+    ),
+    (overviewStats) => dispatch(slice.actions.getIncompleteStats({ overviewStats }))
   );
 };
-export const getWOHours = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'hours',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOHours>(`${basePath}/hours${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getWOHours({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'hours',
-      loading: false
-    })
+export const getIncompleteByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.incompleteByPriority,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'incompleteByPriority', request })),
+    () => api.post<WOStatsByPriority>(
+      `${basePath}/incomplete/priority${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getIncompleteByPriority({ stats }))
   );
 };
-export const getCountsByUser = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByPrimaryUser',
-      loading: true
-    })
+export const getIncompleteByStatus = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.incompleteByStatus,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'incompleteByStatus', request })),
+    () => api.post<WOStatsByStatus>(
+      `${basePath}/incomplete/statuses${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getIncompleteByStatus({ stats }))
   );
-  const stats = await api.post<WOCountsByUser[]>(
-    `${basePath}/complete/counts/primaryUser${companyQuery(companyId)}`, { start, end }
+};
+export const getWOHours = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.hours,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'hours', request })),
+    () => api.post<WOHours>(`${basePath}/hours${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getWOHours({ stats }))
   );
-  dispatch(slice.actions.getCountsByUser({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByPrimaryUser',
-      loading: false
-    })
+};
+export const getCountsByUser = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeByPrimaryUser,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeByPrimaryUser', request })),
+    () => api.post<WOCountsByUser[]>(
+      `${basePath}/complete/counts/primaryUser${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCountsByUser({ stats }))
   );
 };
 
-export const getCompleteByCompletedBy = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByCompletedBy',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOCountsByUser[]>(
-    `${basePath}/complete/counts/completedBy${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getCountsByCompletedBy({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByCompletedBy',
-      loading: false
-    })
+export const getCompleteByCompletedBy = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeByCompletedBy,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeByCompletedBy', request })),
+    () => api.post<WOCountsByUser[]>(
+      `${basePath}/complete/counts/completedBy${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCountsByCompletedBy({ stats }))
   );
 };
-export const getCompleteByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByPriority',
-      loading: true
-    })
-  );
-  const stats = await api.post<{ [key: string]: number }>(
-    `${basePath}/complete/counts/priority${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getCompleteByPriority({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByPriority',
-      loading: false
-    })
+export const getCompleteByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeByPriority,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeByPriority', request })),
+    () => api.post<{ [key: string]: number }>(
+      `${basePath}/complete/counts/priority${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCompleteByPriority({ stats }))
   );
 };
-export const getCompleteByCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByCategory',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOCountsByCategory[]>(
-    `${basePath}/complete/counts/category${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getCountsByCategory({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByCategory',
-      loading: false
-    })
+export const getCompleteByCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeByCategory,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeByCategory', request })),
+    () => api.post<WOCountsByCategory[]>(
+      `${basePath}/complete/counts/category${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCountsByCategory({ stats }))
   );
 };
-export const getCompleteCosts = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeCosts',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOCostsAndTime>(
-    `${basePath}/complete/costs-time${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getCompleteCosts({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeCosts',
-      loading: false
-    })
+export const getCompleteCosts = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeCosts,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeCosts', request })),
+    () => api.post<WOCostsAndTime>(
+      `${basePath}/complete/costs-time${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCompleteCosts({ stats }))
   );
 };
-export const getCompleteByWeek = (companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByWeek',
-      loading: true
-    })
-  );
-  const stats = await api.get<WOCountsByWeek[]>(
-    `${basePath}/complete/counts/week${companyQuery(companyId)}`
-  );
-  dispatch(slice.actions.getCompleteByWeek({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeByWeek',
-      loading: false
-    })
+export const getCompleteByWeek = (companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(companyId),
+    () => getState().woAnalytics.reportRequests.completeByWeek,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeByWeek', request })),
+    () => api.get<WOCountsByWeek[]>(
+      `${basePath}/complete/counts/week${companyQuery(companyId)}`
+    ),
+    (stats) => dispatch(slice.actions.getCompleteByWeek({ stats }))
   );
 };
-export const getCompleteTimesByWeek = (companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeTimesByWeek',
-      loading: true
-    })
-  );
-  const stats = await api.get<WOTimeByWeek[]>(`${basePath}/complete/time/week${companyQuery(companyId)}`);
-  dispatch(slice.actions.getCompleteTimesByWeek({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeTimesByWeek',
-      loading: false
-    })
+export const getCompleteTimesByWeek = (companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(companyId),
+    () => getState().woAnalytics.reportRequests.completeTimesByWeek,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeTimesByWeek', request })),
+    () => api.get<WOTimeByWeek[]>(`${basePath}/complete/time/week${companyQuery(companyId)}`),
+    (stats) => dispatch(slice.actions.getCompleteTimesByWeek({ stats }))
   );
 };
-export const getIncompleteByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<IncompleteWOByAsset[]>(
-    `${basePath}/incomplete/age/assets${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getIncompleteByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByAsset',
-      loading: false
-    })
+export const getIncompleteByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.incompleteByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'incompleteByAsset', request })),
+    () => api.post<IncompleteWOByAsset[]>(
+      `${basePath}/incomplete/age/assets${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getIncompleteByAsset({ stats }))
   );
 };
-export const getIncompleteByUser = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByUser',
-      loading: true
-    })
-  );
-  const stats = await api.post<IncompleteWOByUser[]>(
-    `${basePath}/incomplete/age/users${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getIncompleteByUser({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'incompleteByUser',
-      loading: false
-    })
+export const getIncompleteByUser = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.incompleteByUser,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'incompleteByUser', request })),
+    () => api.post<IncompleteWOByUser[]>(
+      `${basePath}/incomplete/age/users${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getIncompleteByUser({ stats }))
   );
 };
-export const getCompleteCostsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeCostsByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOCostByDate[]>(
-    `${basePath}/complete/costs/date${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getCompleteCostsByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeCostsByDate',
-      loading: false
-    })
+export const getCompleteCostsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.completeCostsByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeCostsByDate', request })),
+    () => api.post<WOCostByDate[]>(
+      `${basePath}/complete/costs/date${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getCompleteCostsByDate({ stats }))
   );
 };
-export const getStatusesByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  await cancellableFetch(
-    dispatch,
-    'getStatusesByDate',
-    (signal) =>
-      api.post<WOStatusesByDate[]>(
-        `${basePath}/statuses${companyQuery(companyId)}`, { start, end }, { signal }
-      ),
-    (stats) => dispatch(slice.actions.getStatusesByDate({ stats })),
-    (loading) =>
-      dispatch(
-        slice.actions.setLoading({ operation: 'statusesByDate', loading })
-      )
+export const getStatusesByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().woAnalytics.reportRequests.statusesByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'statusesByDate', request })),
+    () => api.post<WOStatusesByDate[]>(
+      `${basePath}/statuses${companyQuery(companyId)}`, { start, end },
+      { signal: createCancellableRequest('getStatusesByDate').signal }
+    ),
+    (stats) => dispatch(slice.actions.getStatusesByDate({ stats }))
   );
 };
 export default slice;

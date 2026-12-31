@@ -1,3 +1,4 @@
+import { loadAnalyticsReport, ReportRequest, reportScope } from './reportRequest';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
@@ -14,18 +15,20 @@ const basePath = 'analytics/parts';
 const companyQuery = (companyId?: number) => companyId ? `?companyId=${companyId}` : '';
 
 interface PartStatstate {
+  reportRequests: Record<string, ReportRequest>;
   consumptionsOverview: PartStats;
   partConsumptionsByDate: PartConsumptionsByDate[];
   partConsumptionsByCategory: PartConsumptionByCategory[];
   partConsumptionsByAsset: PartConsumptionsByAsset[];
   partConsumptionsByPart: PartConsumptionsByPart[];
   partConsumptionByWOCategory: PartConsumptionByWOCategory[];
-  loading: Omit<Record<keyof PartStatstate, boolean>, 'loading'>;
+  loading: Omit<Record<keyof PartStatstate, boolean>, 'loading' | 'reportRequests'>;
 }
 
-type Operation = keyof PartStatstate;
+type Operation = keyof PartStatstate['loading'];
 
 const initialState: PartStatstate = {
+  reportRequests: {},
   consumptionsOverview: {
     totalConsumptionCost: 0,
     consumedCount: 0
@@ -46,10 +49,15 @@ const initialState: PartStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'partAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    trackReport(state, action: PayloadAction<{ operation: Operation; request: ReportRequest }>) {
+      const { operation, request } = action.payload;
+      state.reportRequests[operation] = request;
+      state.loading[operation] = request.status === 'loading';
+    },
     getOverview(
       state: PartStatstate,
       action: PayloadAction<{ stats: PartStats }>
@@ -104,108 +112,66 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
-export const getPartConsumptionOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'consumptionsOverview',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartStats>(`${basePath}/consumptions/overview${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getOverview({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'consumptionsOverview',
-      loading: false
-    })
+export const getPartConsumptionOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.consumptionsOverview,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'consumptionsOverview', request })),
+    () => api.post<PartStats>(`${basePath}/consumptions/overview${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getOverview({ stats }))
   );
 };
-export const getPartConsumptionsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartConsumptionsByDate[]>(
-    `${basePath}/consumptions/date${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getPartConsumptionsByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByDate',
-      loading: false
-    })
+export const getPartConsumptionsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.partConsumptionsByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'partConsumptionsByDate', request })),
+    () => api.post<PartConsumptionsByDate[]>(
+      `${basePath}/consumptions/date${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getPartConsumptionsByDate({ stats }))
   );
 };
 
-export const getPartConsumptionsByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartConsumptionsByAsset[]>(`${basePath}/consumptions/assets${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getPartConsumptionsByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByAsset',
-      loading: false
-    })
+export const getPartConsumptionsByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.partConsumptionsByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'partConsumptionsByAsset', request })),
+    () => api.post<PartConsumptionsByAsset[]>(`${basePath}/consumptions/assets${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getPartConsumptionsByAsset({ stats }))
   );
 };
 
-export const getPartConsumptionsByPart = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByPart',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartConsumptionsByPart[]>(`${basePath}/consumptions/pareto${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getPartConsumptionsByPart({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByPart',
-      loading: false
-    })
+export const getPartConsumptionsByPart = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.partConsumptionsByPart,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'partConsumptionsByPart', request })),
+    () => api.post<PartConsumptionsByPart[]>(`${basePath}/consumptions/pareto${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getPartConsumptionsByPart({ stats }))
   );
 };
 
-export const getPartConsumptionsByPartCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByCategory',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartConsumptionByCategory[]>(`${basePath}/consumptions/parts-category${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getPartConsumptionsByCategory({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionsByCategory',
-      loading: false
-    })
+export const getPartConsumptionsByPartCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.partConsumptionsByCategory,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'partConsumptionsByCategory', request })),
+    () => api.post<PartConsumptionByCategory[]>(`${basePath}/consumptions/parts-category${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getPartConsumptionsByCategory({ stats }))
   );
 };
-export const getPartConsumptionsByWOCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionByWOCategory',
-      loading: true
-    })
-  );
-  const stats = await api.post<PartConsumptionByWOCategory[]>(`${basePath}/consumptions/work-order-category${companyQuery(companyId)}`, {
+export const getPartConsumptionsByWOCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().partAnalytics.reportRequests.partConsumptionByWOCategory,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'partConsumptionByWOCategory', request })),
+    () => api.post<PartConsumptionByWOCategory[]>(`${basePath}/consumptions/work-order-category${companyQuery(companyId)}`, {
     start,
     end
-  });
-  dispatch(slice.actions.getPartConsumptionsByWOCategory({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'partConsumptionByWOCategory',
-      loading: false
-    })
+  }),
+    (stats) => dispatch(slice.actions.getPartConsumptionsByWOCategory({ stats }))
   );
 };
 

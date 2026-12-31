@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -19,7 +20,7 @@ import { getIncompleteByAsset } from '../../../../../slices/analytics/workOrder'
 import Loading from '../../Loading';
 import { getRandomColor } from '../../../../../utils/overall';
 import { getRequestsResolvedByDate } from '../../../../../slices/analytics/request';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface OwnProps {
   handleOpenModal: (
@@ -39,15 +40,20 @@ function RequestsResolution({ handleOpenModal, start, end, companyId }: OwnProps
     (state) => state.requestAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.requestAnalytics.reportRequests.requestsResolvedByDate
+  );
 
+  const loadReport = () => dispatch(getRequestsResolvedByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getRequestsResolvedByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     received: number;
     resolved: number;
     resolutionRate: number;
@@ -55,6 +61,7 @@ function RequestsResolution({ handleOpenModal, start, end, companyId }: OwnProps
   }[] = requestsResolvedByDate.map((stat) => {
     return {
       label: getDayAndMonth(stat.date),
+      csvDate: getDayAndMonthAndYear(stat.date),
       received: stat.received,
       resolved: stat.resolved,
       resolutionRate: Number(stat.received ? (stat.resolved / stat.received * 100).toFixed(2) : '0'),
@@ -63,7 +70,16 @@ function RequestsResolution({ handleOpenModal, start, end, companyId }: OwnProps
   });
   const title = t('resolution_rate');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'request-analysis-requests-resolution.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('date'), t('count'), t('resolved'), t('resolution_rate')],
+        rows: formattedData.map((row) => [row.csvDate, row.received, row.resolved, row.resolutionRate])
+      }}
+      title={title}
+    >
       {loading.requestsResolvedByDate ? (
         <Loading />
       ) : (

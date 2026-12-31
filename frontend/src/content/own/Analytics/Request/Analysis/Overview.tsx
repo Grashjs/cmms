@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -21,9 +22,13 @@ interface WOStatusNumbersProps {
 function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.requestAnalytics.reportRequests.overview
+  );
   const { overview, loading } = useSelector((state) => state.requestAnalytics);
+  const loadReport = () => dispatch(getRequestOverview(start, end, companyId));
   useEffect(() => {
-    dispatch(getRequestOverview(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const totalCount = overview.approved + overview.pending + overview.cancelled;
@@ -78,7 +83,16 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
     }
   ];
   return (
-    <AnalyticsCard title={t('the_numbers')} height={200}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'request-analysis-overview.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('name'), t('value')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={t('the_numbers')} height={200}
+    >
       <Stack sx={{ height: '100%', justifyContent: 'center' }}>
         {loading.overview ? (
           <Loading />

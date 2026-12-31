@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -38,9 +39,13 @@ function MTBFByAsset({ handleOpenModal, start, end, assetColors, companyId }: WO
     (state) => state.assetAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.mtbfByAsset
+  );
 
+  const loadReport = () => dispatch(getMTBFByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getMTBFByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -61,7 +66,16 @@ function MTBFByAsset({ handleOpenModal, start, end, assetColors, companyId }: WO
 
   const title = t('MTBF');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'asset-reliability-mtbfby-asset.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('asset'), 'MTBF'],
+        rows: formattedData.map((row) => [row.label, row.mtbf])
+      }}
+      title={title}
+    >
       {loading.mtbfByAsset ? (
         <Loading />
       ) : (

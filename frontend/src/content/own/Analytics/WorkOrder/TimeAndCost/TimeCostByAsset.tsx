@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -37,9 +38,13 @@ function TimeCostByAsset({ handleOpenModal, start, end, companyId }: WOStatusInc
     (state) => state.assetAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.completeTimeCostByAsset
+  );
 
+  const loadReport = () => dispatch(getWOTimeCostByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getWOTimeCostByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -61,7 +66,16 @@ function TimeCostByAsset({ handleOpenModal, start, end, companyId }: WOStatusInc
   });
   const title = t('hours_and_cost_by_asset');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'work-order-time-and-cost-time-cost-by-asset.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('hours'), t('cost')],
+        rows: formattedData.map((row) => [row.label, row.time, row.cost])
+      }}
+      title={title}
+    >
       {loading.completeTimeCostByAsset ? (
         <Loading />
       ) : (

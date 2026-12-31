@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -38,9 +39,13 @@ function DowntimesByAsset({ handleOpenModal, start, end, assetColors, companyId 
     (state) => state.assetAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.downtimesByAsset
+  );
 
+  const loadReport = () => dispatch(getDowntimesByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getDowntimesByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -63,7 +68,16 @@ function DowntimesByAsset({ handleOpenModal, start, end, assetColors, companyId 
 
   const title = t('downtime_by_asset');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'asset-reliability-downtimes-by-asset.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('downtime_events'), t('percent_downtime')],
+        rows: formattedData.map((row) => [row.label, row.count, row.percent])
+      }}
+      title={title}
+    >
       {loading.downtimesByAsset ? (
         <Loading />
       ) : (

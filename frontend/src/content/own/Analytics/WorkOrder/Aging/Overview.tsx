@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -21,12 +22,16 @@ interface WOStatusNumbersProps {
 function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.incompleteOverview
+  );
   const { incompleteOverview, loading } = useSelector(
     (state) => state.woAnalytics
   );
 
+  const loadReport = () => dispatch(getIncompleteStats(start, end, companyId));
   useEffect(() => {
-    dispatch(getIncompleteStats(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
@@ -56,6 +61,13 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
   ];
   return (
     <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'work-order-aging-overview.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('name'), t('value')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
       title={t('incomplete_wo')}
       height={200}
       description="wo_age_description"

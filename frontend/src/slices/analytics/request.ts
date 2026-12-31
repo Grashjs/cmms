@@ -1,3 +1,4 @@
+import { loadAnalyticsReport, ReportRequest, reportScope } from './reportRequest';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
@@ -15,17 +16,19 @@ const basePath = 'analytics/requests';
 const companyQuery = (companyId?: number) => companyId ? `?companyId=${companyId}` : '';
 
 interface RequestStatstate {
+  reportRequests: Record<string, ReportRequest>;
   overview: RequestStats;
   requestsByDate: RequestsByDate[];
   requestsResolvedByDate: RequestsResolvedByDate[];
   requestsByCategory: CountByCategory[];
   requestStatsByPriority: RequestStatsByPriority;
-  loading: Omit<Record<keyof RequestStatstate, boolean>, 'loading'>;
+  loading: Omit<Record<keyof RequestStatstate, boolean>, 'loading' | 'reportRequests'>;
 }
 
-type Operation = keyof RequestStatstate;
+type Operation = keyof RequestStatstate['loading'];
 
 const initialState: RequestStatstate = {
+  reportRequests: {},
   overview: {
     approved: 0,
     pending: 0,
@@ -51,10 +54,15 @@ const initialState: RequestStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'requestAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    trackReport(state, action: PayloadAction<{ operation: Operation; request: ReportRequest }>) {
+      const { operation, request } = action.payload;
+      state.reportRequests[operation] = request;
+      state.loading[operation] = request.status === 'loading';
+    },
     getOverview(
       state: RequestStatstate,
       action: PayloadAction<{ stats: RequestStats }>
@@ -102,88 +110,53 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
-export const getRequestOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'overview',
-      loading: true
-    })
-  );
-  const stats = await api.post<RequestStats>(`${basePath}/overview${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getOverview({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'overview',
-      loading: false
-    })
+export const getRequestOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().requestAnalytics.reportRequests.overview,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'overview', request })),
+    () => api.post<RequestStats>(`${basePath}/overview${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getOverview({ stats }))
   );
 };
-export const getRequestStatsByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestStatsByPriority',
-      loading: true
-    })
-  );
-  const stats = await api.post<RequestStatsByPriority>(`${basePath}/priority${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getRequestStatsByPriority({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestStatsByPriority',
-      loading: false
-    })
+export const getRequestStatsByPriority = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().requestAnalytics.reportRequests.requestStatsByPriority,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'requestStatsByPriority', request })),
+    () => api.post<RequestStatsByPriority>(`${basePath}/priority${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getRequestStatsByPriority({ stats }))
   );
 };
 
-export const getRequestsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<RequestsByDate[]>(
-    `${basePath}/cycle-time/date${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getRequestsByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsByDate',
-      loading: false
-    })
+export const getRequestsByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().requestAnalytics.reportRequests.requestsByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'requestsByDate', request })),
+    () => api.post<RequestsByDate[]>(
+      `${basePath}/cycle-time/date${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getRequestsByDate({ stats }))
   );
 };
-export const getRequestsResolvedByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsResolvedByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<RequestsResolvedByDate[]>(`${basePath}/received-and-resolved${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getRequestsResolvedByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsResolvedByDate',
-      loading: false
-    })
+export const getRequestsResolvedByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().requestAnalytics.reportRequests.requestsResolvedByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'requestsResolvedByDate', request })),
+    () => api.post<RequestsResolvedByDate[]>(`${basePath}/received-and-resolved${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getRequestsResolvedByDate({ stats }))
   );
 };
 
-export const getRequestsByCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsByCategory',
-      loading: true
-    })
-  );
-  const stats = await api.post<CountByCategory[]>(`${basePath}/counts/category${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getRequestsByCategory({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'requestsByCategory',
-      loading: false
-    })
+export const getRequestsByCategory = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().requestAnalytics.reportRequests.requestsByCategory,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'requestsByCategory', request })),
+    () => api.post<CountByCategory[]>(`${basePath}/counts/category${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getRequestsByCategory({ stats }))
   );
 };
 export default slice;

@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -21,10 +22,14 @@ interface WOStatusNumbersProps {
 function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.overview
+  );
   const { overview, loading } = useSelector((state) => state.woAnalytics);
 
+  const loadReport = () => dispatch(getOverviewStats(start, end, companyId));
   useEffect(() => {
-    dispatch(getOverviewStats(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const datas: {
@@ -70,6 +75,13 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
   ];
   return (
     <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'work-order-status-overview.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('name'), t('value')],
+        rows: datas.map((row) => [row.label, row.value])
+      }}
       title={t('the_numbers')}
       height={200}
       description="compliant_wo_description"

@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { CircularProgress, Stack, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,7 +15,7 @@ import { Filter } from '../WOModal';
 import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import { getCompleteTimesByWeek } from '../../../../../slices/analytics/workOrder';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface WOStatusIncompleteProps {
   handleOpenModal: (
@@ -31,15 +32,20 @@ function TimeByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
     (state) => state.woAnalytics
   );
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.woAnalytics.reportRequests.completeTimesByWeek
+  );
 
+  const loadReport = () => dispatch(getCompleteTimesByWeek(companyId));
   useEffect(() => {
-    dispatch(getCompleteTimesByWeek(companyId));
+    loadReport();
   }, [companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     total: string;
     reactive: string;
     recurring: string;
@@ -50,6 +56,7 @@ function TimeByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
       reactive: (data.reactive / 3600).toFixed(2),
       recurring: ((data.total - data.reactive) / 3600).toFixed(2),
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -72,7 +79,16 @@ function TimeByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
     }
   ];
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'work-order-analysis-time-by-week.csv',
+        status: getReportStatus(csvRequest, companyId),
+        headers: [t('week'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.completeTimesByWeek ? (
         <Stack
           width="100%"

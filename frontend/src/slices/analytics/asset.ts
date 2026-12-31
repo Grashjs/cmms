@@ -1,3 +1,4 @@
+import { loadAnalyticsReport, ReportRequest, reportScope } from './reportRequest';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
@@ -21,6 +22,7 @@ const basePath = 'analytics/assets';
 const companyQuery = (companyId?: number) => companyId ? `?companyId=${companyId}` : '';
 
 interface AssetStatstate {
+  reportRequests: Record<string, ReportRequest>;
   overview: AssetOverviewStats;
   completeTimeCostByAsset: TimeCostByAsset[];
   downtimesByAsset: DowntimesByAsset[];
@@ -32,12 +34,13 @@ interface AssetStatstate {
   repairTimeByAsset: RepairTimeByAsset[];
   assetDetailsOverview: AssetOverview;
   mtbfByAsset: MTBFByAsset[];
-  loading: Omit<Record<keyof AssetStatstate, boolean>, 'loading'>;
+  loading: Omit<Record<keyof AssetStatstate, boolean>, 'loading' | 'reportRequests'>;
 }
 
-type Operation = keyof AssetStatstate;
+type Operation = keyof AssetStatstate['loading'];
 
 const initialState: AssetStatstate = {
+  reportRequests: {},
   completeTimeCostByAsset: [],
   overview: {
     downtime: 0,
@@ -79,10 +82,15 @@ const initialState: AssetStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'assetAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {
+    trackReport(state, action: PayloadAction<{ operation: Operation; request: ReportRequest }>) {
+      const { operation, request } = action.payload;
+      state.reportRequests[operation] = request;
+      state.loading[operation] = request.status === 'loading';
+    },
     getWOTimeCostByAsset(
       state: AssetStatstate,
       action: PayloadAction<{ stats: TimeCostByAsset[] }>
@@ -172,36 +180,22 @@ const slice = createSlice({
 
 export const reducer = slice.reducer;
 
-export const getWOTimeCostByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeTimeCostByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<TimeCostByAsset[]>(`${basePath}/time-cost${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getWOTimeCostByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'completeTimeCostByAsset',
-      loading: false
-    })
+export const getWOTimeCostByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.completeTimeCostByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'completeTimeCostByAsset', request })),
+    () => api.post<TimeCostByAsset[]>(`${basePath}/time-cost${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getWOTimeCostByAsset({ stats }))
   );
 };
-export const getAssetOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'overview',
-      loading: true
-    })
-  );
-  const stats = await api.post<AssetOverviewStats>(`${basePath}/overview${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getOverview({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'overview',
-      loading: false
-    })
+export const getAssetOverview = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.overview,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'overview', request })),
+    () => api.post<AssetOverviewStats>(`${basePath}/overview${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getOverview({ stats }))
   );
 };
 export const getAssetDetailsOverview = (id: number, start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
@@ -220,20 +214,13 @@ export const getAssetDetailsOverview = (id: number, start: Date, end: Date, comp
     })
   );
 };
-export const getAssetsCosts = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'assetsCosts',
-      loading: true
-    })
-  );
-  const stats = await api.post<AssetsCost>(`${basePath}/costs/overview${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getAssetsCosts({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'assetsCosts',
-      loading: false
-    })
+export const getAssetsCosts = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.assetsCosts,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'assetsCosts', request })),
+    () => api.post<AssetsCost>(`${basePath}/costs/overview${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getAssetsCosts({ stats }))
   );
 };
 export const getMeantimes = (companyId?: number): AppThunk => async (dispatch) => {
@@ -252,106 +239,64 @@ export const getMeantimes = (companyId?: number): AppThunk => async (dispatch) =
     })
   );
 };
-export const getDowntimesByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<DowntimesByAsset[]>(`${basePath}/downtimes${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getDowntimesByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesByAsset',
-      loading: false
-    })
+export const getDowntimesByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.downtimesByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'downtimesByAsset', request })),
+    () => api.post<DowntimesByAsset[]>(`${basePath}/downtimes${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getDowntimesByAsset({ stats }))
   );
 };
-export const getMTBFByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'mtbfByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<MTBFByAsset[]>(`${basePath}/mtbf${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getMTBFByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'mtbfByAsset',
-      loading: false
-    })
+export const getMTBFByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.mtbfByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'mtbfByAsset', request })),
+    () => api.post<MTBFByAsset[]>(`${basePath}/mtbf${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getMTBFByAsset({ stats }))
   );
 };
-export const getDowntimesAndCostsByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesAndCostsByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<DowntimesAndCostsByAsset[]>(
-    `${basePath}/downtimes/costs${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getDowntimesAndCostsByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesAndCostsByAsset',
-      loading: false
-    })
+export const getDowntimesAndCostsByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.downtimesAndCostsByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'downtimesAndCostsByAsset', request })),
+    () => api.post<DowntimesAndCostsByAsset[]>(
+      `${basePath}/downtimes/costs${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getDowntimesAndCostsByAsset({ stats }))
   );
 };
-export const getDowntimesByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<DowntimesByDate[]>(
-    `${basePath}/downtimes/costs/date${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getDowntimesByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesByDate',
-      loading: false
-    })
+export const getDowntimesByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.downtimesByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'downtimesByDate', request })),
+    () => api.post<DowntimesByDate[]>(
+      `${basePath}/downtimes/costs/date${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getDowntimesByDate({ stats }))
   );
 };
-export const getDowntimesMeantimeByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesMeantimeByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<DowntimesMeantimeByDate[]>(
-    `${basePath}/downtimes/meantime/date${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getDowntimesMeantimeByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'downtimesMeantimeByDate',
-      loading: false
-    })
+export const getDowntimesMeantimeByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.downtimesMeantimeByDate,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'downtimesMeantimeByDate', request })),
+    () => api.post<DowntimesMeantimeByDate[]>(
+      `${basePath}/downtimes/meantime/date${companyQuery(companyId)}`, { start, end }
+    ),
+    (stats) => dispatch(slice.actions.getDowntimesMeantimeByDate({ stats }))
   );
 };
-export const getRepairTimeByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'repairTimeByAsset',
-      loading: true
-    })
-  );
-  const stats = await api.post<RepairTimeByAsset[]>(`${basePath}/repair-times${companyQuery(companyId)}`, { start, end });
-  dispatch(slice.actions.getRepairTimeByAsset({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'repairTimeByAsset',
-      loading: false
-    })
+export const getRepairTimeByAsset = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch, getState) => {
+  await loadAnalyticsReport(
+    reportScope(start, end, companyId),
+    () => getState().assetAnalytics.reportRequests.repairTimeByAsset,
+    (request) => dispatch(slice.actions.trackReport({ operation: 'repairTimeByAsset', request })),
+    () => api.post<RepairTimeByAsset[]>(`${basePath}/repair-times${companyQuery(companyId)}`, { start, end }),
+    (stats) => dispatch(slice.actions.getRepairTimeByAsset({ stats }))
   );
 };
 export default slice;

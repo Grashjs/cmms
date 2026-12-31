@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -5,7 +6,7 @@ import { Filter } from '../WOModal';
 import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import Loading from '../../Loading';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 import {
   CartesianGrid,
   Legend,
@@ -31,23 +32,29 @@ interface HoursWorkedProps {
 function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorkedProps) {
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.downtimesMeantimeByDate
+  );
   const theme = useTheme();
   const { downtimesMeantimeByDate, loading } = useSelector(
     (state) => state.assetAnalytics
   );
 
+  const loadReport = () => dispatch(getDowntimesMeantimeByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getDowntimesMeantimeByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
     label: string;
+    csvDate: string;
     meantime: string;
     filters: Filter[];
   }[] = downtimesMeantimeByDate.map((data) => {
     return {
       meantime: data.meantime.toFixed(2),
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -60,7 +67,16 @@ function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorked
   ];
   const title = t('downtimes_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'asset-reliability-meantimes-trends.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('date'), ...lines.map((line) => line.label)],
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
+      }}
+      title={title}
+    >
       {loading.downtimesMeantimeByDate ? (
         <Loading />
       ) : (

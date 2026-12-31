@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -28,12 +29,16 @@ function PartConsumptionByWOCategory({ handleOpenModal, start, end, companyId }:
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.partAnalytics.reportRequests.partConsumptionByWOCategory
+  );
   const { partConsumptionByWOCategory, loading } = useSelector(
     (state) => state.partAnalytics
   );
 
+  const loadReport = () => dispatch(getPartConsumptionsByWOCategory(start, end, companyId));
   useEffect(() => {
-    dispatch(getPartConsumptionsByWOCategory(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -48,7 +53,16 @@ function PartConsumptionByWOCategory({ handleOpenModal, start, end, companyId }:
   });
   const title = t('grouped_by_wo_category');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'part-consumption-part-consumption-by-wocategory.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('category'), t('cost')],
+        rows: formattedData.map((row) => [row.label, row.value])
+      }}
+      title={title}
+    >
       {loading.partConsumptionByWOCategory ? (
         <Loading />
       ) : (

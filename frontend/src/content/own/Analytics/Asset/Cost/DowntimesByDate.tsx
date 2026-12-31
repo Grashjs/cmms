@@ -1,3 +1,4 @@
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -18,7 +19,7 @@ import { useEffect } from 'react';
 import { getRandomColor } from '../../../../../utils/overall';
 import Loading from '../../Loading';
 import { getDowntimesByDate } from '../../../../../slices/analytics/asset';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface DowntimesByDateProps {
   handleOpenModal: (
@@ -35,18 +36,23 @@ function DowntimesByDate({ handleOpenModal, start, end, companyId }: DowntimesBy
   const { t }: { t: any } = useTranslation();
   const theme = useTheme();
   const dispatch = useDispatch();
+  const csvRequest = useSelector(
+    (state) => state.assetAnalytics.reportRequests.downtimesByDate
+  );
   const { downtimesByDate, loading } = useSelector(
     (state) => state.assetAnalytics
   );
 
+  const loadReport = () => dispatch(getDowntimesByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getDowntimesByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     duration: number;
     cost: string;
     color: string;
@@ -54,6 +60,7 @@ function DowntimesByDate({ handleOpenModal, start, end, companyId }: DowntimesBy
   }[] = downtimesByDate.map((month) => {
     return {
       label: getDayAndMonth(month.date),
+      csvDate: getDayAndMonthAndYear(month.date),
       duration: Number((month.duration / 3600).toFixed(2)),
       cost: month.workOrdersCosts.toFixed(2),
       color: getRandomColor(),
@@ -62,7 +69,16 @@ function DowntimesByDate({ handleOpenModal, start, end, companyId }: DowntimesBy
   });
   const title = t('downtime_and_costs_trends');
   return (
-    <AnalyticsCard title={title}>
+    <AnalyticsCard
+      onRetry={loadReport}
+      csv={{
+        fileName: 'asset-cost-downtimes-by-date.csv',
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('date'), t('total_maintenance_cost'), t('total_downtime_in_hours')],
+        rows: formattedData.map((row) => [row.csvDate, row.cost, row.duration])
+      }}
+      title={title}
+    >
       {loading.downtimesByDate ? (
         <Loading />
       ) : (
