@@ -1,4 +1,8 @@
 import { FileType } from '../models/file';
+import type { IFile } from '../models/file';
+import { OfflineError } from '../offline/types';
+import type { WorkOrderCreationInput } from '../offline/types';
+import { assertSessionGeneration } from '../offline/sessionBridge';
 import Meter from '../models/meter';
 import { FilterField, SearchCriteria, SearchOperator } from '../models/page';
 import React from 'react';
@@ -245,3 +249,35 @@ export const handleFileUpload = async (
     files: imageAndFiles.files
   };
 };
+
+export async function formatWorkOrderCompletion(
+  values: Record<string, any>,
+  upload: (files: IFile[], images: IFile[], hidden: boolean) =>
+    Promise<{ id: number; type: FileType }[]>,
+  generation: number
+): Promise<WorkOrderCreationInput['completion']> {
+  const files: (IFile & { id?: number })[] = values.files ?? [];
+  const image: IFile & { id?: number } = values.image?.[0];
+  const newFiles = files.filter(({ id }) => !id);
+  const uploadedFiles = newFiles.length ? await upload(newFiles, [], true) : [];
+  assertSessionGeneration(generation);
+  const uploadedImage = image && !image.id ? await upload([], [image], true) : [];
+  assertSessionGeneration(generation);
+  const { files: fileIds, image: imageId } = getImageAndFiles([...uploadedFiles, ...uploadedImage]);
+  if (fileIds.length !== newFiles.length || (image && !image.id && !imageId))
+    throw new OfflineError('INVALID_RESPONSE');
+  const select = (item?: { value: number; label: string }) =>
+    item && { id: Number(item.value), name: item.label };
+  let nextFile = 0;
+  return {
+    primaryUser: select(values.primaryUser),
+    assignedTo: values.assignedTo?.map(select),
+    team: select(values.team),
+    category: select(values.category),
+    image: image && { id: image.id ?? imageId.id, name: image.name },
+    files: files.map((file) => ({
+      id: file.id ?? fileIds[nextFile++].id,
+      name: file.name
+    }))
+  };
+}

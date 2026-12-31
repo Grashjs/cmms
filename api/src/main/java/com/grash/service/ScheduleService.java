@@ -14,6 +14,7 @@ import com.grash.repository.ScheduleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
+import org.quartz.impl.matchers.GroupMatcher;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -72,13 +73,22 @@ public class ScheduleService {
     }
 
     public void scheduleWorkOrder(Schedule schedule) {
+        scheduleWorkOrder(schedule, true);
+    }
+
+    /**
+     * @param pauseIfStale whether to pause (disable) the schedule when its last work orders were all left
+     *                     untouched. Pass false when a user edits the preventive maintenance: editing is how a
+     *                     paused one is reactivated, and those old work orders would pause it again right away.
+     */
+    public void scheduleWorkOrder(Schedule schedule, boolean pauseIfStale) {
         int limit = 5;
         PreventiveMaintenance preventiveMaintenance = schedule.getPreventiveMaintenance();
         Page<WorkOrder> workOrdersPage = workOrderService.findLastByPM(preventiveMaintenance.getId(), limit);
         TimeZone timeZone = TimeZone.getTimeZone(preventiveMaintenance.getCompany()
                 .getCompanySettings().getGeneralPreferences().getTimeZone());
         boolean isStale = false;
-        if (workOrdersPage.getTotalElements() >= limit && workOrdersPage.getContent().stream().allMatch(workOrder -> workOrder.getFirstTimeToReact() == null)) {
+        if (pauseIfStale && workOrdersPage.getTotalElements() >= limit && workOrdersPage.getContent().stream().allMatch(workOrder -> workOrder.getFirstTimeToReact() == null)) {
             isStale = true;
             schedule.setDisabled(true);
             scheduleRepository.save(schedule);
@@ -97,14 +107,14 @@ public class ScheduleService {
                         scheduleBuilder = SimpleScheduleBuilder.simpleSchedule()
                                 .withRepeatCount(0);
                     } else {
-                        WorkOrder lastCompletedWorkOrder =
-                                workOrdersPage.stream()
-                                        .filter(w -> Status.COMPLETE.equals(w.getStatus()))
-                                        .max(Comparator.comparing(WorkOrder::getCompletedOn))
-                                        .orElse(null);
-                        if (lastCompletedWorkOrder == null) return;
+                        // The page is sorted by createdAt desc. If the latest work order is still open,
+                        // its completion will schedule the next one; chaining from an older completion
+                        // here would create an extra work order.
+                        WorkOrder latestWorkOrder = workOrdersPage.getContent().get(0);
+                        if (!Status.COMPLETE.equals(latestWorkOrder.getStatus())
+                                || latestWorkOrder.getCompletedOn() == null) return;
                         scheduleNextWorkOrderJobAfterCompletion(schedule.getId(),
-                                lastCompletedWorkOrder.getCompletedOn());
+                                latestWorkOrder.getCompletedOn());
                         return; // Exit after scheduling completion-based job
                     }
                 } else { // SCHEDULED_DATE
@@ -216,10 +226,14 @@ public class ScheduleService {
     }
 
     public void reScheduleWorkOrder(Schedule newSchedule) {
+        reScheduleWorkOrder(newSchedule, true);
+    }
+
+    public void reScheduleWorkOrder(Schedule newSchedule, boolean pauseIfStale) {
         // Quartz "reschedule" is best handled by deleting and recreating
         // to ensure all parameters (trigger times, data map) are fresh.
         stopScheduleJobs(newSchedule.getId());
-        scheduleWorkOrder(newSchedule);
+        scheduleWorkOrder(newSchedule, pauseIfStale);
     }
 
     public void stopScheduleJobs(Long scheduleId) {
@@ -230,6 +244,13 @@ public class ScheduleService {
             // Delete Notification Job (it might not exist, but Quartz handles that gracefully usually, or returns
             // false)
             scheduler.deleteJob(new JobKey("notif-job-" + scheduleId, "notif-group"));
+
+            // Completion-based jobs used to get a unique key per run ("wo-job-chained-{id}-{time}") and were
+            // never deleted, so they kept firing after the schedule changed.
+            String legacyChainedPrefix = "wo-job-chained-" + scheduleId + "-";
+            for (JobKey jobKey : scheduler.getJobKeys(GroupMatcher.jobGroupEquals("wo-group"))) {
+                if (jobKey.getName().startsWith(legacyChainedPrefix)) scheduler.deleteJob(jobKey);
+            }
 
         } catch (SchedulerException e) {
             log.error("Error stopping quartz jobs for schedule " + scheduleId, e);
@@ -323,7 +344,17 @@ public class ScheduleService {
     // CHAINING METHOD (Updated to use the shared notification method)
     // =========================================================================================
 
+    /** The JDBC Quartz job store shares the work order and receipt transaction. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void scheduleNextWorkOrderJobForOfflineCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, true);
+    }
+
     public void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate) {
+        scheduleNextWorkOrderJobAfterCompletion(scheduleId, completedDate, false);
+    }
+
+    private void scheduleNextWorkOrderJobAfterCompletion(Long scheduleId, Date completedDate, boolean requireScheduling) {
         Optional<Schedule> scheduleOpt = scheduleRepository.findById(scheduleId);
         if (scheduleOpt.isEmpty()) return;
 
@@ -355,20 +386,28 @@ public class ScheduleService {
         }
         Date nextRunDate = cal.getTime();
 
+        if (schedule.getEndsOn() != null && nextRunDate.after(schedule.getEndsOn())) {
+            log.info("Not chaining schedule {}: next run {} is after endsOn {}", schedule.getId(), nextRunDate,
+                    schedule.getEndsOn());
+            return;
+        }
+
         // The one-shot schedule for the chained job
         ScheduleBuilder<SimpleTrigger> oneShotSchedule = SimpleScheduleBuilder.simpleSchedule().withRepeatCount(0);
 
         // 2. Schedule a "One-Shot" Job for that date
         try {
-            JobKey jobKey = new JobKey("wo-job-chained-" + schedule.getId() + "-" + nextRunDate.getTime(), "wo-group");
-
+            // Same keys as scheduleWorkOrder(): a schedule has at most one pending work order job, a new
+            // completion replaces it, and stopScheduleJobs() removes it.
+            stopScheduleJobs(schedule.getId());
             JobDetail woJob = JobBuilder.newJob(WorkOrderCreationJob.class)
-                    .withIdentity(jobKey)
+                    .withIdentity("wo-job-" + schedule.getId(), "wo-group")
                     .usingJobData("scheduleId", schedule.getId())
                     .storeDurably()
                     .build();
 
             Trigger woTrigger = TriggerBuilder.newTrigger()
+                    .withIdentity("wo-trigger-" + schedule.getId(), "wo-group")
                     .startAt(nextRunDate)
                     .withSchedule(oneShotSchedule) // Run Once
                     .build();
@@ -380,16 +419,20 @@ public class ScheduleService {
                     .getCompanySettings().getGeneralPreferences().getDaysBeforePrevMaintNotification();
 
             if (daysBeforePMNotification > 0) {
-                scheduleNotificationJob(
-                        nextRunDate, // The calculated WO start date
-                        oneShotSchedule,
-                        schedule,
-                        daysBeforePMNotification,
-                        timeZone);
+                try {
+                    scheduleNotificationJob(nextRunDate, oneShotSchedule, schedule,
+                            daysBeforePMNotification, timeZone);
+                } catch (ObjectAlreadyExistsException alreadyScheduled) {
+                    if (!requireScheduling) throw alreadyScheduled;
+                    // The existing schedule reminder does not block the next work order.
+                    log.warn("A preventive maintenance reminder is already scheduled for {}", scheduleId);
+                }
             }
 
         } catch (SchedulerException e) {
             log.error("Failed to chain next schedule for ID " + schedule.getId(), e);
+            if (requireScheduling)
+                throw new CustomException("MAINTENANCE_SCHEDULING_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 
@@ -402,6 +445,9 @@ public class ScheduleService {
     }
 
     public boolean checkIfWeeklyShouldRun(Schedule schedule) {
+        // Completion-based runs are already offset by the frequency; checking the week parity against
+        // startsOn would skip them and, since nothing gets completed, stop the chain for good.
+        if (schedule.getRecurrenceBasedOn() == RecurrenceBasedOn.COMPLETED_DATE) return true;
         if (schedule.getRecurrenceType() == RecurrenceType.WEEKLY && schedule.getFrequency() > 1) {
             String tzId = schedule.getPreventiveMaintenance()
                     .getCompany().getCompanySettings()

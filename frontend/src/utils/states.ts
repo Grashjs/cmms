@@ -5,16 +5,14 @@ import { EntityType } from '../hooks/useImport';
 export const getOwnHeadersConfig = (
   t: any
 ): Record<EntityType, OwnHeader[]> => {
-  const idFormatter = (value) => (isNaN(value) ? null : value);
-  const arrayFormatter = (value) => value?.split(',') ?? [];
+  const arrayFormatter = (value) => value == null ? [] : String(value).split(',');
 
   const workOrderHeaders: (Omit<OwnHeader, 'keyName'> & {
     keyName: keyof WorkOrderImportDTO;
   })[] = [
     {
       label: t('id'),
-      keyName: 'id',
-      formatter: idFormatter
+      keyName: 'id'
     },
     { label: t('title'), keyName: 'title', required: true },
     { label: t('description'), keyName: 'description' },
@@ -27,8 +25,7 @@ export const getOwnHeadersConfig = (
     { label: t('completed_by'), keyName: 'completedByEmail' },
     {
       label: t('assigned_to'),
-      keyName: 'assignedToEmails',
-      formatter: arrayFormatter
+      keyName: 'assignedToEmails'
     },
     { label: t('primary_worker'), keyName: 'primaryUserEmail' },
     { label: t('asset_name'), keyName: 'assetName' },
@@ -48,8 +45,7 @@ export const getOwnHeadersConfig = (
     locations: [
       {
         label: t('id'),
-        keyName: 'id',
-        formatter: idFormatter
+        keyName: 'id'
       },
       { label: t('name'), keyName: 'name', required: true },
       { label: t('address'), keyName: 'address' },
@@ -68,8 +64,7 @@ export const getOwnHeadersConfig = (
       },
       {
         label: t('assigned_to'),
-        keyName: 'workersEmails',
-        formatter: arrayFormatter
+        keyName: 'workersEmails'
       },
       {
         label: t('teams'),
@@ -80,8 +75,7 @@ export const getOwnHeadersConfig = (
     assets: [
       {
         label: t('id'),
-        keyName: 'id',
-        formatter: idFormatter
+        keyName: 'id'
       },
       { label: t('name'), keyName: 'name', required: true },
       { label: t('archived'), keyName: 'archived' },
@@ -113,8 +107,7 @@ export const getOwnHeadersConfig = (
       { label: t('serial_number'), keyName: 'serialNumber' },
       {
         label: t('assigned_to'),
-        keyName: 'assignedToEmails',
-        formatter: arrayFormatter
+        keyName: 'assignedToEmails'
       },
       {
         label: t('teams'),
@@ -132,8 +125,7 @@ export const getOwnHeadersConfig = (
     parts: [
       {
         label: t('id'),
-        keyName: 'id',
-        formatter: idFormatter
+        keyName: 'id'
       },
       { label: t('name'), keyName: 'name', required: true },
       { label: t('cost'), keyName: 'cost' },
@@ -141,7 +133,7 @@ export const getOwnHeadersConfig = (
       { label: t('non_stock'), keyName: 'nonStock' },
       { label: t('barcode'), keyName: 'barcode' },
       { label: t('description'), keyName: 'description' },
-      { label: t('quantity'), keyName: 'quantity', required: true },
+      { label: t('quantity'), keyName: 'quantity' },
       { label: t('additional_information'), keyName: 'additionalInfos' },
       { label: t('area'), keyName: 'area' },
       { label: t('minimum_quantity'), keyName: 'minQuantity' },
@@ -158,8 +150,7 @@ export const getOwnHeadersConfig = (
       },
       {
         label: t('assigned_to'),
-        keyName: 'assignedToEmails',
-        formatter: arrayFormatter
+        keyName: 'assignedToEmails'
       },
       {
         label: t('teams'),
@@ -170,11 +161,10 @@ export const getOwnHeadersConfig = (
     meters: [
       {
         label: t('id'),
-        keyName: 'id',
-        formatter: idFormatter
+        keyName: 'id'
       },
       { label: t('name'), keyName: 'name', required: true },
-      { label: t('unit'), keyName: 'unit', required: true },
+      { label: t('unit'), keyName: 'unit' },
       {
         label: t('update_frequency'),
         keyName: 'updateFrequency',
@@ -186,8 +176,7 @@ export const getOwnHeadersConfig = (
       { label: t('location_name'), keyName: 'locationName' },
       {
         label: t('users'),
-        keyName: 'usersEmails',
-        formatter: arrayFormatter
+        keyName: 'usersEmails'
       }
     ],
     'preventive-maintenances': [

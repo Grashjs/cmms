@@ -3,10 +3,18 @@ import {
   endOfDay,
   format,
   Locale as DateLocale,
+  parseISO,
   startOfDay,
   startOfWeek
 } from 'date-fns';
+import { utcToZonedTime } from 'date-fns-tz';
 import Schedule from '../models/owns/schedule';
+
+export const parseCalendarDate = (value: string, timeZone: string): Date =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? parseISO(value)
+    : utcToZonedTime(new Date(value), timeZone);
+
 export const dayDiff = (date1: Date, date2: Date) => {
   const diffInTime = date2.getTime() - date1.getTime();
   return Math.abs(Math.floor(diffInTime / (1000 * 3600 * 24))) - 1;
@@ -48,7 +56,6 @@ export function getScheduleDescription(
 ): string {
   const { frequency, recurrenceType, daysOfWeek, recurrenceBasedOn } = schedule;
 
-  // WEEKLY → translated weekdays
   const weekdayNames = getWeekdays(locale);
 
   switch (recurrenceType) {

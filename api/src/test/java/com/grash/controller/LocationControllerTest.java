@@ -29,6 +29,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import static com.grash.utils.Helper.setCurrentUser;
 import static org.mockito.ArgumentMatchers.any;
@@ -128,6 +130,13 @@ class LocationControllerTest extends AbstractControllerTest {
         when(locationMapper.toShowDto(any(Location.class), any(LocationService.class))).thenReturn(showDto);
     }
 
+    private void mockTreeShowMapping() {
+        Set<Long> parentIds = Set.of(location.getId());
+        when(locationService.getParentIdsWithVisibleChildren(List.of(location.getId()), clientUser))
+                .thenReturn(parentIds);
+        when(locationMapper.toTreeShowDto(location, parentIds)).thenReturn(showDto);
+    }
+
     private void mockMiniMapping() {
         when(locationMapper.toMiniDto(any(Location.class))).thenReturn(miniDto);
     }
@@ -153,7 +162,7 @@ class LocationControllerTest extends AbstractControllerTest {
             mockCurrentUser(clientUser);
             when(locationService.getChildren(eq(1L), any(User.class)))
                     .thenReturn(Collections.singletonList(location));
-            mockShowMapping();
+            mockTreeShowMapping();
 
             mockMvc.perform(get("/locations/children/1"))
                     .andExpect(status().isOk());
@@ -164,7 +173,7 @@ class LocationControllerTest extends AbstractControllerTest {
             mockCurrentUser(clientUser);
             when(locationService.getChildrenPaginated(eq(1L), any(), any(User.class)))
                     .thenReturn(new PageImpl<>(Collections.singletonList(location)));
-            mockShowMapping();
+            mockTreeShowMapping();
 
             mockMvc.perform(get("/locations/children/1/paginated"))
                     .andExpect(status().isOk());
@@ -393,7 +402,7 @@ class LocationControllerTest extends AbstractControllerTest {
             mockCurrentUser(clientUser);
             when(locationService.getChildren(eq(1L), any(User.class)))
                     .thenReturn(Collections.singletonList(location));
-            mockShowMapping();
+            mockTreeShowMapping();
 
             mockMvc.perform(get("/locations/children/1"))
                     .andExpect(status().isOk())
@@ -405,7 +414,7 @@ class LocationControllerTest extends AbstractControllerTest {
             mockCurrentUser(clientUser);
             when(locationService.getChildrenPaginated(eq(1L), any(), any(User.class)))
                     .thenReturn(new PageImpl<>(Collections.singletonList(location)));
-            mockShowMapping();
+            mockTreeShowMapping();
 
             mockMvc.perform(get("/locations/children/1/paginated"))
                     .andExpect(status().isOk())

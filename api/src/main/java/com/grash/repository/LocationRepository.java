@@ -24,6 +24,32 @@ public interface LocationRepository extends JpaRepository<Location, Long>, JpaSp
     })
     Page<Location> findByParentLocation_Id(Long id, Pageable pageable);
 
+    // Keep in sync with Location.canBeViewedBy; the service checks the base view permission.
+    String TREE_VISIBILITY = """
+            (:viewOthers = true OR l.createdBy = :userId
+                OR EXISTS (SELECT 1 FROM Location assigned JOIN assigned.workers worker
+                           WHERE assigned.id = l.id AND worker.id = :userId)
+                OR EXISTS (SELECT 1 FROM Location assigned JOIN assigned.teams team JOIN team.users teamUser
+                           WHERE assigned.id = l.id AND teamUser.id = :userId))
+            """;
+
+    String TREE_FILTER = """
+            FROM Location l WHERE l.company.id = :companyId
+            AND ((:parentId = 0 AND l.parentLocation IS NULL) OR l.parentLocation.id = :parentId)
+            AND
+            """ + TREE_VISIBILITY;
+
+    @EntityGraph(attributePaths = {"parentLocation", "image"})
+    @Query(value = "SELECT l " + TREE_FILTER, countQuery = "SELECT COUNT(l) " + TREE_FILTER)
+    Page<Location> findVisibleTreeLocations(@Param("companyId") Long companyId, @Param("parentId") Long parentId,
+                                            @Param("userId") Long userId, @Param("viewOthers") boolean viewOthers,
+                                            Pageable pageable);
+
+    @Query("SELECT DISTINCT parent.id FROM Location l JOIN l.parentLocation parent " +
+            "WHERE parent.id IN :ids AND l.company.id = parent.company.id AND " + TREE_VISIBILITY)
+    List<Long> findParentIdsWithVisibleChildren(@Param("ids") Collection<Long> ids, @Param("userId") Long userId,
+                                                @Param("viewOthers") boolean viewOthers);
+
     @Query("SELECT l FROM Location l " +
             "LEFT JOIN FETCH l.parentLocation " +
             "LEFT JOIN FETCH l.image " +
@@ -35,6 +61,13 @@ public interface LocationRepository extends JpaRepository<Location, Long>, JpaSp
     Optional<Location> findByIdAndCompany_Id(Long id, Long companyId);
 
     List<Location> findByIdInAndCompany_Id(List<Long> ids, Long companyId);
+
+    @Query(value = "WITH RECURSIVE location_subtree AS (" +
+            "SELECT id FROM location WHERE id IN (:locationIds) " +
+            "UNION " +
+            "SELECT l.id FROM location l INNER JOIN location_subtree ls ON l.parent_location_id = ls.id" +
+            ") SELECT DISTINCT id FROM location_subtree", nativeQuery = true)
+    List<Long> findSubtreeIds(@Param("locationIds") Collection<Long> locationIds);
 
     int countByParentLocation_Id(Long locationId);
 
