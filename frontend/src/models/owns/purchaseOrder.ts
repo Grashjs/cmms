@@ -2,6 +2,7 @@ import { Audit } from './audit';
 import { Vendor } from './vendor';
 import { PartQuantityMiniDTO } from './partQuantity';
 import Category from './category';
+import { CustomFieldValue } from './customField';
 
 export type PurchaseOrderStatus = 'APPROVED' | 'PENDING' | 'REJECTED';
 export default interface PurchaseOrder extends Audit {
@@ -26,5 +27,6 @@ export default interface PurchaseOrder extends Audit {
   additionalInfoShippingOrderCategory: string;
   additionalInfoTerm: string;
   additionalInfoNotes: string;
+  customFieldValues?: CustomFieldValue[];
   partQuantities: PartQuantityMiniDTO[];
 }

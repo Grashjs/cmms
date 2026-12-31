@@ -104,6 +104,18 @@ jobs:
           java-version: 17
           distribution: temurin
 
+      - name: Resolve Maven project
+        working-directory: ./api
+        run: |
+          # Retry parent POM resolution without retrying test failures.
+          for delay in 5 15; do
+            if mvn -B -U validate; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          mvn -B -U validate
+
       - name: Run tests
         run: mvn test -DargLine="--add-opens java.base/java.lang=ALL-UNNAMED"
         working-directory: ./api

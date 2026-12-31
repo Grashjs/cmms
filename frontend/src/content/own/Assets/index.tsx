@@ -81,7 +81,7 @@ import {
 import useTableState from '../../../hooks/useTableState';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsRequiredShape } from '../type';
 
@@ -119,7 +119,9 @@ function Assets() {
   const { locations, locationsHierarchy } = useSelector(
     (state) => state.locations
   );
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<
+    AssetDTO | AssetRow
+  >(CustomFieldEntityType.ASSET);
   const locationParamObject =
     locations.content.find(
       (location) => location.id === Number(locationParam)
@@ -261,12 +263,6 @@ function Assets() {
       setOpenAddModal(true);
     }
   }, [locationParamObject]);
-
-  useEffect(() => {
-    if (openAddModal && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openAddModal]);
 
   // Handle query params for inline creation (new=true&name=${name})
   useEffect(() => {
@@ -1040,7 +1036,10 @@ function Assets() {
           >
             <Box sx={{ width: '95%' }}>
               <CustomDatagrid2
-                columns={view === 'hierarchy' ? columns : columns.slice(1)}
+                columns={[
+                  ...(view === 'hierarchy' ? columns : columns.slice(1)),
+                  ...customFieldColumns
+                ]}
                 data={tableData}
                 loading={view === 'hierarchy' ? loadingHierarchy : loadingGet}
                 pagination={

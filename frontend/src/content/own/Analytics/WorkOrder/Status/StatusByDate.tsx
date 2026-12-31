@@ -44,7 +44,7 @@ function StatusByDate({ handleOpenModal, start, end, companyId, filterFields }: 
     const localStart = new Date(end);
     localStart.setDate(localStart.getDate() - 7);
     dispatch(getStatusesByDate(start > localStart ? start : localStart, end, companyId, filterFields));
-  }, [end, companyId, filterFields]);
+  }, [start, end, companyId, filterFields]);
 
   const columns: string[] = ['id'];
 
