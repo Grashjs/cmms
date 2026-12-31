@@ -31,6 +31,7 @@ public class ExportController {
     private final UserService userService;
     private final AsyncExportService asyncExportService;
     private final WorkOrderService workOrderService;
+    private final LocationFilterService locationFilterService;
 
     @GetMapping("/work-orders")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
@@ -58,6 +59,8 @@ public class ExportController {
         if (user.getRole().getViewOtherPermissions().contains(PermissionEntity.WORK_ORDERS)) {
             // Scope the criteria exactly like the list does (company, super account children...)
             SearchCriteria scopedCriteria = workOrderService.getSearchCriteria(user, searchCriteria);
+            // the list expands the location filter to sub-locations in WorkOrderService.findBySearchCriteria*
+            locationFilterService.expandLocationFilters(scopedCriteria);
             asyncExportService.exportFilteredWorkOrders(user, uuid, scopedCriteria);
             return ResponseEntity.ok()
                     .body(new SuccessResponse(true, uuid));
