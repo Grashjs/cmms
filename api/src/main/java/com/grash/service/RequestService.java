@@ -467,7 +467,7 @@ public class RequestService {
         if (!(user.getRole().getViewPermissions().contains(PermissionEntity.SETTINGS) || RoleCode.LIMITED_ADMIN.equals(user.getRole().getCode()))) {
             throw new CustomException("Forbidden", HttpStatus.FORBIDDEN);
         }
-        Request savedRequest = requestRepository.findById(id)
+        Request savedRequest = requestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new CustomException("Request not found", HttpStatus.NOT_FOUND));
         if (savedRequest.getWorkOrder() != null) {
             throw new CustomException("Request is already approved", HttpStatus.NOT_ACCEPTABLE);
