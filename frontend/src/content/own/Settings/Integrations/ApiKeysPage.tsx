@@ -17,6 +17,7 @@ import {
   Link,
   Stack
 } from '@mui/material';
+import { getErrorMessage } from 'src/utils/api';
 import { useTranslation } from 'react-i18next';
 import {
   forwardRef,
@@ -131,8 +132,9 @@ function ApiKeys() {
 
   const handleDeleteApiKey = () => {
     if (currentApiKey) {
-      dispatch(deleteApiKey(currentApiKey.id));
-      showSnackBar(t('Deleted successfully'), 'success');
+      dispatch(deleteApiKey(currentApiKey.id))
+        .then(() => showSnackBar(t('Deleted successfully'), 'success'))
+        .catch((err) => showSnackBar(getErrorMessage(err), 'error'));
       handleCloseDeleteDialog();
     }
   };

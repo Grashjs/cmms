@@ -12,6 +12,7 @@ import com.grash.utils.Helper;
 import com.grash.utils.Sanitizer;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,7 @@ import javax.naming.directory.SearchControls;
 import java.util.*;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 @Transactional
 public class LdapService {
@@ -104,6 +106,11 @@ public class LdapService {
         }
 
         Set<String> ldapUsernames = new HashSet<>(fetchAllLdapUsernames());
+        if (ldapUsernames.isEmpty()) {
+            // The directory did not answer: going on would disable every user of the company
+            log.error("LDAP sync skipped: no user read from the directory");
+            return;
+        }
         Map<String, User> existingLdapUsersByProviderId = new HashMap<>();
         Collection<User> existingUsers = userRepository.findByCompany_Id(company.getId());
 
@@ -209,7 +216,9 @@ public class LdapService {
                         .forEach(usernames::add);
             }
         } catch (Exception e) {
-            // Return empty list on error
+            // A partial list would disable the users that are missing from it: return none, the caller stops
+            log.error("LDAP: could not read the users", e);
+            usernames.clear();
         }
         return usernames;
     }
