@@ -1,0 +1,97 @@
+name: PR Labeler
+
+on:
+  # Use the trusted base workflow for fork PRs; never check out PR code here.
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch: # Backfill open PRs targeting the selected branch.
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write # Create labels when they do not already exist.
+
+concurrency:
+  group: pr-labeler-${{ github.event.pull_request.number || github.ref }}
+
+jobs:
+  label:
+    if: github.event_name == 'pull_request_target' || startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select pull requests
+        id: prs
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            if (context.eventName === 'pull_request_target') {
+              core.setOutput('numbers', String(context.payload.pull_request.number));
+              return;
+            }
+
+            const base = context.ref.slice('refs/heads/'.length);
+            const prs = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', base, per_page: 100
+            });
+            core.info(`Found ${prs.length} open PRs targeting ${base}`);
+            core.setOutput('numbers', prs.map(({ number }) => number).join('\n'));
+
+      - name: Sync category labels
+        if: steps.prs.outputs.numbers != ''
+        uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6.2.0
+        with:
+          pr-number: ${{ steps.prs.outputs.numbers }}
+          sync-labels: true
+
+      - name: Update size labels
+        if: steps.prs.outputs.numbers != ''
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          PR_NUMBERS: ${{ steps.prs.outputs.numbers }}
+        with:
+          script: |
+            const repo = context.repo;
+            const sizes = [
+              [10, 'size/XS'],
+              [30, 'size/S'],
+              [100, 'size/M'],
+              [500, 'size/L'],
+              [1000, 'size/XL'],
+              [Infinity, 'size/XXL']
+            ];
+            const managedSizes = new Set(sizes.map(([, name]) => name.toLowerCase()));
+
+            for (const number of process.env.PR_NUMBERS.split('\n').map(Number)) {
+              const issue = { ...repo, issue_number: number };
+              const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+              const linesChanged = pr.additions + pr.deletions;
+              const [, size] = sizes.find(([max]) => linesChanged <= max);
+              const currentSizes = pr.labels.map(({ name }) => name)
+                .filter(name => managedSizes.has(name.toLowerCase()));
+
+              if (!currentSizes.some(name => name.toLowerCase() === size.toLowerCase())) {
+                const label = { ...repo, name: size };
+                try {
+                  await github.rest.issues.getLabel(label);
+                } catch (error) {
+                  if (error.status !== 404) throw error;
+                  try {
+                    await github.rest.issues.createLabel({ ...label, color: 'ededed' });
+                  } catch (createError) {
+                    // Another PR run may have created the same size label.
+                    if (createError.status !== 422) throw createError;
+                    await github.rest.issues.getLabel(label);
+                  }
+                }
+                await github.rest.issues.addLabels({ ...issue, labels: [size] });
+              }
+
+              for (const name of currentSizes) {
+                if (name.toLowerCase() === size.toLowerCase()) continue;
+                try {
+                  await github.rest.issues.removeLabel({ ...issue, name });
+                } catch (error) {
+                  if (error.status !== 404) throw error;
+                }
+              }
+            }

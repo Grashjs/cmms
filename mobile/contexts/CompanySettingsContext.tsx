@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import PropTypes from 'prop-types';
 import { getWOBaseFields } from '../utils/woBase';
 import moment from 'moment-timezone';
+import { useOffline } from '../offline/OfflineProvider';
 
 type CompanySettingsContext = {
   getFormattedDate: (dateString: string | Date, hideTime?: boolean) => string;
@@ -21,7 +22,8 @@ type CompanySettingsContext = {
   getUserNameById: (id: number) => string | null;
   getWOFieldsAndShapes: (
     defaultFields: Array<IField>,
-    defaultShape: { [key: string]: any }
+    defaultShape: { [key: string]: any },
+    includeRequiredLocation?: boolean
   ) => [Array<IField>, { [key: string]: any }];
   getRequestFieldsAndShapes: () => [Array<IField>, { [key: string]: any }];
   getFormattedCurrency: (amount: number | string) => string;
@@ -34,6 +36,7 @@ export const CompanySettingsContext = createContext<CompanySettingsContext>(
 
 export const CompanySettingsProvider: FC<{ children: ReactNode }> = (props) => {
   const { companySettings, getFilteredFields, isAuthenticated } = useAuth();
+  const offline = useOffline();
   const dispatch = useDispatch();
   const { generalPreferences, workOrderRequestConfiguration } =
     companySettings ?? {
@@ -106,14 +109,37 @@ export const CompanySettingsProvider: FC<{ children: ReactNode }> = (props) => {
   };
 
   const getUserNameById = (id: number) => {
-    const user = allUsersMini.find((user) => user.id === id);
+    const localUsers = offline.readable
+      ? offline.prepared
+          .flatMap(({ workOrder }) => [
+            workOrder?.primaryUser,
+            ...(workOrder?.assignedTo ?? []),
+            workOrder?.completedBy
+          ])
+          .filter(Boolean)
+      : [];
+    const user =
+      localUsers.find((user) => user.id === id) ??
+      allUsersMini.find((user) => user.id === id);
     return user ? `${user.firstName} ${user.lastName}` : null;
   };
   const getWOFieldsAndShapes = (
     defaultFields: Array<IField>,
-    defaultShape
+    defaultShape,
+    includeRequiredLocation = false
   ): [Array<IField>, { [key: string]: any }] => {
-    let fields = [...getFilteredFields(defaultFields)];
+    const visibleFields = getFilteredFields(defaultFields);
+    // The offline creation endpoint requires the company’s mandatory location,
+    // even when the user normally hides locations in their interface.
+    const showRequiredLocation = includeRequiredLocation &&
+      workOrderConfiguration.workOrderFieldConfigurations.some(
+        ({ fieldName, fieldType }) => fieldName === 'location' && fieldType === 'REQUIRED'
+      );
+    const fields = showRequiredLocation
+      ? defaultFields.filter(
+          (field) => field.name === 'location' || visibleFields.includes(field)
+        )
+      : [...visibleFields];
     let shape = { ...defaultShape };
     const fieldsToConfigure = [
       'asset',
@@ -239,8 +265,9 @@ export const CompanySettingsProvider: FC<{ children: ReactNode }> = (props) => {
     return [fields, shape];
   };
   useEffect(() => {
-    if (isAuthenticated) dispatch(getUsersMini(true));
-  }, [isAuthenticated]);
+    if (isAuthenticated && offline.networkAvailable)
+      dispatch(getUsersMini(true));
+  }, [isAuthenticated, offline.networkAvailable]);
   return (
     <CompanySettingsContext.Provider
       value={{

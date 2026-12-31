@@ -87,6 +87,10 @@ public class CustomFieldValue extends Audit {
     @OnDelete(action = OnDeleteAction.CASCADE)
     private WorkOrderMeterTrigger workOrderMeterTrigger;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.CASCADE)
+    private PurchaseOrder purchaseOrder;
+
     public void setWorkOrder(WorkOrder workOrder) {
         this.workOrder = workOrder;
         if (workOrder != null) {
@@ -98,6 +102,7 @@ public class CustomFieldValue extends Audit {
             this.meter = null;
             this.preventiveMaintenance = null;
             this.request = null;
+            this.purchaseOrder = null;
             this.workOrderMeterTrigger = null;
         }
     }

@@ -1,4 +1,19 @@
 const frJSON = {
+  work_order_status_review: "L’intervention a changé. Examinez son statut actuel avant une nouvelle soumission. Votre saisie est conservée.",
+  work_order_status_review_current: "Examiner le statut actuel du serveur",
+  work_order_status_review_value: "Statut serveur : {{status}} · Chronomètres actifs : {{count}}",
+  work_order_status_review_confirm: "Conserver ma saisie sur cette version examinée",
+
+  labor_review_current: 'Examiner le temps actuel',
+  labor_review_confirm: 'Conserver ma saisie sur cette version',
+  labor_changed_review:
+    'Ce temps a changé. Examinez la version serveur avant une nouvelle sauvegarde.',
+  labor_server_duration: 'Durée actuelle sur le serveur',
+
+  task_save_review: 'Votre saisie est conservée. Enregistrement suspendu : comparez-la au serveur avant d’envoyer les modifications affichées.',
+  task_server_value: 'Valeur actuelle sur le serveur',
+  task_review_submit: 'Vérifier et envoyer les modifications affichées',
+  task_review_discard: 'Abandonner la saisie et reprendre la version serveur',
   Blueprints: 'Plans',
   'Extended Sidebar': 'Barre latérale étendue',
   'Accent Sidebar': "Barre latérale d'accentuation",
@@ -932,6 +947,11 @@ const frJSON = {
   uploaded_by: 'Telechargé par',
   uploaded_on: 'Téléchargé le',
   rename: 'Renommer',
+  saved_views: 'Vues enregistrées',
+  save_current_view: 'Enregistrer la vue actuelle',
+  saved_view_applied: 'Vue « {{name}} » appliquée',
+  no_saved_views: 'Vous n’avez pas encore de vues enregistrées.',
+  delete_saved_view_confirmation: 'Supprimer la vue enregistrée « {{name}} » ?',
   required_files: 'Veuillez télécharger au moins un fichier',
   required_file_name: 'Veuillez entrer un nom de fichier',
   add_files: 'Ajouter des fichiers',
@@ -1296,7 +1316,21 @@ const frJSON = {
   reset_filters: 'Réinitialiser les filtres',
   toggle_menu: 'Commuter le menu',
   no_results: 'Aucun résultat trouvé',
+  related_work_orders: 'Ordres de travail associés',
+  related_purchase_orders: 'Bons de commande associés',
+  link_purchase_orders: 'Lier des bons de commande',
+  unlink_order: 'Dissocier',
+  confirm_unlink_order: 'Supprimer le lien avec {{order}} ?',
+  related_orders_reload: 'Recharger les liens',
+  related_orders_loading: 'Chargement des liens…',
+  related_orders_previous: 'Page précédente',
+  related_orders_next: 'Page suivante',
+  related_orders_pending_required:
+    'Les liens ne peuvent être modifiés que si le bon de commande est en attente.',
+  related_orders_save_failed:
+    'Liens enregistrés : {{saved}}. Échec de l’enregistrement de {{failed}} liens. Réessayez pour les sélections restantes. {{reason}}',
   an_error_occured: "Une erreur s'est produite.",
+  try_again: 'Réessayer',
   density: 'Densité',
   compact: 'Compact',
   standard: 'Standard',
@@ -1940,6 +1974,7 @@ const frJSON = {
   copied: 'Copié !',
   copy: 'Copier',
   download: 'Télécharger',
+  download_purchase_order_pdf: 'Télécharger le bon de commande en PDF',
   share: 'Partager',
   noRows: {
     request_portal: {

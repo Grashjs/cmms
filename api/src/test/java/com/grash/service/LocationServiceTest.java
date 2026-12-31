@@ -475,8 +475,8 @@ class LocationServiceTest {
         @Test
         void rootIdForClient_returnsTopLevelLocations() {
             Location location = buildLocation(1L);
-            when(locationRepository.findByCompany_Id(1L))
-                    .thenReturn(Collections.singletonList(location));
+            when(locationRepository.findVisibleTreeLocations(1L, 0L, user.getId(), true, Pageable.unpaged()))
+                    .thenReturn(new PageImpl<>(Collections.singletonList(location)));
 
             Collection<Location> result = locationService.getChildren(0L, user);
 
@@ -498,7 +498,7 @@ class LocationServiceTest {
             Location location = buildLocation(5L);
             Location child = buildLocation(6L);
             when(locationRepository.findById(5L)).thenReturn(Optional.of(location));
-            when(locationRepository.findByParentLocation_Id(eq(5L), eq(Pageable.unpaged())))
+            when(locationRepository.findVisibleTreeLocations(1L, 5L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(child)));
 
             Collection<Location> result = locationService.getChildren(5L, user);
@@ -523,7 +523,7 @@ class LocationServiceTest {
         @Test
         void rootIdForClient_returnsTopLevelLocations() {
             Location location = buildLocation(1L);
-            when(locationRepository.findByCompany_IdAndParentLocationIsNull(1L, Pageable.unpaged()))
+            when(locationRepository.findVisibleTreeLocations(1L, 0L, user.getId(), true, Pageable.unpaged()))
                     .thenReturn(new PageImpl<>(Collections.singletonList(location)));
 
             Page<Location> result = locationService.getChildrenPaginated(0L, Pageable.unpaged(), user);
@@ -546,12 +546,30 @@ class LocationServiceTest {
             Location location = buildLocation(5L);
             Location child = buildLocation(6L);
             when(locationRepository.findById(5L)).thenReturn(Optional.of(location));
-            when(locationRepository.findByParentLocation_Id(eq(5L), any(Pageable.class)))
+            when(locationRepository.findVisibleTreeLocations(eq(1L), eq(5L), eq(user.getId()), eq(true),
+                    any(Pageable.class)))
                     .thenReturn(new PageImpl<>(Collections.singletonList(child)));
 
             Page<Location> result = locationService.getChildrenPaginated(5L, PageRequest.of(0, 10), user);
 
             assertEquals(Collections.singletonList(child), result.getContent());
+        }
+
+        @Test
+        void invisibleParent_throwsForbiddenWithoutQueryingChildren() {
+            Role viewOnly = restrictedRole();
+            viewOnly.getViewPermissions().add(PermissionEntity.LOCATIONS);
+            user.setRole(viewOnly);
+            Location parent = buildLocation(5L);
+            parent.setCreatedBy(99L);
+            when(locationRepository.findById(5L)).thenReturn(Optional.of(parent));
+
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> locationService.getChildrenPaginated(5L, Pageable.unpaged(), user));
+
+            assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
+            verify(locationRepository, never()).findVisibleTreeLocations(anyLong(), anyLong(), anyLong(),
+                    anyBoolean(), any(Pageable.class));
         }
     }
 

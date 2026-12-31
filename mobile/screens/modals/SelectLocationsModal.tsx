@@ -15,6 +15,7 @@ import {
   Searchbar,
   Text
 } from 'react-native-paper';
+import { useWorkOrderCreationOptions } from '../../offline/hooks';
 import { useAppTheme } from '../../custom-theme';
 import { matchesSearch } from '../../utils/search';
 
@@ -82,11 +83,17 @@ export default function SelectLocationsModal({
   navigation,
   route
 }: RootStackScreenProps<'SelectLocations'>) {
-  const { onChange, selected, multiple } = route.params;
+  const { onChange, selected, multiple, offlineCreation } = route.params;
   const theme = useAppTheme();
   const { t }: { t: any } = useTranslation();
   const dispatch = useDispatch();
-  const { locationsMini, loadingGet } = useSelector((state) => state.locations);
+  const { locationsMini: onlineLocations, loadingGet: loadingOnline } =
+    useSelector((state) => state.locations);
+  const options = useWorkOrderCreationOptions(offlineCreation);
+  const locationsMini = offlineCreation
+    ? options?.locations ?? []
+    : onlineLocations;
+  const loadingGet = !offlineCreation && loadingOnline;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -121,8 +128,8 @@ export default function SelectLocationsModal({
   }, [selectedLocations]);
 
   useEffect(() => {
-    dispatch(getLocationsMini());
-  }, []);
+    if (!offlineCreation) dispatch(getLocationsMini());
+  }, [offlineCreation, dispatch]);
 
   const toggle = useCallback(
     (id: number) => {
@@ -216,8 +223,10 @@ export default function SelectLocationsModal({
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         refreshing={loadingGet}
-        onRefresh={() => dispatch(getLocationsMini())}
-        ListFooterComponent={ListFooterComponent}
+        onRefresh={
+          offlineCreation ? undefined : () => dispatch(getLocationsMini())
+        }
+        ListFooterComponent={offlineCreation ? undefined : ListFooterComponent}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={10}

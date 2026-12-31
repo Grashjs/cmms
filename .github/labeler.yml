@@ -1,0 +1,62 @@
+Back End:
+  - changed-files:
+      - any-glob-to-any-file: 'api/**'
+
+Docker:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/Dockerfile{,.*}'
+          - '**/*Dockerfile.dockerignore'
+          - '**/.dockerignore'
+          - '**/{docker-compose,compose}{,.*}.{yml,yaml}'
+          - 'nginx.conf'
+          - 'frontend/nginx-custom.conf'
+
+# Reuse GitHub's existing documentation label.
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'dev-docs/**'
+          - '**/*.{md,MD}'
+
+Front End:
+  - changed-files:
+      - any-glob-to-any-file: 'frontend/**'
+
+Home:
+  - changed-files:
+      - any-glob-to-any-file: 'home/**'
+
+Mobile:
+  - changed-files:
+      - any-glob-to-any-file: 'mobile/**'
+
+perf:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/workflows/{frontend-bundle-budget,runtime-performance-budget}.yml'
+          - 'frontend/bundle-budget.json'
+          - 'frontend/scripts/check-{bundle,runtime-budget}{,.test}.cjs'
+
+Security:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Security.md'
+          - '**/.trivyignore'
+          - 'api/src/{main,test}/java/com/grash/security/**'
+          - 'api/src/{main,test}/java/com/grash/configuration/{*SecurityConfig,OAuth2ClientRegistrationConfig}{,Test}.java'
+          - 'api/src/{main,test}/java/com/grash/{controller/AuthController,service/RefreshTokenService}{,Test}.java'
+          - 'frontend/src/{contexts/JWTAuthContext.tsx,hooks/useAuth.ts,content/pages/Oauth/**}'
+          - 'mobile/{contexts/AuthContext.tsx,hooks/useAuth.ts}'
+
+Test:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/{test,tests,__tests__}/**'
+          - '**/*{.test,.spec,-test}.{js,jsx,ts,tsx,cjs,mjs}'
+
+Translation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '{frontend/src,home/src,mobile}/i18n/translations/**'
+          - 'api/src/main/resources/messages{,_*}.properties'
