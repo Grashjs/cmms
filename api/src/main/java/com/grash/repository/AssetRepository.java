@@ -31,6 +31,34 @@ public interface AssetRepository extends JpaRepository<Asset, Long>, JpaSpecific
     })
     Page<Asset> findByParentAsset_Id(Long id, Pageable pageable);
 
+    // Keep in sync with Asset.canBeViewedBy; the service checks the base view permission.
+    String TREE_VISIBILITY = """
+            (:viewOthers = true OR a.createdBy = :userId OR a.primaryUser.id = :userId
+                OR EXISTS (SELECT 1 FROM Asset assigned JOIN assigned.assignedTo assignee
+                           WHERE assigned.id = a.id AND assignee.id = :userId)
+                OR EXISTS (SELECT 1 FROM Asset assigned JOIN assigned.teams team JOIN team.users teamUser
+                           WHERE assigned.id = a.id AND teamUser.id = :userId))
+            """;
+
+    String TREE_FILTER = """
+            FROM Asset a WHERE a.company.id = :companyId
+            AND ((:parentId = 0 AND a.parentAsset IS NULL) OR a.parentAsset.id = :parentId)
+            AND
+            """ + TREE_VISIBILITY;
+
+    @EntityGraph(attributePaths = {
+            "parentAsset", "location", "category", "primaryUser", "image", "deprecation"
+    })
+    @Query(value = "SELECT a " + TREE_FILTER, countQuery = "SELECT COUNT(a) " + TREE_FILTER)
+    Page<Asset> findVisibleTreeAssets(@Param("companyId") Long companyId, @Param("parentId") Long parentId,
+                                      @Param("userId") Long userId, @Param("viewOthers") boolean viewOthers,
+                                      Pageable pageable);
+
+    @Query("SELECT DISTINCT parent.id FROM Asset a JOIN a.parentAsset parent " +
+            "WHERE parent.id IN :ids AND a.company.id = parent.company.id AND " + TREE_VISIBILITY)
+    List<Long> findParentIdsWithVisibleChildren(@Param("ids") Collection<Long> ids, @Param("userId") Long userId,
+                                                 @Param("viewOthers") boolean viewOthers);
+
     Integer countByParentAsset_Id(Long id);
 
     @Query("SELECT DISTINCT a.parentAsset.id FROM Asset a WHERE a.parentAsset.id IN :ids")

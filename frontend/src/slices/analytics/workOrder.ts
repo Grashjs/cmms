@@ -18,6 +18,7 @@ import {
   WOTimeByWeek
 } from '../../models/owns/analytics/workOrder';
 import { revertAll } from 'src/utils/redux';
+import { cancellableFetch } from 'src/utils/cancellableRequest';
 
 const basePath = 'analytics/work-orders';
 
@@ -497,21 +498,18 @@ export const getCompleteCostsByDate = (start: Date, end: Date, companyId?: numbe
   );
 };
 export const getStatusesByDate = (start: Date, end: Date, companyId?: number): AppThunk => async (dispatch) => {
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'statusesByDate',
-      loading: true
-    })
-  );
-  const stats = await api.post<WOStatusesByDate[]>(
-    `${basePath}/statuses${companyQuery(companyId)}`, { start, end }
-  );
-  dispatch(slice.actions.getStatusesByDate({ stats }));
-  dispatch(
-    slice.actions.setLoading({
-      operation: 'statusesByDate',
-      loading: false
-    })
+  await cancellableFetch(
+    dispatch,
+    'getStatusesByDate',
+    (signal) =>
+      api.post<WOStatusesByDate[]>(
+        `${basePath}/statuses${companyQuery(companyId)}`, { start, end }, { signal }
+      ),
+    (stats) => dispatch(slice.actions.getStatusesByDate({ stats })),
+    (loading) =>
+      dispatch(
+        slice.actions.setLoading({ operation: 'statusesByDate', loading })
+      )
   );
 };
 export default slice;

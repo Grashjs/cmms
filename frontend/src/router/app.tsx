@@ -59,6 +59,9 @@ const PartsCustomFields = Loader(
 const MetersSettings = Loader(
   lazy(() => import('../content/own/Settings/Features/Meters'))
 );
+const PurchaseOrderCustomFields = Loader(
+  lazy(() => import('../content/own/Settings/Features/PurchaseOrderCustomFields'))
+);
 const MetersCustomFields = Loader(
   lazy(() => import('../content/own/Settings/Features/Meters/CustomFields'))
 );
@@ -235,6 +238,7 @@ const appRoutes = [
               { path: 'custom-fields', element: <VendorsCustomFields /> }
             ]
           },
+          { path: 'purchase-orders/custom-fields', element: <PurchaseOrderCustomFields /> },
           { path: 'request-portals', element: <RequestPortalSettings /> },
           { path: 'request-portals/:id', element: <RequestPortalSettings /> },
           { path: 'workflows', element: <WorkflowsSettings /> }

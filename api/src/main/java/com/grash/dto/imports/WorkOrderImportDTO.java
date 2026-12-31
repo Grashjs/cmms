@@ -1,5 +1,6 @@
 package com.grash.dto.imports;
 
+import com.grash.dto.cutomField.CustomFieldValuePostDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -16,7 +17,10 @@ import java.util.List;
 @SuperBuilder
 @AllArgsConstructor
 @Schema(description = "DTO for importing work orders from external data sources")
-public class WorkOrderImportDTO {
+public class WorkOrderImportDTO implements SpreadsheetImportRow {
+
+    private Integer spreadsheetRow;
+    private List<CustomFieldValuePostDTO> customFields;
 
     @Schema(description = "Unique identifier")
     private Long id;
