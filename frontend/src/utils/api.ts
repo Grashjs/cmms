@@ -81,6 +81,21 @@ export function setConflictErrorHandler(handler: () => void): () => void {
   };
 }
 
+// Callers may pass their own headers (e.g. file uploads drop Content-Type),
+// usually built with authHeader() before the request. If they carry an
+// Authorization header, refresh it from storage on every attempt: after a 401
+// the access token is renewed and the retry must not resend the expired one.
+// Headers without Authorization (public routes) are left as they are.
+function resolveHeaders(headers?: HeadersInit): HeadersInit {
+  if (!headers) return authHeader(false);
+  const resolved = { ...(headers as Record<string, string>) };
+  if ('Authorization' in resolved) {
+    const accessToken = localStorage.getItem('accessToken');
+    if (accessToken) resolved.Authorization = 'Bearer ' + accessToken;
+  }
+  return resolved;
+}
+
 async function doFetch<T>(
   url: string,
   options: Options,
@@ -88,9 +103,10 @@ async function doFetch<T>(
 ): Promise<T> {
   const hadSession = !!localStorage.getItem('accessToken');
   const { accept, ...fetchOptions } = options ?? {};
-  const headers = authHeader(false) as Record<string, string>;
+  // resolveHeaders refreshes a caller's Authorization header on every attempt
+  const headers = resolveHeaders(fetchOptions.headers) as Record<string, string>;
   if (accept) headers.Accept = accept;
-  const response = await fetch(url, { headers, ...fetchOptions });
+  const response = await fetch(url, { ...fetchOptions, headers });
   if (!response.ok) {
     if (response.status === 401 && !retried && !isRefreshRequest(url)) {
       const refreshed = await refreshAccessToken();
