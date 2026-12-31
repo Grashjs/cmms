@@ -255,4 +255,6 @@
              relativeToChangelogFile="true"/>
     <include file="changelog/2026_12_19_00000000001_link_purchase_orders_work_orders.xml"
              relativeToChangelogFile="true"/>
+    <include file="changelog/2026_10_20_1792532400_meter_trigger_work_orders.xml"
+             relativeToChangelogFile="true"/>
 </databaseChangeLog>
