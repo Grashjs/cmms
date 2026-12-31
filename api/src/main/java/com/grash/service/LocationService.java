@@ -238,6 +238,14 @@ public class LocationService {
     public List<Location> findByIdsAndCompany(List<Long> ids, Long companyId) {
         return locationRepository.findByIdInAndCompany_Id(ids, companyId);
     }
+    
+    /**
+     * @return the given locations and all their descendants (see {@link LocationRepository#findSubtreeIds})
+     */
+    public List<Long> findSubtreeIds(Collection<Long> locationIds) {
+        if (locationIds == null || locationIds.isEmpty()) return new ArrayList<>();
+        return locationRepository.findSubtreeIds(locationIds);
+    }
 
     public Page<Location> findBySearchCriteria(SearchCriteria searchCriteria) {
         SpecificationBuilder<Location> builder = new SpecificationBuilder<>();
