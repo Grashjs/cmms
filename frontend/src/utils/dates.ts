@@ -1,8 +1,10 @@
 import {
   addDays,
+  endOfDay,
   format,
   Locale as DateLocale,
   parseISO,
+  startOfDay,
   startOfWeek
 } from 'date-fns';
 import { utcToZonedTime } from 'date-fns-tz';
@@ -28,6 +30,11 @@ export const getDayAndMonthAndYear = (str: string): string => {
   const arr = date.split(' ');
   return `${arr[1]} ${arr[2]} ${arr[3]}`;
 };
+export const toFullDayRange = (start: Date, end: Date): [Date, Date] => [
+  startOfDay(start),
+  endOfDay(end)
+];
+
 export const sameDay = (d1: Date, d2: Date) => {
   return (
     d1.getFullYear() === d2.getFullYear() &&
