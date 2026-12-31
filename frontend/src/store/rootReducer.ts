@@ -8,8 +8,10 @@ import { reducer as teamReducer } from 'src/slices/team';
 import { reducer as meterReducer } from 'src/slices/meter';
 import { reducer as partReducer } from 'src/slices/part';
 import { reducer as purchaseOrderReducer } from 'src/slices/purchaseOrder';
+import { reducer as relatedOrdersReducer } from 'src/slices/relatedOrders';
 import { reducer as requestReducer } from 'src/slices/request';
 import { reducer as workOrderReducer } from 'src/slices/workOrder';
+import { reducer as savedWorkOrderViewReducer } from 'src/slices/savedWorkOrderView';
 import { reducer as assetReducer } from 'src/slices/asset';
 import { reducer as categoryReducer } from 'src/slices/category';
 import { reducer as multiPartsReducer } from 'src/slices/multipart';
@@ -55,8 +57,10 @@ const rootReducer = combineReducers({
   meters: meterReducer,
   parts: partReducer,
   purchaseOrders: purchaseOrderReducer,
+  relatedOrders: relatedOrdersReducer,
   requests: requestReducer,
   workOrders: workOrderReducer,
+  savedWorkOrderViews: savedWorkOrderViewReducer,
   categories: categoryReducer,
   multiParts: multiPartsReducer,
   checklists: checklistReducer,

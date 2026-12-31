@@ -35,8 +35,8 @@ class MultipartFileImplTest {
     }
 
     @Test
-    void getContentType_csv_returnsTextCsv() {
-        assertEquals("text/csv", new MultipartFileImpl(CONTENT, "data.csv").getContentType());
+    void getContentType_csv_returnsTextCsvWithUtf8Charset() {
+        assertEquals("text/csv; charset=UTF-8", new MultipartFileImpl(CONTENT, "data.csv").getContentType());
     }
 
     @Test
@@ -56,7 +56,7 @@ class MultipartFileImplTest {
 
     @Test
     void getContentType_uppercaseExtension_handledCaseInsensitively() {
-        assertEquals("text/csv", new MultipartFileImpl(CONTENT, "DATA.CSV").getContentType());
+        assertEquals("text/csv; charset=UTF-8", new MultipartFileImpl(CONTENT, "DATA.CSV").getContentType());
         assertEquals("application/pdf", new MultipartFileImpl(CONTENT, "REPORT.PDF").getContentType());
     }
 

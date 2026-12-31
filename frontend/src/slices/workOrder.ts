@@ -1,7 +1,7 @@
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import type { AppThunk } from 'src/store';
-import WorkOrder from '../models/owns/workOrder';
+import WorkOrder, { WorkOrderStatusGuard } from '../models/owns/workOrder';
 import api from '../utils/api';
 import { Task } from '../models/owns/tasks';
 import {
@@ -257,10 +257,8 @@ export const getWorkOrdersMini =
 export const getSingleWorkOrder =
   (id: number): AppThunk =>
   async (dispatch) => {
-    dispatch(slice.actions.setLoadingGet({ loading: true }));
     const workOrder = await api.get<WorkOrder>(`${basePath}/${id}`);
     dispatch(slice.actions.getSingleWorkOrder({ workOrder }));
-    dispatch(slice.actions.setLoadingGet({ loading: false }));
   };
 export const addWorkOrder =
   (workOrder): AppThunk =>
@@ -296,6 +294,31 @@ export const addWorkOrder =
     }
     return workOrderResponse;
   };
+/** Attachment intent is measured against the form's original copy. */
+export function workOrderAttachmentChanges(
+  values,
+  base: Pick<WorkOrder, 'image' | 'files'>
+) {
+  const result = { ...values };
+  const attachmentsBase: { imageId?: number | null; fileIds?: number[] } = {};
+  if ('image' in result) {
+    const imageId = base.image?.id ?? null;
+    if ((result.image?.id ?? null) === imageId) delete result.image;
+    else attachmentsBase.imageId = imageId;
+  }
+  if ('files' in result) {
+    const ids = (base.files ?? []).map((file) => file.id).sort((a, b) => a - b);
+    const next = (result.files ?? [])
+      .map((file) => file.id)
+      .sort((a, b) => a - b);
+    if (JSON.stringify(ids) === JSON.stringify(next)) delete result.files;
+    else attachmentsBase.fileIds = ids;
+  }
+  if (Object.keys(attachmentsBase).length)
+    result.attachmentsBase = attachmentsBase;
+  return result;
+}
+
 export const editWorkOrder =
   (id: number, workOrder): AppThunk =>
   async (dispatch, getState) => {
@@ -335,7 +358,11 @@ export const removeFileFromWorkOrder =
 export const changeWorkOrderStatus =
   (
     id: number,
-    body: { status: string; feedback?: string; signature?: string }
+    body: WorkOrderStatusGuard & {
+      status: string;
+      feedback?: string;
+      signature?: string;
+    }
   ): AppThunk =>
   async (dispatch, getState) => {
     const oldWorkOrder = findWorkOrder(getState().workOrders, id);
@@ -449,19 +476,22 @@ export const getWorkOrderEvents =
   ): AppThunk =>
   async (dispatch) => {
     dispatch(slice.actions.setLoadingGet({ loading: true }));
-    const response = await api.post<
-      CalendarEvent<WorkOrder | PreventiveMaintenance>[]
-    >(`${basePath}/events?companyId=${companyId || ''}`, {
-      start,
-      end,
-      filterFields
-    });
-    dispatch(
-      slice.actions.getEvents({
-        events: response
-      })
-    );
-    dispatch(slice.actions.setLoadingGet({ loading: false }));
+    try {
+      const response = await api.post<
+        CalendarEvent<WorkOrder | PreventiveMaintenance>[]
+      >(`${basePath}/events?companyId=${companyId || ''}`, {
+        start,
+        end,
+        filterFields
+      });
+      dispatch(
+        slice.actions.getEvents({
+          events: response
+        })
+      );
+    } finally {
+      dispatch(slice.actions.setLoadingGet({ loading: false }));
+    }
   };
 export const getUrgentWorkOrdersCount = (): AppThunk => async (dispatch) => {
   const response = await api.get<{ success: boolean; message: string }>(
