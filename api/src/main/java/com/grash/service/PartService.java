@@ -283,7 +283,7 @@ public class PartService {
             PartCategory category = partCategoryService.getOrCreate(dto.getCategory(), company.getCompanySettings());
             part.setCategory(category);
         }
-        part.setNonStock(Helper.getBooleanFromString(dto.getCategory()));
+        part.setNonStock(Helper.getBooleanFromString(dto.getNonStock()));
         if (dto.getBarcode() != null && !dto.getBarcode().trim().isEmpty()) {
             Optional<Part> optionalPartWithSameBarCode = findByBarcodeAndCompany(dto.getBarcode(), company.getId());
             if (optionalPartWithSameBarCode.isPresent()) {

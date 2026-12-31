@@ -6,5 +6,9 @@ public enum ImportEntity {
     LOCATION,
     PART,
     METER,
-    PREVENTIVE_MAINTENANCE,
+    PREVENTIVE_MAINTENANCE;
+
+    public CustomFieldEntityType customFieldEntityType() {
+        return this == PREVENTIVE_MAINTENANCE ? CustomFieldEntityType.WORK_ORDER : CustomFieldEntityType.valueOf(name());
+    }
 }

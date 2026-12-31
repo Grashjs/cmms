@@ -3,8 +3,9 @@ package com.grash.model;
 import com.grash.model.abstracts.Audit;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
@@ -12,7 +13,10 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 
 @Entity
-@Data
+// Hibernate hashes collection elements during flush. Keep identity equality so that
+// hashing a value does not traverse its definition or the owner's back-reference.
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "Custom field value for entities")
@@ -83,6 +87,10 @@ public class CustomFieldValue extends Audit {
     @OnDelete(action = OnDeleteAction.CASCADE)
     private WorkOrderMeterTrigger workOrderMeterTrigger;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.CASCADE)
+    private PurchaseOrder purchaseOrder;
+
     public void setWorkOrder(WorkOrder workOrder) {
         this.workOrder = workOrder;
         if (workOrder != null) {
@@ -94,6 +102,7 @@ public class CustomFieldValue extends Audit {
             this.meter = null;
             this.preventiveMaintenance = null;
             this.request = null;
+            this.purchaseOrder = null;
             this.workOrderMeterTrigger = null;
         }
     }
