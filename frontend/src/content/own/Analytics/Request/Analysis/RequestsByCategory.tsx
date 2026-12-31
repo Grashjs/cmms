@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -33,8 +33,9 @@ function RequestByCategory({ handleOpenModal, start, end, companyId }: RequestBy
     (state) => state.requestAnalytics
   );
 
+  const loadReport = () => dispatch(getRequestsByCategory(start, end, companyId));
   useEffect(() => {
-    dispatch(getRequestsByCategory(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -50,9 +51,10 @@ function RequestByCategory({ handleOpenModal, start, end, companyId }: RequestBy
   const title = t('grouped_by_category');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'request-analysis-requests-by-category.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('category'), t('count')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

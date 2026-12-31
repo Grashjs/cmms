@@ -38,7 +38,7 @@ import { useTranslation } from 'react-i18next';
 import { FilterField } from 'src/models/owns/page';
 import { loadFilterFields, saveFilterFields } from 'src/utils/filter';
 import MoreFilters from '../Filters/MoreFilters';
-import _ from 'lodash';
+import isEqual from 'lodash/isEqual';
 
 const FullCalendarWrapper = styled(Box)(
   ({ theme }) => `
@@ -307,7 +307,7 @@ function ApplicationsCalendar({
         view={view}
         onFilterClick={() => setOpenFilterDrawer(true)}
         hasActiveFilters={
-          !_.isEqual(
+          !isEqual(
             normalizeFields(filterFields),
             normalizeFields(DEFAULT_FILTER_FIELDS)
           )

@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -16,7 +16,7 @@ import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import Loading from '../../Loading';
 import { getRequestsByDate } from '../../../../../slices/analytics/request';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface OwnProps {
   handleOpenModal: (
@@ -40,18 +40,21 @@ function RequestsByDate({ handleOpenModal, start, end, companyId }: OwnProps) {
     (state) => state.requestAnalytics
   );
 
+  const loadReport = () => dispatch(getRequestsByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getRequestsByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
     label: string;
+    csvDate: string;
     cycleTime: string;
     filters: Filter[];
   }[] = requestsByDate.map((data) => {
     return {
       cycleTime: data.cycleTime.toFixed(2),
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -65,11 +68,12 @@ function RequestsByDate({ handleOpenModal, start, end, companyId }: OwnProps) {
   const title = t('requests_trends');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'request-analysis-requests-by-date.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('date'), ...lines.map((line) => line.label)],
-        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
       }}
       title={title}
     >

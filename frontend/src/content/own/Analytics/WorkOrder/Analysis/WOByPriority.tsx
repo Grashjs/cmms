@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -33,8 +33,9 @@ function WOByPriority({ handleOpenModal, start, end, companyId }: WOByPrimaryUse
     (state) => state.woAnalytics
   );
 
+  const loadReport = () => dispatch(getCompleteByPriority(start, end, companyId));
   useEffect(() => {
-    dispatch(getCompleteByPriority(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -52,9 +53,10 @@ function WOByPriority({ handleOpenModal, start, end, companyId }: WOByPrimaryUse
   const title = t('grouped_by_priority');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-analysis-woby-priority.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('priority'), t('count')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

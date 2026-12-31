@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { CircularProgress, Stack, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,7 +15,7 @@ import { Filter } from '../WOModal';
 import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import { getCompleteByWeek } from '../../../../../slices/analytics/workOrder';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface WOStatusIncompleteProps {
   handleOpenModal: (
@@ -34,14 +34,16 @@ function WOByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
     (state) => state.woAnalytics.reportRequests.completeByWeek
   );
 
+  const loadReport = () => dispatch(getCompleteByWeek(companyId));
   useEffect(() => {
-    dispatch(getCompleteByWeek(companyId));
+    loadReport();
   }, [companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     count: number;
     filters: Filter[];
   }[] = completeByWeek.map((data) => {
@@ -49,6 +51,7 @@ function WOByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
       ...data,
       recurring: data.count - data.reactive,
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -77,11 +80,12 @@ function WOByWeek({ handleOpenModal, companyId }: WOStatusIncompleteProps) {
   ];
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-analysis-woby-week.csv',
-        ready: isReportReady(csvRequest, companyId),
+        status: getReportStatus(csvRequest, companyId),
         headers: [t('week'), ...lines.map((line) => line.label)],
-        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
       }}
       title={title}
       description="completion_comparison_description"

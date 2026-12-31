@@ -4,18 +4,49 @@ const path = require('node:path');
 const { test } = require('node:test');
 const ts = require('typescript');
 
-function loadSource(relativePath) {
+function loadSource(relativePath, dependencies = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS }
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true }
   });
   const loaded = { exports: {} };
-  new Function('require', 'module', 'exports', outputText)(require, loaded, loaded.exports);
+  new Function('require', 'module', 'exports', outputText)(
+    (name) => dependencies[name] ?? require(name), loaded, loaded.exports
+  );
   return loaded.exports;
 }
 
 const { serializeReportCsv } = loadSource('src/content/own/Analytics/reportCsv.ts');
-const { isReportReady, loadAnalyticsReport, reportScope } = loadSource('src/slices/analytics/reportRequest.ts');
+const requestHelpers = loadSource('src/slices/analytics/reportRequest.ts');
+const { getReportStatus, isReportReady, loadAnalyticsReport, reportScope } = requestHelpers;
+
+test('late Parts overview cannot replace the completed Requests overview', async () => {
+  const { configureStore, createAction } = require('@reduxjs/toolkit');
+  let completeParts;
+  const requestStats = { total: 3 };
+  const dependencies = {
+    './reportRequest': requestHelpers,
+    'src/utils/redux': { revertAll: createAction('revertAll') },
+    '../../utils/api': {
+      post: (route) => route.includes('/parts/')
+        ? new Promise((resolve) => { completeParts = resolve; })
+        : Promise.resolve(requestStats)
+    }
+  };
+  const parts = loadSource('src/slices/analytics/part.ts', dependencies);
+  const requests = loadSource('src/slices/analytics/request.ts', dependencies);
+  const store = configureStore({ reducer: {
+    partAnalytics: parts.reducer, requestAnalytics: requests.reducer
+  } });
+  const start = new Date('2026-01-01');
+  const end = new Date('2026-01-02');
+  const pendingParts = store.dispatch(parts.getPartConsumptionOverview(start, end, 1));
+  await store.dispatch(requests.getRequestOverview(start, end, 1));
+  completeParts({ total: 8 });
+  await pendingParts;
+  assert.deepEqual(store.getState().requestAnalytics.overview, requestStats);
+  assert.equal(getReportStatus(store.getState().requestAnalytics.reportRequests.overview, start, end, 1), 'ready');
+});
 
 test('exports UTF-8 text, quotes, newlines, custom separators and safe spreadsheet text', () => {
   assert.equal(

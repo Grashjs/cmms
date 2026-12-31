@@ -13,7 +13,14 @@ export function isReportReady(
   request: ReportRequest | undefined,
   ...filters: (Date | number | undefined)[]
 ) {
-  return request?.status === 'ready' && request.scope === reportScope(...filters);
+  return getReportStatus(request, ...filters) === 'ready';
+}
+
+export function getReportStatus(
+  request: ReportRequest | undefined,
+  ...filters: (Date | number | undefined)[]
+): ReportRequest['status'] {
+  return request?.scope === reportScope(...filters) ? request.status : 'loading';
 }
 
 export async function loadAnalyticsReport<T>(

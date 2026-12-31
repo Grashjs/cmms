@@ -82,7 +82,7 @@ const initialState: AssetStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'assetAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {

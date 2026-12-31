@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -6,7 +6,7 @@ import { Filter } from '../WOModal';
 import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import Loading from '../../Loading';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 import {
   CartesianGrid,
   Legend,
@@ -40,18 +40,21 @@ function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorked
     (state) => state.assetAnalytics
   );
 
+  const loadReport = () => dispatch(getDowntimesMeantimeByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getDowntimesMeantimeByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
     label: string;
+    csvDate: string;
     meantime: string;
     filters: Filter[];
   }[] = downtimesMeantimeByDate.map((data) => {
     return {
       meantime: data.meantime.toFixed(2),
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -65,11 +68,12 @@ function MeantimesTrends({ handleOpenModal, start, end, companyId }: HoursWorked
   const title = t('downtimes_trends');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'asset-reliability-meantimes-trends.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('date'), ...lines.map((line) => line.label)],
-        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
       }}
       title={title}
     >

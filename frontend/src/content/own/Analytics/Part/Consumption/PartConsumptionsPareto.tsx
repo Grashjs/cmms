@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,8 +42,9 @@ function PartConsumptionsPareto({ handleOpenModal, start, end, companyId }: Down
     (state) => state.partAnalytics
   );
 
+  const loadReport = () => dispatch(getPartConsumptionsByPart(start, end, companyId));
   useEffect(() => {
-    dispatch(getPartConsumptionsByPart(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -67,9 +68,10 @@ function PartConsumptionsPareto({ handleOpenModal, start, end, companyId }: Down
   const title = t('pareto_by_total_price');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'part-consumption-part-consumptions-pareto.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('part'), t('cost'), t('cumulative_percent')],
         rows: formattedData.map((row) => [row.label, row.cost, row.cumulativePercent])
       }}

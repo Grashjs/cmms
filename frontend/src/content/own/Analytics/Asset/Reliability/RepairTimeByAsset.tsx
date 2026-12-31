@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTranslation } from 'react-i18next';
 import {
   Bar,
@@ -40,8 +40,9 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
     (state) => state.assetAnalytics
   );
 
+  const loadReport = () => dispatch(getRepairTimeByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getRepairTimeByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
   const columns: string[] = ['id'];
 
@@ -64,15 +65,16 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
   const title = t('MTTR');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'asset-reliability-repair-time-by-asset.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
-        headers: [t('asset'), t('mean_time_to_repair_in_hours'), t('average')],
+        status: getReportStatus(csvRequest, start, end, companyId),
+        headers: [t('asset'), t('duration') + ' (' + t('days') + ')', t('average') + ' (' + t('days') + ')'],
         rows: formattedData.map((row) => [row.label, row.duration, row.average])
       }}
       title={title}
     >
-      {loading.downtimesByAsset ? (
+      {loading.repairTimeByAsset ? (
         <Loading />
       ) : (
         <ComposedChart width={508} height={508} data={formattedData}>
@@ -84,7 +86,7 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
           <Bar
             dataKey="duration"
             fill="#8884d8"
-            name={t('mean_time_to_repair_in_hours')}
+            name={t('duration') + ' (' + t('days') + ')'}
           >
             {formattedData.map((entry, index) => (
               <Cell
@@ -97,7 +99,7 @@ function RepairTimeByAsset({ handleOpenModal, start, end, assetColors, companyId
             ))}
           </Bar>
           <Line
-            name={t('average')}
+            name={t('average') + ' (' + t('days') + ')'}
             type="monotone"
             dataKey="average"
             stroke="#ff7300"

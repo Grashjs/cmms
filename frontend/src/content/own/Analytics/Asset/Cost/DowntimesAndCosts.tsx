@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,8 +42,9 @@ function DowntimesAndCosts({ handleOpenModal, start, end, companyId }: WOByPrima
     (state) => state.assetAnalytics
   );
 
+  const loadReport = () => dispatch(getDowntimesAndCostsByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getDowntimesAndCostsByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -66,9 +67,10 @@ function DowntimesAndCosts({ handleOpenModal, start, end, companyId }: WOByPrima
   const title = t('downtime_and_costs');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'asset-cost-downtimes-and-costs.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('asset'), t('total_downtime_in_hours'), t('cost')],
         rows: formattedData.map((row) => [row.label, row.duration, row.cost])
       }}

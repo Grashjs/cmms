@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -32,8 +32,9 @@ function WOStatusPie({ handleOpenModal, start, end, companyId }: WOStatusPieProp
   );
   const RADIAN = Math.PI / 180;
 
+  const loadReport = () => dispatch(getIncompleteByStatus(start, end, companyId));
   useEffect(() => {
-    dispatch(getIncompleteByStatus(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -77,9 +78,10 @@ function WOStatusPie({ handleOpenModal, start, end, companyId }: WOStatusPieProp
   }, [formattedData]);
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-status-wostatus-pie.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('status'), t('count')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -17,7 +17,7 @@ import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import { getRandomColor } from '../../../../../utils/overall';
 import Loading from '../../Loading';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 import { getPartConsumptionsByDate } from '../../../../../slices/analytics/part';
 
 interface DowntimesByMonthProps {
@@ -42,20 +42,23 @@ function PartConsumptionsByDate({ handleOpenModal, start, end, companyId }: Down
     (state) => state.partAnalytics
   );
 
+  const loadReport = () => dispatch(getPartConsumptionsByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getPartConsumptionsByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     cost: number;
     color: string;
     filters: Filter[];
   }[] = partConsumptionsByDate.map((month) => {
     return {
       label: getDayAndMonth(month.date),
+      csvDate: getDayAndMonthAndYear(month.date),
       cost: Number(month.cost.toFixed(2)),
       color: getRandomColor(),
       filters: [{ key: 'month', value: month.date }]
@@ -64,11 +67,12 @@ function PartConsumptionsByDate({ handleOpenModal, start, end, companyId }: Down
   const title = t('consumed_parts_costs');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'part-consumption-part-consumptions-by-date.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('date'), t('cost')],
-        rows: formattedData.map((row) => [row.label, row.cost])
+        rows: formattedData.map((row) => [row.csvDate, row.cost])
       }}
       title={title}
     >

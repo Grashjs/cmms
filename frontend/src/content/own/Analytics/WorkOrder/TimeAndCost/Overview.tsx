@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -29,8 +29,9 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
   const { getFormattedCurrency } = useContext(CompanySettingsContext);
   const { completeCosts, loading } = useSelector((state) => state.woAnalytics);
 
+  const loadReport = () => dispatch(getCompleteCosts(start, end, companyId));
   useEffect(() => {
-    dispatch(getCompleteCosts(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
@@ -84,9 +85,10 @@ function Overview({ handleOpenModal, start, end, companyId }: WOStatusNumbersPro
   ];
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-time-and-cost-overview.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('name'), t('value')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

@@ -1,10 +1,11 @@
-import { Button, Card, Stack, Tooltip as TooltipMUI, Typography } from '@mui/material';
+import { Alert, Button, Card, Stack, Tooltip as TooltipMUI, Typography } from '@mui/material';
 import InfoTwoToneIcon from '@mui/icons-material/InfoTwoTone';
 import { useTranslation } from 'react-i18next';
 import { ReactNode } from 'react';
 import downloadFile from 'downloadjs';
 import useAuth from 'src/hooks/useAuth';
 import { ReportCsv, serializeReportCsv } from './reportCsv';
+import Loading from './Loading';
 
 interface AnalyticsCardProps {
   children: ReactNode;
@@ -12,19 +13,21 @@ interface AnalyticsCardProps {
   description?: string;
   height?: number;
   csv: ReportCsv;
+  onRetry: () => void;
 }
 export default function AnalyticsCard({
   children,
   title,
   description,
   height,
-  csv
+  csv,
+  onRetry
 }: AnalyticsCardProps) {
   const { t }: { t: any } = useTranslation();
   const { companySettings } = useAuth();
 
   const downloadCsv = () => {
-    if (!csv.ready) return;
+    if (csv.status !== 'ready') return;
     const content = serializeReportCsv(
       csv.headers,
       csv.rows,
@@ -52,11 +55,15 @@ export default function AnalyticsCard({
             <InfoTwoToneIcon />
           </TooltipMUI>
         )}
-        <Button size="small" onClick={downloadCsv} disabled={!csv.ready}>
+        <Button size="small" onClick={downloadCsv} disabled={csv.status !== 'ready'}>
           {t('download_as_csv')}
         </Button>
       </Stack>
-      {children}
+      {csv.status === 'failed' ? (
+        <Alert severity="error" action={<Button onClick={onRetry}>{t('try_again')}</Button>}>
+          {t('an_error_occured')}
+        </Alert>
+      ) : csv.status === 'loading' ? <Loading /> : children}
     </Card>
   );
 }

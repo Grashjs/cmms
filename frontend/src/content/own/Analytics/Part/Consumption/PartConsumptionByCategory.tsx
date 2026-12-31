@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -33,8 +33,9 @@ function PartConsumptionByCategory({ handleOpenModal, start, end, companyId }: P
     (state) => state.partAnalytics
   );
 
+  const loadReport = () => dispatch(getPartConsumptionsByPartCategory(start, end, companyId));
   useEffect(() => {
-    dispatch(getPartConsumptionsByPartCategory(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -50,9 +51,10 @@ function PartConsumptionByCategory({ handleOpenModal, start, end, companyId }: P
   const title = t('grouped_by_category');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'part-consumption-part-consumption-by-category.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('category'), t('cost')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

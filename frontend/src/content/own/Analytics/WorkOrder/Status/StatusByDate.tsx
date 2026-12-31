@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -17,7 +17,7 @@ import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import { getRandomColor } from '../../../../../utils/overall';
 import Loading from '../../Loading';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 import { getStatusesByDate } from '../../../../../slices/analytics/workOrder';
 
 interface DowntimesByMonthProps {
@@ -44,14 +44,16 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
 
   const localStart = new Date(end);
   localStart.setDate(localStart.getDate() - 7);
+  const loadReport = () => dispatch(getStatusesByDate(start > localStart ? start : localStart, end, companyId));
   useEffect(() => {
-    dispatch(getStatusesByDate(start > localStart ? start : localStart, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
 
   const formattedData: {
     label: string;
+    csvDate: string;
     open: number;
     onHold: number;
     inProgress: number;
@@ -60,6 +62,7 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
   }[] = statusesByDate.map((stat) => {
     return {
       label: getDayAndMonth(stat.date),
+      csvDate: getDayAndMonthAndYear(stat.date),
       open: stat.open,
       onHold: stat.onHold,
       inProgress: stat.inProgress,
@@ -70,11 +73,12 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
   const title = t('wo_status');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-status-status-by-date.csv',
-        ready: isReportReady(csvRequest, start > localStart ? start : localStart, end, companyId),
+        status: getReportStatus(csvRequest, start > localStart ? start : localStart, end, companyId),
         headers: [t('date'), t('COMPLETE'), t('ON_HOLD'), t('IN_PROGRESS'), t('OPEN')],
-        rows: formattedData.map((row) => [row.label, row.complete, row.onHold, row.inProgress, row.open])
+        rows: formattedData.map((row) => [row.csvDate, row.complete, row.onHold, row.inProgress, row.open])
       }}
       title={title}
     >

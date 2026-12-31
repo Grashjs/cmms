@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,8 +42,9 @@ function PartConsumptionsByAsset({ handleOpenModal, start, end, companyId }: WOS
     (state) => state.partAnalytics.reportRequests.partConsumptionsByAsset
   );
 
+  const loadReport = () => dispatch(getPartConsumptionsByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getPartConsumptionsByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -64,9 +65,10 @@ function PartConsumptionsByAsset({ handleOpenModal, start, end, companyId }: WOS
   const title = t('part_consumption_by_asset');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'part-consumption-part-consumptions-by-asset.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('asset'), t('cost')],
         rows: formattedData.map((row) => [row.label, row.cost])
       }}

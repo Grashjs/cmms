@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import AnalyticsCard from '../../AnalyticsCard';
@@ -27,8 +27,9 @@ function HoursWorked({ handleOpenModal, start, end, companyId }: HoursWorkedProp
   );
   const { hours, loading } = useSelector((state) => state.woAnalytics);
 
+  const loadReport = () => dispatch(getWOHours(start, end, companyId));
   useEffect(() => {
-    dispatch(getWOHours(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -48,9 +49,10 @@ function HoursWorked({ handleOpenModal, start, end, companyId }: HoursWorkedProp
   const title = t('hours_worked');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-status-hours-worked.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('name'), t('value')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

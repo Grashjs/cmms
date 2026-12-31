@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,8 +42,9 @@ function IncompleteWOByAsset({ handleOpenModal, start, end, companyId }: WOStatu
     (state) => state.woAnalytics.reportRequests.incompleteByAsset
   );
 
+  const loadReport = () => dispatch(getIncompleteByAsset(start, end, companyId));
   useEffect(() => {
-    dispatch(getIncompleteByAsset(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -66,9 +67,10 @@ function IncompleteWOByAsset({ handleOpenModal, start, end, companyId }: WOStatu
   const title = t('assets');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'asset-useful-life-incomplete-by-asset.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('asset'), t('work_orders'), t('average_age')],
         rows: formattedData.map((row) => [row.label, row.count, row.averageAge])
       }}

@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,8 +42,9 @@ function IncompleteWOByUser({ handleOpenModal, start, end, companyId }: WOStatus
     (state) => state.woAnalytics.reportRequests.incompleteByUser
   );
 
+  const loadReport = () => dispatch(getIncompleteByUser(start, end, companyId));
   useEffect(() => {
-    dispatch(getIncompleteByUser(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
@@ -66,9 +67,10 @@ function IncompleteWOByUser({ handleOpenModal, start, end, companyId }: WOStatus
   const title = t('workers');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-aging-incomplete-by-user.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('worker'), t('work_orders'), t('average_age')],
         rows: formattedData.map((row) => [row.label, row.count, row.averageAge])
       }}

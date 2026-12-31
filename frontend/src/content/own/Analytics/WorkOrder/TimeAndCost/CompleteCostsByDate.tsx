@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import {
@@ -16,7 +16,7 @@ import { useDispatch, useSelector } from '../../../../../store';
 import { useEffect } from 'react';
 import { getCompleteCostsByDate } from '../../../../../slices/analytics/workOrder';
 import Loading from '../../Loading';
-import { getDayAndMonth } from '../../../../../utils/dates';
+import { getDayAndMonth, getDayAndMonthAndYear } from '../../../../../utils/dates';
 
 interface WOStatusIncompleteProps {
   handleOpenModal: (
@@ -40,12 +40,14 @@ function CompleteCostsByDate({ handleOpenModal, start, end, companyId }: WOStatu
     (state) => state.woAnalytics.reportRequests.completeCostsByDate
   );
 
+  const loadReport = () => dispatch(getCompleteCostsByDate(start, end, companyId));
   useEffect(() => {
-    dispatch(getCompleteCostsByDate(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const formattedData: {
     label: string;
+    csvDate: string;
     partCost: number;
     additionalCost: number;
     laborCost: number;
@@ -56,6 +58,7 @@ function CompleteCostsByDate({ handleOpenModal, start, end, companyId }: WOStatu
       additionalCost: Number(data.additionalCost.toFixed(2)),
       laborCost: Number(data.laborCost.toFixed(2)),
       label: getDayAndMonth(data.date),
+      csvDate: getDayAndMonthAndYear(data.date),
       filters: [{ key: 'range', value: data.date }]
     };
   });
@@ -79,11 +82,12 @@ function CompleteCostsByDate({ handleOpenModal, start, end, companyId }: WOStatu
   const title = t('cost_trends');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-time-and-cost-complete-costs-by-date.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('date'), ...lines.map((line) => line.label)],
-        rows: formattedData.map((row) => [row.label, ...lines.map((line) => row[line.dataKey])])
+        rows: formattedData.map((row) => [row.csvDate, ...lines.map((line) => row[line.dataKey])])
       }}
       title={title}
     >

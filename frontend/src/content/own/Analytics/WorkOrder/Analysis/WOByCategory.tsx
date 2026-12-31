@@ -1,4 +1,4 @@
-import { isReportReady } from 'src/slices/analytics/reportRequest';
+import { getReportStatus } from 'src/slices/analytics/reportRequest';
 import { useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
@@ -32,8 +32,9 @@ function WOByCategory({ handleOpenModal, start, end, companyId }: WOByPrimaryUse
     (state) => state.woAnalytics
   );
 
+  const loadReport = () => dispatch(getCompleteByCategory(start, end, companyId));
   useEffect(() => {
-    dispatch(getCompleteByCategory(start, end, companyId));
+    loadReport();
   }, [start, end, companyId]);
 
   const columns = ['id'];
@@ -49,9 +50,10 @@ function WOByCategory({ handleOpenModal, start, end, companyId }: WOByPrimaryUse
   const title = t('grouped_by_category');
   return (
     <AnalyticsCard
+      onRetry={loadReport}
       csv={{
         fileName: 'work-order-analysis-woby-category.csv',
-        ready: isReportReady(csvRequest, start, end, companyId),
+        status: getReportStatus(csvRequest, start, end, companyId),
         headers: [t('category'), t('count')],
         rows: formattedData.map((row) => [row.label, row.value])
       }}

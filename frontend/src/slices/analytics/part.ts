@@ -49,7 +49,7 @@ const initialState: PartStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'partAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {

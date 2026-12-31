@@ -128,7 +128,7 @@ const initialState: WOStatstate = {
 };
 
 const slice = createSlice({
-  name: 'overviewStats',
+  name: 'workOrderAnalytics',
   initialState,
   extraReducers: (builder) => builder.addCase(revertAll, () => initialState),
   reducers: {

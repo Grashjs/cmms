@@ -2,7 +2,7 @@ export type CsvCell = string | number | null | undefined;
 
 export interface ReportCsv {
   fileName: string;
-  ready: boolean;
+  status: 'loading' | 'ready' | 'failed';
   headers: string[];
   rows: CsvCell[][];
 }
