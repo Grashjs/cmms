@@ -61,18 +61,17 @@ class AnalyticsFilterServiceTest {
 
         @Test
         void location_includesSubLocations() {
-            when(locationService.findDescendantIdsIncludingSelf(any(), eq(COMPANY_ID)))
-                    .thenReturn(List.of(10L, 11L, 12L));
+            when(locationService.findSubtreeIds(any())).thenReturn(List.of(10L, 11L, 12L));
 
             AnalyticsFilter filter = resolve(in("location", 10));
 
             assertEquals(Set.of(10L, 11L, 12L), filter.locationIds());
-            verify(locationService).findDescendantIdsIncludingSelf(List.of(10L), COMPANY_ID);
+            verify(locationService).findSubtreeIds(List.of(10L));
         }
 
         @Test
         void location_keepsSelectedIdsNotFoundInTheCompany() {
-            when(locationService.findDescendantIdsIncludingSelf(any(), anyLong())).thenReturn(List.of());
+            when(locationService.findSubtreeIds(any())).thenReturn(List.of());
 
             AnalyticsFilter filter = resolve(in("location", 99));
 

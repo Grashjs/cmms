@@ -66,8 +66,7 @@ public class AnalyticsFilterService {
         if (!locationIds.isEmpty()) {
             // the selected ids are kept even if they are not found, so that the filter matches nothing instead of
             // being dropped
-            locationIds.addAll(locationService.findDescendantIdsIncludingSelf(new ArrayList<>(locationIds),
-                    companyId));
+            locationIds.addAll(locationService.findSubtreeIds(new ArrayList<>(locationIds)));
         }
         return new AnalyticsFilter(locationIds, assetCategoryIds, teamIds, categoryIds, priorities);
     }

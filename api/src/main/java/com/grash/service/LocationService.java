@@ -239,9 +239,12 @@ public class LocationService {
         return locationRepository.findByIdInAndCompany_Id(ids, companyId);
     }
     
-    public List<Long> findDescendantIdsIncludingSelf(List<Long> rootIds, Long companyId) {
-        if (rootIds == null || rootIds.isEmpty()) return rootIds;
-        return locationRepository.findDescendantIdsIncludingSelf(rootIds, companyId);
+    /**
+     * @return the given locations and all their descendants (see {@link LocationRepository#findSubtreeIds})
+     */
+    public List<Long> findSubtreeIds(Collection<Long> locationIds) {
+        if (locationIds == null || locationIds.isEmpty()) return new ArrayList<>();
+        return locationRepository.findSubtreeIds(locationIds);
     }
 
     public Page<Location> findBySearchCriteria(SearchCriteria searchCriteria) {
