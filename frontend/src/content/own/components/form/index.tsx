@@ -17,6 +17,7 @@ import CheckBoxForm from './CheckBoxForm';
 import Field from './Field';
 import FileUpload from '../FileUpload';
 import DateTimePicker from '@mui/lab/DateTimePicker';
+import DatePicker from '@mui/lab/DatePicker';
 import CustomSwitch from './CustomSwitch';
 import SelectMapCoordinates from './SelectMapCoordinates';
 import SelectPartQuantities from './SelectPartQuantities';
@@ -24,6 +25,8 @@ import useAuth from '../../../../hooks/useAuth';
 import { CustomSelect } from './CustomSelect2';
 import SignaturePad from './SignaturePad';
 import DateRangePicker from './DateRangePicker';
+import { format, isValid } from 'date-fns';
+import { parseCalendarDate } from '../../../../utils/dates';
 
 interface PropsType {
   fields: Array<IField>;
@@ -57,6 +60,7 @@ export default (props: PropsType) => {
   const validationSchema = Yup.object().shape(shape);
 
   const handleChange = (formik: FormikProps<IHash<any>>, field: string, e) => {
+    if (formik.isSubmitting) return;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     props.onChange && props.onChange({ field, e });
     if (props.fields.length == 1) {
@@ -76,7 +80,7 @@ export default (props: PropsType) => {
     };
 
   const filterRelatedFields = (fields: IField[], formik): IField[] => {
-    const fieldsClone = [...fields];
+    const fieldsToHide = new Set<string>();
     const withRelatedFields = fields.filter(
       (field) => field.relatedFields?.length
     );
@@ -91,20 +95,34 @@ export default (props: PropsType) => {
           (formik.values[name] === undefined && !relatedField.value)
         ) {
           if (relatedField.hide) {
-            const fieldToDeleteIndex = fieldsClone.findIndex(
-              (field) => field.name === relatedField.field
-            );
-            fieldsClone.splice(fieldToDeleteIndex, 1);
+            fieldsToHide.add(relatedField.field);
           }
         }
       });
     });
-    return fieldsClone;
+    return fields.filter((field) => !fieldsToHide.has(field.name));
   };
   return (
     <>
       <Formik<IHash<any>>
         validationSchema={props.validation || validationSchema}
+        validate={(values) => {
+          const errors: IHash<string> = {};
+          props.fields.forEach(({ name, type, withTime }) => {
+            const value = values[name];
+            if (
+              type === 'date' &&
+              withTime === false &&
+              value instanceof Date &&
+              !isValid(value)
+            ) {
+              errors[name] = t('invalid_date', {
+                defaultValue: 'Enter a valid date'
+              });
+            }
+          });
+          return errors;
+        }}
         validateOnChange={false}
         validateOnBlur={false}
         initialValues={props.values || {}}
@@ -124,6 +142,9 @@ export default (props: PropsType) => {
         {(formik) => (
           <Grid container spacing={2}>
             {filterRelatedFields(props.fields, formik).map((field, index) => {
+              const value = formik.values[field.name];
+              const dateOnly = field.withTime === false;
+              const Picker = dateOnly ? DatePicker : DateTimePicker;
               return (
                 <Grid
                   item
@@ -153,8 +174,11 @@ export default (props: PropsType) => {
                       title={field.label}
                       description={field.helperText}
                       name={field.name}
-                      handleChange={formik.handleChange}
+                      handleChange={(event) =>
+                        handleChange(formik, field.name, event.target.checked)
+                      }
                       checked={formik.values[field.name]}
+                      disabled={formik.isSubmitting}
                     />
                   ) : field.type === 'titleGroupField' ? (
                     <Typography variant="h3" sx={{ pb: 1 }}>
@@ -185,17 +209,33 @@ export default (props: PropsType) => {
                       <Box pb={1}>
                         <b>{field.label}:</b>
                       </Box>
-                      <DateTimePicker
-                        value={formik.values[field.name] ?? null}
-                        onChange={(newValue) => {
-                          handleChange(formik, field.name, newValue);
-                        }}
-                        inputFormat={
-                          generalPreferences.dateFormat === 'MMDDYY'
-                            ? 'MM/dd/yyyy HH:mm'
-                            : 'dd/MM/yyyy HH:mm'
+                      <Picker
+                        disabled={formik.isSubmitting}
+                        value={
+                          dateOnly && typeof value === 'string'
+                            ? value
+                              ? parseCalendarDate(
+                                  value,
+                                  generalPreferences.timeZone
+                                )
+                              : null
+                          : value ?? null
                         }
-                        ampm={false}
+                        onChange={(newValue) => {
+                          handleChange(
+                            formik,
+                            field.name,
+                            dateOnly && isValid(newValue)
+                              ? format(newValue, 'yyyy-MM-dd')
+                              : newValue
+                          );
+                        }}
+                        inputFormat={`${
+                          generalPreferences.dateFormat === 'MMDDYY'
+                            ? 'MM/dd/yyyy'
+                            : 'dd/MM/yyyy'
+                        }${dateOnly ? '' : ' HH:mm'}`}
+                        {...(!dateOnly && { ampm: false })}
                         renderInput={(params) => (
                           <TextField
                             {...params}
@@ -251,8 +291,9 @@ export default (props: PropsType) => {
                     <SignaturePad
                       label={field.label}
                       value={formik.values[field.name]}
+                      disabled={formik.isSubmitting}
                       onChange={(signature) => {
-                        formik.setFieldValue(field.name, signature);
+                        handleChange(formik, field.name, signature);
                       }}
                     />
                   ) : (
@@ -290,7 +331,11 @@ export default (props: PropsType) => {
                 startIcon={
                   formik.isSubmitting ? <CircularProgress size="1rem" /> : null
                 }
-                disabled={Boolean(formik.errors.submit) || formik.isSubmitting}
+                disabled={
+                  Boolean(formik.errors.submit) ||
+                  formik.isSubmitting ||
+                  (props.isButtonEnabled && !props.isButtonEnabled(formik.values))
+                }
               >
                 {t(props.submitText)}
               </Button>

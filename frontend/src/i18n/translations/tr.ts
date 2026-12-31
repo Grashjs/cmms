@@ -1,4 +1,20 @@
 const trJSON = {
+  download_purchase_order_pdf: 'Satın alma siparişinin PDF dosyasını indir',
+  work_order_status_review: "İş emri değişti. Yeniden göndermeden önce mevcut durumunu inceleyin. Girdiniz korunuyor.",
+  work_order_status_review_current: "Sunucudaki mevcut durumu incele",
+  work_order_status_review_value: "Sunucu durumu: {{status}} · Etkin zamanlayıcılar: {{count}}",
+  work_order_status_review_confirm: "Girdimi incelenen bu sürümde koru",
+
+  labor_review_current: 'Geçerli süreyi incele',
+  labor_review_confirm: 'Girdimi bu sürümde koru',
+  labor_changed_review:
+    'Bu süre kaydı değişti. Yeniden kaydetmeden önce sunucu sürümünü inceleyin.',
+  labor_server_duration: 'Sunucudaki geçerli süre',
+
+  task_save_review: "Girdiğiniz bilgiler korunuyor. Kaydetme duraklatıldı; gösterilen değişiklikleri göndermeden önce sunucudaki verilerle karşılaştırın.",
+  task_server_value: "Sunucudaki mevcut değer",
+  task_review_submit: "Gösterilen değişiklikleri incele ve gönder",
+  task_review_discard: "Yerel değişiklikleri at ve sunucu sürümünü kullan",
   DUPLICATE_OF: 'Kopyası',
   DUPLICATED_BY: 'Tarafından çoğaltıldı',
   RELATED_TO: 'İle ilgili',
@@ -661,6 +677,8 @@ const trJSON = {
   'noRows.meter.action': "Bir Ölçer oluşturmak için '' düğmesine basın",
   meter: 'Ölçer',
   drag_one_file: 'Benzersiz bir dosyayı buraya sürükleyin',
+  choose_image: 'Görsel seç',
+  take_photo: 'Fotoğraf çek',
   drag_many_files: 'Sürükle',
   drop_to_start: 'Yüklemeye başlamak için dosyaları bırakın',
   invalid_files_type: 'Bu dosya türlerini yükleyemezsiniz',
@@ -771,6 +789,11 @@ const trJSON = {
   uploaded_by: 'Yükleyen:',
   uploaded_on: 'Yüklenme Tarihi',
   rename: 'Yeniden isimlendir',
+  saved_views: 'Kayıtlı görünümler',
+  save_current_view: 'Mevcut görünümü kaydet',
+  saved_view_applied: '“{{name}}” görünümü uygulandı',
+  no_saved_views: 'Henüz kayıtlı görünümünüz yok.',
+  delete_saved_view_confirmation: '“{{name}}” adlı kayıtlı görünüm silinsin mi?',
   required_files: 'Lütfen en az bir dosya yükleyin',
   required_file_name: 'Lütfen bir dosya adı girin',
   add_files: 'Dosya Ekle',
@@ -799,6 +822,7 @@ const trJSON = {
     'Görünüşe göre sende henüz hiç {{categoryName}} kategorisi yok.',
   acquisition_cost: 'Elde etme maliyeti',
   general_settings: 'Genel Ayarlar',
+  logout_all_devices: 'Tüm cihazlarda oturumu kapat',
   request_form_configuration: 'Talep formu yapılandırması',
   roles: 'Roller',
   checklists: 'Kontrol listeleri',
@@ -1130,7 +1154,19 @@ const trJSON = {
   reset_filters: 'Filtreleri Sıfırla',
   toggle_menu: 'Menüyü Değiştir',
   no_results: 'Sonuç bulunamadı',
+  related_work_orders: "İlgili iş emirleri",
+  related_purchase_orders: "İlgili satın alma siparişleri",
+  link_purchase_orders: "Satın alma siparişlerini bağla",
+  unlink_order: "Bağlantıyı kaldır",
+  confirm_unlink_order: "{{order}} ile bu sipariş arasındaki bağlantı kaldırılsın mı?",
+  related_orders_reload: "Bağlantıları yeniden yükle",
+  related_orders_loading: "Bağlantılar yükleniyor…",
+  related_orders_previous: "Önceki sayfa",
+  related_orders_next: "Sonraki sayfa",
+  related_orders_pending_required: "Bağlantılar yalnızca satın alma siparişi beklemedeyken değiştirilebilir.",
+  related_orders_save_failed: "{{saved}} bağlantı kaydedildi. {{failed}} bağlantı kaydedilemedi. Kalan seçimleri yeniden deneyin. {{reason}}",
   an_error_occured: 'Bir hata oluştu.',
+  try_again: 'Tekrar dene',
   density: 'Yoğunluk',
   compact: 'Kompakt',
   standard: 'Standart',
@@ -1447,6 +1483,50 @@ const trJSON = {
   manufacturer: 'Üretici',
   power: 'Güç',
   import_error: 'İçe aktarma başarısız olmadı',
+  import_unsupported_file: 'CSV, TSV, XLS veya XLSX biçiminde bir dosya seçin.',
+  import_choose_one_file: 'Her seferinde yalnızca bir elektronik tablo seçin.',
+  import_unreadable_file:
+    'Bu elektronik tablo okunamadı. Dosyayı tablo uygulamanızda açıp yeni bir kopyasını kaydedin, ardından tekrar deneyin.',
+  import_no_data_rows:
+    'Bir başlık satırı ve en az bir veri satırı ekleyin. Excel dosyalarında bu satırları ilk çalışma sayfasına yerleştirin.',
+  import_worksheet: 'Çalışma sayfası: {{name}}',
+  import_type_number: 'Bir sayı girin (örneğin 12.5).',
+  import_type_integer: 'İzin verilen aralıkta bir tam sayı girin.',
+  import_type_date:
+    'Excel’de tarih biçiminde bir hücre veya içe aktarma şablonundaki tarih biçimini kullanın.',
+  import_type_choice: 'Şu değerlerden birini girin: {{choices}}.',
+  import_type_email: 'Geçerli bir e-posta adresi girin.',
+  import_type_email_list:
+    'Geçerli e-posta adreslerini virgülle ayırarak girin.',
+  import_spreadsheet_cell_error:
+    'Hücredeki formül hatasını düzeltin veya formülü bir değerle değiştirin.',
+  import_type_custom: '{{type}} türünde geçerli bir değer girin.',
+  import_required_cell: 'Bu zorunlu alan için bir değer girin.',
+  import_custom_required:
+    'Yeni kayıt oluştururken bu zorunlu alan için bir değer girin.',
+  import_review_errors_one: 'İçe aktarmadan önce bu hatayı düzeltin ({{count}}).',
+  import_review_errors_other:
+    'İçe aktarmadan önce bu hataları düzeltin ({{count}}).',
+  import_issue_cell: 'Satır {{row}}, sütun {{column}}: {{message}}',
+  import_issue_row: 'Satır {{row}}: {{message}}',
+  import_issue_page: '{{first}}–{{last}} / {{total}}',
+  import_issue_duplicate_barcode:
+    'Benzersiz bir barkod kullanın. Bu barkod {{relatedRow}}. satırda da kullanılıyor.',
+  import_issue_invalid_value: 'Değeri ve sütun eşlemesini kontrol edin.',
+  import_issue_template_value:
+    'İçe aktarma şablonunda gösterilen değerlerden birini kullanın.',
+  import_failure_connection:
+    'İçe aktarmayı başlatmak için bağlantı kurulamadı. Bir süre bekleyip tekrar deneyin.',
+  import_failure_result_unknown:
+    'İçe aktarma sonucu doğrulanamadı. Yeni bir içe aktarma başlatmadan önce kayıtlarınızı kontrol edin.',
+  import_failure_forbidden:
+    'Bu kayıtları içe aktarma izniniz yok veya oturumunuzun süresi doldu.',
+  import_failure_too_large:
+    'Bu dosya içe aktarmak için çok büyük. Tabloyu daha küçük dosyalara bölüp tekrar deneyin.',
+  import_failure_invalid_data:
+    'Sunucu içe aktarılacak verileri okuyamadı. Sütun eşlemelerini ve değerleri şablonla karşılaştırın.',
+  import_failure_failed:
+    'İçe aktarma başarısız oldu. Sorun devam ederse destek ekibiyle iletişime geçin.',
   request_upgrade: 'Plan değişikliği talep et',
   operation_success: 'Operasyon başarılı',
   CANCELLED: 'Reddedilmiş',

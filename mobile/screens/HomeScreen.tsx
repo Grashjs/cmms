@@ -6,7 +6,14 @@ import {
 } from 'react-native';
 import { View } from '../components/Themed';
 import { RootTabScreenProps } from '../types';
-import { Badge, IconButton, Switch, Text, useTheme } from 'react-native-paper';
+import {
+  Badge,
+  Button,
+  IconButton,
+  Switch,
+  Text,
+  useTheme
+} from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { ExtendedWorkOrderStatus, getStatusColor } from '../utils/overall';
 import { FilterField, SearchCriteria } from '../models/page';
@@ -20,9 +27,21 @@ import { useNetInfo } from '@react-native-community/netinfo';
 import { CustomSnackBarContext } from '../contexts/CustomSnackBarContext';
 import { PermissionEntity } from '../models/role';
 import { useAppTheme } from '../custom-theme';
+import { useOffline } from '../offline/OfflineProvider';
 
 export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
   const theme = useAppTheme();
+  const offline = useOffline();
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const localOnly = offline.enabled && !offline.networkAvailable;
+  const retryConnection = async () => {
+    setCheckingConnection(true);
+    try {
+      await offline.retryConnection();
+    } finally {
+      setCheckingConnection(false);
+    }
+  };
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const netInfo = useNetInfo();
@@ -32,6 +51,7 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
     hasViewPermission,
     hasViewOtherPermission,
     patchUserSettings,
+    logout,
     user
   } = useAuth();
   const { showSnackBar } = useContext(CustomSnackBarContext);
@@ -59,16 +79,17 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
   };
 
   useEffect(() => {
-    fetchUserSettings();
-    dispatch(getNotifications(notificationsCriteria));
-  }, []);
+    if (localOnly) return;
+    void fetchUserSettings().catch(() => {});
+    void dispatch(getNotifications(notificationsCriteria)).catch(() => {});
+  }, [localOnly]);
 
   useEffect(() => {
-    if (userSettings?.statsForAssignedWorkOrders !== undefined) {
+    if (!localOnly && userSettings?.statsForAssignedWorkOrders !== undefined) {
       dispatch(getMobileOverviewStats(userSettings.statsForAssignedWorkOrders));
       setAssignedToMe(userSettings.statsForAssignedWorkOrders);
     }
-  }, [userSettings]);
+  }, [userSettings, localOnly]);
 
   const onRefresh = () => {
     if (userSettings)
@@ -172,6 +193,51 @@ export default function HomeScreen({ navigation }: RootTabScreenProps<'Home'>) {
       ]
     }
   ];
+  if (localOnly)
+    return (
+      <View style={{ padding: 20 }}>
+        {offline.serverConnectionIssue === 'server' && (
+          <>
+            <Text>{t('offline_server_unavailable')}</Text>
+            <Button loading={checkingConnection} disabled={checkingConnection}
+              onPress={() => void retryConnection()}>
+              {t('retry')}
+            </Button>
+          </>
+        )}
+        {offline.serverConnectionIssue === 'session' && (
+          <>
+            <Text>{t('offline_reconnect')}</Text>
+            <Button onPress={() => void logout().catch(offline.reportError)}>
+              {t('offline_unlock_logout')}
+            </Button>
+          </>
+        )}
+        <Button
+          onPress={() =>
+            navigation.navigate('WorkOrders', { filterFields: [] })
+          }
+        >
+          {t('offline_my_available', {
+            count: offline.prepared.filter((item) => item.available).length
+          })}
+        </Button>
+        {!offline.prepared.some((item) => item.available) && (
+          <Text>{t('offline_empty_list')}</Text>
+        )}
+        <Button icon="sync" onPress={() => navigation.navigate('OfflineWork')}>
+          {t('offline_work_to_sync')}
+        </Button>
+        {offline.readable && (
+          <Button
+            icon="magnify-scan"
+            onPress={() => navigation.navigate('ScanAsset')}
+          >
+            {t('offline_scan_asset')}
+          </Button>
+        )}
+      </View>
+    );
   return (
     <ScrollView
       contentContainerStyle={{ paddingBottom: 100 }}

@@ -341,6 +341,18 @@ class ScheduleServiceTest {
         }
 
         @Test
+        void deletesLegacyChainedJobsOfThisScheduleOnly() throws SchedulerException {
+            JobKey legacyOwn = new JobKey("wo-job-chained-" + SCHEDULE_ID + "-1700000000000", "wo-group");
+            JobKey legacyOther = new JobKey("wo-job-chained-" + SCHEDULE_ID + "1-1700000000000", "wo-group");
+            when(scheduler.getJobKeys(any())).thenReturn(new HashSet<>(Arrays.asList(legacyOwn, legacyOther)));
+
+            scheduleService.stopScheduleJobs(SCHEDULE_ID);
+
+            verify(scheduler).deleteJob(legacyOwn);
+            verify(scheduler, never()).deleteJob(legacyOther);
+        }
+
+        @Test
         void schedulerException_isSwallowedAndStopsProcessing() throws SchedulerException {
             when(scheduler.deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group")))
                     .thenThrow(new SchedulerException("quartz down"));
@@ -379,6 +391,18 @@ class ScheduleServiceTest {
             schedule.setFrequency(2);
             // 15 days -> 2 whole weeks -> 2 % 2 == 0
             schedule.setStartsOn(daysFromNow(-15));
+
+            assertTrue(scheduleService.checkIfWeeklyShouldRun(schedule));
+        }
+
+        @Test
+        void weeklyBasedOnCompletedDate_alwaysRuns() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setRecurrenceType(RecurrenceType.WEEKLY);
+            schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
+            schedule.setFrequency(2);
+            // Off interval against startsOn, but completion-based runs must not be skipped
+            schedule.setStartsOn(daysFromNow(-8));
 
             assertTrue(scheduleService.checkIfWeeklyShouldRun(schedule));
         }
@@ -432,6 +456,32 @@ class ScheduleServiceTest {
 
             assertTrue(schedule.isDisabled());
             verify(scheduleRepository).save(schedule);
+            verifyNoJobScheduled();
+        }
+
+        @Test
+        void staleSchedule_withoutPauseIfStale_isScheduled() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+
+            scheduleService.scheduleWorkOrder(schedule, false);
+
+            assertFalse(schedule.isDisabled());
+            verify(scheduleRepository, never()).save(any(Schedule.class));
+            assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void disabledSchedule_withoutPauseIfStale_isStillNotScheduled() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setDisabled(true);
+
+            scheduleService.scheduleWorkOrder(schedule, false);
+
             verifyNoJobScheduled();
         }
 
@@ -742,6 +792,20 @@ class ScheduleServiceTest {
         }
 
         @Test
+        void latestWorkOrderStillOpen_doesNotChainFromOlderCompletion() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(
+                    buildWorkOrder(2L, Status.OPEN, null, new Date()),
+                    completedWorkOrder(1L, Date.from(MONDAY_0915))));
+
+            scheduleService.scheduleWorkOrder(schedule);
+
+            verifyNoJobScheduled();
+            verify(scheduleRepository, never()).findById(anyLong());
+        }
+
+        @Test
         void completedWorkOrder_chainsNextJobFromLatestCompletion() throws SchedulerException {
             Date earlier = Date.from(MONDAY_0915.minus(10, ChronoUnit.DAYS));
             Date later = Date.from(MONDAY_0915.minus(3, ChronoUnit.DAYS));
@@ -757,13 +821,13 @@ class ScheduleServiceTest {
             scheduleService.scheduleWorkOrder(schedule);
 
             Date expectedNextRun = Date.from(later.toInstant().plus(2, ChronoUnit.DAYS));
-            ScheduledJob chained = jobNamed("wo-job-chained-" + SCHEDULE_ID + "-" + expectedNextRun.getTime());
+            ScheduledJob chained = jobNamed("wo-job-" + SCHEDULE_ID);
             assertEquals(expectedNextRun, chained.trigger.getStartTime());
             assertEquals(0, ((SimpleTrigger) chained.trigger).getRepeatCount());
         }
 
         @Test
-        void completedWorkOrder_doesNotScheduleDirectJob() throws SchedulerException {
+        void completedWorkOrder_schedulesSingleOneShotJob() throws SchedulerException {
             when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT))
                     .thenReturn(pageOf(completedWorkOrder(1L, Date.from(MONDAY_0915))));
             Schedule schedule = buildSchedule();
@@ -773,9 +837,9 @@ class ScheduleServiceTest {
             scheduleService.scheduleWorkOrder(schedule);
 
             verify(scheduleRepository).findById(SCHEDULE_ID);
-            // Only the chained job is created, the direct "wo-job-<id>" one is not.
-            assertFalse(scheduledJobs().stream()
-                    .anyMatch(scheduled -> scheduled.job.getKey().getName().equals("wo-job-" + SCHEDULE_ID)));
+            // Only the completion-based one-shot job, no recurring trigger.
+            assertEquals(1, scheduledCount());
+            assertEquals(0, ((SimpleTrigger) jobNamed("wo-job-" + SCHEDULE_ID).trigger).getRepeatCount());
         }
     }
 
@@ -837,6 +901,19 @@ class ScheduleServiceTest {
         }
 
         @Test
+        void offlineCompletionPropagatesAQuartzFailureForRetry() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
+            when(scheduleRepository.findById(SCHEDULE_ID)).thenReturn(Optional.of(schedule));
+            when(scheduler.scheduleJob(any(JobDetail.class), any(Trigger.class)))
+                    .thenThrow(new SchedulerException("quartz down"));
+
+            CustomException failure = assertThrows(CustomException.class, () ->
+                    scheduleService.scheduleNextWorkOrderJobForOfflineCompletion(SCHEDULE_ID, Date.from(MONDAY_0915)));
+            assertEquals("MAINTENANCE_SCHEDULING_UNAVAILABLE", failure.getMessage());
+        }
+
+        @Test
         void notificationsEnabled_alsoChainsNotificationJob() throws SchedulerException {
             setDaysBeforeNotification(2);
             Schedule schedule = buildSchedule();
@@ -849,15 +926,14 @@ class ScheduleServiceTest {
 
             Date nextRun = Date.from(MONDAY_0915.plus(1, ChronoUnit.DAYS));
             assertEquals(2, scheduledCount());
-            assertEquals(nextRun, jobNamed("wo-job-chained-" + SCHEDULE_ID + "-" + nextRun.getTime())
-                    .trigger.getStartTime());
+            assertEquals(nextRun, jobNamed("wo-job-" + SCHEDULE_ID).trigger.getStartTime());
             ScheduledJob notif = jobNamed("notif-job-" + SCHEDULE_ID);
             assertEquals(PreventiveMaintenanceNotificationJob.class, notif.job.getJobClass());
             assertEquals(Date.from(MONDAY_0915.minus(1, ChronoUnit.DAYS)), notif.trigger.getStartTime());
         }
 
         @Test
-        void notificationStartAfterEndsOn_isSkipped() throws SchedulerException {
+        void nextRunAfterEndsOn_isNotChained() throws SchedulerException {
             setDaysBeforeNotification(5);
             Schedule schedule = buildSchedule();
             schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
@@ -868,10 +944,25 @@ class ScheduleServiceTest {
 
             scheduleService.scheduleNextWorkOrderJobAfterCompletion(SCHEDULE_ID, Date.from(MONDAY_0915));
 
-            Date nextRun = Date.from(MONDAY_0915.plus(10, ChronoUnit.DAYS));
-            assertEquals(1, scheduledCount());
-            assertEquals(nextRun, jobNamed("wo-job-chained-" + SCHEDULE_ID + "-" + nextRun.getTime())
-                    .trigger.getStartTime());
+            verifyNoJobScheduled();
+        }
+
+        @Test
+        void newCompletion_replacesPendingJobInsteadOfAddingOne() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            schedule.setRecurrenceBasedOn(RecurrenceBasedOn.COMPLETED_DATE);
+            schedule.setRecurrenceType(RecurrenceType.DAILY);
+            schedule.setFrequency(1);
+            when(scheduleRepository.findById(SCHEDULE_ID)).thenReturn(Optional.of(schedule));
+
+            scheduleService.scheduleNextWorkOrderJobAfterCompletion(SCHEDULE_ID, Date.from(MONDAY_0915));
+            scheduleService.scheduleNextWorkOrderJobAfterCompletion(SCHEDULE_ID,
+                    Date.from(MONDAY_0915.plus(1, ChronoUnit.HOURS)));
+
+            // Both runs use the same key and delete the pending job first, so at most one stays pending.
+            verify(scheduler, times(2)).deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group"));
+            assertTrue(scheduledJobs().stream()
+                    .allMatch(scheduled -> scheduled.job.getKey().getName().equals("wo-job-" + SCHEDULE_ID)));
         }
 
         @Test
@@ -904,7 +995,7 @@ class ScheduleServiceTest {
 
             assertEquals(1, scheduledCount());
             Date nextRun = Date.from(expectedNextRun);
-            ScheduledJob chained = jobNamed("wo-job-chained-" + SCHEDULE_ID + "-" + nextRun.getTime());
+            ScheduledJob chained = jobNamed("wo-job-" + SCHEDULE_ID);
             assertEquals(nextRun, chained.trigger.getStartTime());
             assertEquals(WorkOrderCreationJob.class, chained.job.getJobClass());
             assertTrue(chained.job.isDurable());
@@ -924,6 +1015,41 @@ class ScheduleServiceTest {
             verify(scheduler).deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group"));
             verify(scheduler).deleteJob(new JobKey("notif-job-" + SCHEDULE_ID, "notif-group"));
             assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void reactivatedStaleSchedule_withoutPauseIfStale_isScheduledAgain() throws SchedulerException {
+            // A paused PM is reactivated by editing it: its schedule is enabled again, but its last work
+            // orders are still the untouched ones that paused it.
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+
+            scheduleService.reScheduleWorkOrder(schedule, false);
+
+            verify(scheduler).deleteJob(new JobKey("wo-job-" + SCHEDULE_ID, "wo-group"));
+            assertFalse(schedule.isDisabled());
+            verify(scheduleRepository, never()).save(any(Schedule.class));
+            assertEquals(1, scheduledCount());
+        }
+
+        @Test
+        void staleSchedule_byDefault_isPausedAgain() throws SchedulerException {
+            Schedule schedule = buildSchedule();
+            WorkOrder[] unreacted = new WorkOrder[LAST_PM_LIMIT];
+            for (int i = 0; i < LAST_PM_LIMIT; i++) {
+                unreacted[i] = buildWorkOrder((long) i, Status.OPEN, null, null);
+            }
+            when(workOrderService.findLastByPM(PM_ID, LAST_PM_LIMIT)).thenReturn(pageOf(unreacted));
+            when(scheduleRepository.save(schedule)).thenReturn(schedule);
+
+            scheduleService.reScheduleWorkOrder(schedule);
+
+            assertTrue(schedule.isDisabled());
+            verifyNoJobScheduled();
         }
 
         @Test

@@ -10,7 +10,6 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { FilterField } from '../../../../models/owns/page';
-import { pushOrRemove } from '../../../../utils/overall';
 
 interface OwnProps {
   filterFields: FilterField[];
@@ -73,13 +72,12 @@ function EnumFilter({
             const filterFieldIndex = newFilterFields.findIndex(
               (filterField) => filterField.field === fieldName
             );
+            const filterField = newFilterFields[filterFieldIndex];
             newFilterFields[filterFieldIndex] = {
-              ...newFilterFields[filterFieldIndex],
-              values: pushOrRemove(
-                newFilterFields[filterFieldIndex].values,
-                !isChecked,
-                option
-              )
+              ...filterField,
+              values: isChecked
+                ? filterField.values.filter((value) => value !== option)
+                : [...filterField.values, option]
             };
             onChange(newFilterFields);
           };

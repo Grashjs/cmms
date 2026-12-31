@@ -5,13 +5,17 @@ export type ImportKeys =
   | keyof PartImportDTO
   | keyof LocationImportDTO
   | keyof PreventiveMaintenanceImportDTO;
-export type ImportDTO =
+export type ImportDTO = (
   | WorkOrderImportDTO
   | AssetImportDTO
   | LocationImportDTO
   | PartImportDTO
   | MeterImportDTO
-  | PreventiveMaintenanceImportDTO;
+  | PreventiveMaintenanceImportDTO
+) & {
+  spreadsheetRow?: number;
+  customFields?: { id: number; value: string }[];
+};
 
 export interface WorkOrderImportDTO {
   id: number;

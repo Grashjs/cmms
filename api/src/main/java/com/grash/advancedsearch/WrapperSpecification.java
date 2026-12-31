@@ -210,6 +210,12 @@ public class WrapperSpecification<T> implements Specification<T> {
                 }
                 currentFrom = join;
                 currentPath = join;
+            } else if (i < fieldNames.length - 1 && currentPath == currentFrom
+                    && isEntityAttribute(currentFrom, fieldName)) {
+                // An implicit join would be an inner join: rows without the association would disappear, even when
+                // this field is only one of several alternatives
+                currentFrom = leftJoin(currentFrom, fieldName);
+                currentPath = currentFrom;
             } else {
                 currentPath = currentPath.get(fieldName);
                 if (currentPath instanceof From) {
@@ -218,6 +224,29 @@ public class WrapperSpecification<T> implements Specification<T> {
             }
         }
         return currentPath;
+    }
+
+    /**
+     * Reuses the join when the query already has it. It is looked up on the query, not cached here: the same
+     * specification is also used for the count query.
+     */
+    private From<?, ?> leftJoin(From<?, ?> from, String attributeName) {
+        for (Join<?, ?> join : from.getJoins()) {
+            if (join.getJoinType() == JoinType.LEFT && join.getAttribute().getName().equals(attributeName)) {
+                return join;
+            }
+        }
+        return from.join(attributeName, JoinType.LEFT);
+    }
+
+    private boolean isEntityAttribute(From<?, ?> from, String attributeName) {
+        if (!(from instanceof Root)) return false;
+        try {
+            Attribute<?, ?> attribute = ((Root<?>) from).getModel().getAttribute(attributeName);
+            return attribute.isAssociation() && !attribute.isCollection();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private boolean isCollectionAttribute(From<?, ?> from, String attributeName) {

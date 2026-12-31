@@ -105,6 +105,36 @@ class WrapperSpecificationTest {
                 .build();
     }
 
+    @Test
+    void nestedFieldOfAnAssociation_usesLeftJoin() {
+        Attribute<Object, Object> association = mock(Attribute.class);
+        when(association.isAssociation()).thenReturn(true);
+        doReturn(association).when(entityType).getAttribute("meterCategory");
+        doReturn(join).when(root).join("meterCategory", JoinType.LEFT);
+        when(join.get("name")).thenReturn(simplePath);
+
+        assertSame(mockPredicate, buildSpec(createFilterField("meterCategory.name", "cn", "gas")));
+
+        verify(root).join("meterCategory", JoinType.LEFT);
+        verify(root, never()).get("meterCategory");
+    }
+
+    @Test
+    void nestedFieldOfAnAssociation_reusesTheExistingLeftJoin() {
+        Attribute<Object, Object> association = mock(Attribute.class);
+        when(association.isAssociation()).thenReturn(true);
+        when(association.getName()).thenReturn("meterCategory");
+        doReturn(association).when(entityType).getAttribute("meterCategory");
+        doReturn(association).when(join).getAttribute();
+        when(join.getJoinType()).thenReturn(JoinType.LEFT);
+        when(root.getJoins()).thenReturn(java.util.Set.of(join));
+        when(join.get("name")).thenReturn(simplePath);
+
+        buildSpec(createFilterField("meterCategory.name", "cn", "gas"));
+
+        verify(root, never()).join(anyString(), any(JoinType.class));
+    }
+
     @Nested
     class LikeOperations {
 
