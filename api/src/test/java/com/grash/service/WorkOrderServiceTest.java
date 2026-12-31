@@ -1099,6 +1099,7 @@ class WorkOrderServiceTest {
         void init() {
             wo = buildWorkOrder(1L);
             wo.setAsset(buildAsset(10L));
+            wo.getAsset().setStatus(AssetStatus.DOWN);
             wo.setStatus(Status.OPEN);
             wo.setFirstTimeToReact(null);
 
@@ -1381,6 +1382,29 @@ class WorkOrderServiceTest {
 
             workOrderService.changeStatus(dto, 1L, user, "ios");
             verify(assetService, never()).stopDownTime(anyLong(), any());
+        }
+
+        @Test
+        void transitionToComplete_assetNotDown_doesNotStopDownTime() {
+            wo.setStatus(Status.OPEN);
+            wo.getAsset().setStatus(AssetStatus.OPERATIONAL);
+            dto.setStatus(Status.COMPLETE);
+            stubBasic();
+
+            workOrderService.changeStatus(dto, 1L, user, "ios");
+            verify(assetService, never()).stopDownTime(anyLong(), any());
+        }
+
+        @Test
+        void transitionToComplete_assetInNonDownStatus_keepsStatus() {
+            wo.setStatus(Status.OPEN);
+            wo.getAsset().setStatus(AssetStatus.STANDBY);
+            dto.setStatus(Status.COMPLETE);
+            stubBasic();
+
+            workOrderService.changeStatus(dto, 1L, user, "ios");
+            verify(assetService, never()).stopDownTime(anyLong(), any());
+            assertEquals(AssetStatus.STANDBY, wo.getAsset().getStatus());
         }
 
         @Test
@@ -3455,6 +3479,7 @@ class WorkOrderServiceTest {
         private void stubCompletion(Status previousStatus, WorkOrder latestWorkOrderOfPM) {
             wo = buildWorkOrder(1L);
             wo.setAsset(buildAsset(10L));
+            wo.getAsset().setStatus(AssetStatus.DOWN);
             wo.setStatus(previousStatus);
             wo.setFirstTimeToReact(null);
             Schedule schedule = new Schedule();
@@ -3524,6 +3549,7 @@ class WorkOrderServiceTest {
         void requesterWithId_sendsNotification() {
             WorkOrder wo = buildWorkOrder(1L);
             wo.setAsset(buildAsset(10L));
+            wo.getAsset().setStatus(AssetStatus.DOWN);
             wo.setStatus(Status.OPEN);
             wo.setFirstTimeToReact(null);
             Request req = new Request();
