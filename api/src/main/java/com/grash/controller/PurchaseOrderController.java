@@ -2,6 +2,7 @@ package com.grash.controller;
 
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.dto.PurchaseOrderPatchDTO;
+import com.grash.dto.PurchaseOrderPostDTO;
 import com.grash.dto.PurchaseOrderShowDTO;
 import com.grash.dto.SuccessResponse;
 import com.grash.exception.CustomException;
@@ -23,6 +24,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -55,6 +58,7 @@ public class PurchaseOrderController {
     private final WorkflowService workflowService;
     private final WebhookDispatchService webhookDispatchService;
     private final PartMapper partMapper;
+    private final PurchaseOrderPdfService purchaseOrderPdfService;
 
     @Value("${frontend.url}")
     private String frontendUrl;
@@ -91,14 +95,24 @@ public class PurchaseOrderController {
         } else throw new CustomException("Not found", HttpStatus.NOT_FOUND);
     }
 
+    @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasRole('ROLE_CLIENT')")
+    public ResponseEntity<byte[]> getPdf(@PathVariable("id") Long id, HttpServletRequest req) {
+        byte[] pdf = purchaseOrderPdfService.generate(id, userService.whoami(req));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"purchase-order-" + id + ".pdf\"")
+                .body(pdf);
+    }
+
     @PostMapping("")
     @PreAuthorize("hasRole('ROLE_CLIENT')")
-    PurchaseOrderShowDTO create(@Parameter(description = "Purchase order data to create") @Valid @RequestBody PurchaseOrder purchaseOrderReq,
+    PurchaseOrderShowDTO create(@Parameter(description = "Purchase order data to create") @Valid @RequestBody PurchaseOrderPostDTO purchaseOrderReq,
                                 HttpServletRequest req) {
         User user = userService.whoami(req);
         if (user.getRole().getCreatePermissions().contains(PermissionEntity.PURCHASE_ORDERS)
                 && user.getCompany().getSubscription().getSubscriptionPlan().getFeatures().contains(PlanFeatures.PURCHASE_ORDER)) {
-            PurchaseOrder savedPurchaseOrder = purchaseOrderService.create(purchaseOrderReq);
+            PurchaseOrder savedPurchaseOrder = purchaseOrderService.create(purchaseOrderReq, user.getCompany());
             Collection<Workflow> workflows =
                     workflowService.findByMainConditionAndCompany(WFMainCondition.PURCHASE_ORDER_CREATED,
                             user.getCompany().getId());
@@ -140,7 +154,10 @@ public class PurchaseOrderController {
 
         if (optionalPurchaseOrder.isPresent()) {
             PurchaseOrder savedPurchaseOrder = optionalPurchaseOrder.get();
-            if (savedPurchaseOrder.canBeEditedBy(user)) {
+            if (savedPurchaseOrder.canBeEditedBy(user) &&
+                    (purchaseOrder.getCustomFields() == null ||
+                            user.getCompany().getSubscription().getSubscriptionPlan().getFeatures()
+                                    .contains(PlanFeatures.PURCHASE_ORDER))) {
                 PurchaseOrder patchedPurchaseOrder = purchaseOrderService.update(id, purchaseOrder);
                 Collection<Workflow> workflows =
                         workflowService.findByMainConditionAndCompany(WFMainCondition.PURCHASE_ORDER_UPDATED,

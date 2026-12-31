@@ -52,7 +52,7 @@ import SearchInput from '../components/SearchInput';
 import { createColumnHelper } from '@tanstack/react-table';
 import useTableState from '../../../hooks/useTableState';
 import { getErrorMessage } from '../../../utils/api';
-import { getCustomFields } from '../../../slices/customField';
+import useCustomFieldColumns from '../components/CustomDatagrid2/useCustomFieldColumns';
 import { CustomFieldEntityType } from '../../../models/owns/customField';
 import { getCustomFieldsIFields, getCustomFieldsRequiredShape } from '../type';
 import { formatCustomFields } from '../../../utils/formatters';
@@ -83,7 +83,9 @@ const Customers = ({ openModal, handleCloseModal }: PropsType) => {
   const { customers, loadingGet, singleCustomer } = useSelector(
     (state) => state.customers
   );
-  const { customFields } = useSelector((state) => state.customFields);
+  const { customFields, customFieldColumns } = useCustomFieldColumns<Customer>(
+    CustomFieldEntityType.CUSTOMER
+  );
   const [openDrawerFromUrl, setOpenDrawerFromUrl] = useState<boolean>(false);
   const [criteria, setCriteria] = useState<SearchCriteria>({
     filterFields: [],
@@ -193,12 +195,6 @@ const Customers = ({ openModal, handleCloseModal }: PropsType) => {
   useEffect(() => {
     dispatch(getCustomers(criteria));
   }, [criteria]);
-
-  useEffect(() => {
-    if (openModal && !customFields.length) {
-      dispatch(getCustomFields());
-    }
-  }, [openModal]);
 
   //see changes in ui on edit
   useEffect(() => {
@@ -458,7 +454,7 @@ const Customers = ({ openModal, handleCloseModal }: PropsType) => {
       }}
     >
       <CustomDatagrid2
-        columns={columns}
+        columns={[...columns, ...customFieldColumns]}
         data={customers.content}
         loading={loadingGet}
         pagination={pagination}

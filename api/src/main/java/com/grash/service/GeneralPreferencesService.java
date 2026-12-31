@@ -48,7 +48,8 @@ public class GeneralPreferencesService {
                     throw new CustomException("Invalid color format", HttpStatus.BAD_REQUEST);
                 }
             GeneralPreferences savedGeneralPreferences = generalPreferencesRepository.findById(id).get();
-            if (savedGeneralPreferences.getLanguage() != generalPreferencesPatchDTO.getLanguage()) {
+            if (generalPreferencesPatchDTO.getLanguage() != null
+                    && savedGeneralPreferences.getLanguage() != generalPreferencesPatchDTO.getLanguage()) {
                 user.setLanguage(generalPreferencesPatchDTO.getLanguage());
                 userRepository.save(user);
             }

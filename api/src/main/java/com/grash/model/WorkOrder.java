@@ -27,6 +27,8 @@ import static java.util.stream.Collectors.collectingAndThen;
 import static java.util.stream.Collectors.toCollection;
 
 @Entity
+// Editing another field must not rewrite a concurrently replaced primary image.
+@org.hibernate.annotations.DynamicUpdate
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -85,6 +87,12 @@ public class WorkOrder extends WorkOrderBase {
     @NotAudited
     private Date firstTimeToReact;
 
+    /** Explicit status decisions only; labor writes must not advance this guard. */
+    @NotAudited
+    @JsonIgnore
+    @Column(nullable = false)
+    private long timerStatusRevision;
+
     @NotAudited
     @OneToMany(mappedBy = "workOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     @ArraySchema(schema = @Schema(implementation = IdDTO.class))
@@ -93,7 +101,9 @@ public class WorkOrder extends WorkOrderBase {
 
     @JsonIgnore
     public boolean isCompliant() {
-        return this.getDueDate() == null || this.getCompletedOn().before(this.getDueDate());
+        // completedOn can be missing on complete work orders saved before it was always set
+        return this.getDueDate() == null
+                || (this.getCompletedOn() != null && this.getCompletedOn().before(this.getDueDate()));
     }
 
     @JsonIgnore
