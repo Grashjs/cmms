@@ -36,6 +36,8 @@ interface WorkOrderState {
   workOrdersByLocation: { [key: number]: WorkOrder[] };
   workOrdersByPart: { [key: number]: WorkOrder[] };
   singleWorkOrder: WorkOrder;
+  // Bumped when a saved change reaches the store: a detail read started earlier may predate it
+  savedChanges: number;
   urgentCount: number;
   loadingGet: boolean;
   calendar: {
@@ -48,6 +50,7 @@ const initialState: WorkOrderState = {
   workOrdersByLocation: {},
   workOrdersByPart: {},
   singleWorkOrder: null,
+  savedChanges: 0,
   urgentCount: 0,
   loadingGet: false,
   workOrdersMini: getInitialPage<WorkOrderBaseMiniDTO>(),
@@ -94,6 +97,7 @@ const slice = createSlice({
       action: PayloadAction<{ workOrder: WorkOrder }>
     ) {
       const { workOrder } = action.payload;
+      state.savedChanges += 1;
       const inContent = state.workOrders.content.some(
         (workOrder1) => workOrder1.id === workOrder.id
       );
@@ -115,6 +119,7 @@ const slice = createSlice({
       action: PayloadAction<{ files: File[]; id: number }>
     ) {
       const { files, id } = action.payload;
+      state.savedChanges += 1;
       const inContent = state.workOrders.content.some(
         (workOrder1) => workOrder1.id === id
       );
@@ -136,6 +141,7 @@ const slice = createSlice({
       action: PayloadAction<{ files: File[]; id: number }>
     ) {
       const { files, id } = action.payload;
+      state.savedChanges += 1;
       const inContent = state.workOrders.content.some(
         (workOrder1) => workOrder1.id === id
       );
@@ -256,11 +262,20 @@ export const getWorkOrdersMini =
   };
 export const getSingleWorkOrder =
   (id: number): AppThunk =>
-  async (dispatch) => {
+  async (dispatch, getState) => {
     await cancellableFetch(
       dispatch,
       'getSingleWorkOrder',
-      (signal) => api.get<WorkOrder>(`${basePath}/${id}`, { signal }),
+      async (signal) => {
+        // A change saved while reading: read again instead of bringing the previous version back
+        let workOrder: WorkOrder;
+        let savedChanges: number;
+        do {
+          savedChanges = getState().workOrders.savedChanges;
+          workOrder = await api.get<WorkOrder>(`${basePath}/${id}`, { signal });
+        } while (getState().workOrders.savedChanges !== savedChanges);
+        return workOrder;
+      },
       (workOrder) => dispatch(slice.actions.getSingleWorkOrder({ workOrder }))
     );
   };
