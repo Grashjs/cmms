@@ -5,7 +5,6 @@ import type { AppThunk } from 'src/store';
 import Notification from '../models/owns/notification';
 import api from '../utils/api';
 import { revertAll } from 'src/utils/redux';
-import { getWorkOrders } from './workOrder';
 
 const basePath = 'notifications';
 
@@ -14,13 +13,16 @@ interface NotificationState {
   currentPageNum: number;
   lastPage: boolean;
   loadingGet: boolean;
+  // Bumped on every work order notification: the list page reloads with its own criteria
+  workOrderNotifications: number;
 }
 
 const initialState: NotificationState = {
   notifications: getInitialPage<Notification>(),
   currentPageNum: 0,
   lastPage: false,
-  loadingGet: false
+  loadingGet: false,
+  workOrderNotifications: 0
 };
 
 const slice = createSlice({
@@ -56,6 +58,8 @@ const slice = createSlice({
       state.notifications.content.unshift(
         notification
       );
+      if (notification.notificationType === 'WORK_ORDER')
+        state.workOrderNotifications += 1;
     },
     editNotification(
       state: NotificationState,
@@ -151,32 +155,5 @@ export const newReceivedNotification =
       dispatch(
         slice.actions.newReceivedNotification({ notification })
       );
-      if (notification.notificationType === 'WORK_ORDER')
-        dispatch(getWorkOrders({
-          filterFields: [
-            {
-              field: 'priority',
-              operation: 'in',
-              values: ['NONE', 'LOW', 'MEDIUM', 'HIGH'],
-              value: '',
-              enumName: 'PRIORITY'
-            },
-            {
-              field: 'status',
-              operation: 'in',
-              values: ['OPEN', 'IN_PROGRESS', 'ON_HOLD'],
-              value: '',
-              enumName: 'STATUS'
-            },
-            {
-              field: 'archived',
-              operation: 'eq',
-              value: false
-            }
-          ],
-          pageSize: 10,
-          pageNum: 0,
-          direction: 'DESC'
-        }));
     };
 export default slice;
