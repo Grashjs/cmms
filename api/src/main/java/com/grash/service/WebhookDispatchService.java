@@ -23,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
 import javax.crypto.Mac;
@@ -38,7 +39,15 @@ public class WebhookDispatchService {
 
     private final WebhookEndpointRepository webhookEndpointRepository;
     private final CompanyRepository companyRepository;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = restTemplate();
+
+    /** With timeouts: an endpoint that never answers would keep the async threads busy. */
+    private static RestTemplate restTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5_000);
+        factory.setReadTimeout(10_000);
+        return new RestTemplate(factory);
+    }
     private final ObjectMapper objectMapper;
     private final LicenseService licenseService;
 

@@ -42,7 +42,7 @@ function StatusByDate({ handleOpenModal, start, end, companyId }: DowntimesByMon
     const localStart = new Date(end);
     localStart.setDate(localStart.getDate() - 7);
     dispatch(getStatusesByDate(start > localStart ? start : localStart, end, companyId));
-  }, [end, companyId]);
+  }, [start, end, companyId]);
 
   const columns: string[] = ['id'];
 

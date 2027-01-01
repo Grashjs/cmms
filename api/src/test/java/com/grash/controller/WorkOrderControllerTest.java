@@ -10,6 +10,7 @@ import com.grash.mapper.FileMapper;
 import com.grash.mapper.WorkOrderMapper;
 import com.grash.model.*;
 import com.grash.model.enums.PermissionEntity;
+import com.grash.model.enums.RoleCode;
 import com.grash.model.enums.RoleType;
 import com.grash.model.enums.Status;
 import com.grash.service.*;
@@ -132,6 +133,40 @@ class WorkOrderControllerTest extends AbstractControllerTest {
 
     @Nested
     class AuthorizationTests {
+
+        @Test
+        void searchEndpointsReturnForbiddenWhenServiceDeniesAccess() throws Exception {
+            setCurrentUser(clientUser);
+            when(userService.whoami(any())).thenReturn(clientUser);
+            when(workOrderService.getSearchCriteria(eq(clientUser), any()))
+                    .thenThrow(new CustomException("Access Denied", HttpStatus.FORBIDDEN));
+
+            for (String path : Arrays.asList("/work-orders/search", "/work-orders/search/mini")) {
+                mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isForbidden());
+            }
+            verify(workOrderService, times(2)).getSearchCriteria(eq(clientUser), any());
+            verifyNoMoreInteractions(workOrderService);
+            verifyNoInteractions(workOrderMapper);
+        }
+
+        @Test
+        void requesterCanStillUseSearchEndpoints() throws Exception {
+            clientUser.getRole().getViewPermissions().remove(PermissionEntity.WORK_ORDERS);
+            clientUser.getRole().setCode(RoleCode.REQUESTER);
+            setCurrentUser(clientUser);
+            when(userService.whoami(any())).thenReturn(clientUser);
+            when(workOrderService.getSearchCriteria(any(), any())).thenReturn(new com.grash.advancedsearch.SearchCriteria());
+            when(workOrderService.findBySearchCriteriaWithEntityGraph(any()))
+                    .thenReturn(org.springframework.data.domain.Page.empty());
+            when(workOrderService.findBySearchCriteria(any()))
+                    .thenReturn(org.springframework.data.domain.Page.empty());
+
+            for (String path : Arrays.asList("/work-orders/search", "/work-orders/search/mini")) {
+                mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isOk());
+            }
+        }
 
         @Test
         void search_permitAll_noAuthRequired() throws Exception {
